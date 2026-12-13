@@ -71,7 +71,7 @@
   "errorUnknown": "Nieznany błąd",
   "errorDiskSpace": "Za mało miejsca na dysku. Wymagane: {required} GB, dostępne: {free} GB.",
   "errorNoDialogue": "Brak dialogów do przetłumaczenia: każda linia napisów to przeciągnięty lub powtarzany dźwięk, więc nie zapisano pliku tłumaczenia.",
-  "errorSrtEncoding": "Ten plik SRT nie jest zapisany w UTF-8, więc nie można go odczytać. Zapisz go ponownie jako UTF-8 (na przykład w Notatniku) i spróbuj jeszcze raz.",
+  "errorSrtEncoding": "Nie udało się rozpoznać kodowania tego pliku SRT, więc nie można go odczytać. Zapisz go ponownie jako UTF-8 (na przykład w Notatniku) i spróbuj jeszcze raz.",
   "errorNoSpeech": "W tym pliku nie znaleziono mowy, więc nie zapisano pliku napisów.",
   "errorModelIntegrity": "Plik lokalnego modelu tłumaczenia był uszkodzony i został usunięty. Uruchom ponownie, aby pobrać go od nowa.",
   "errorLocalUnsupportedLanguage": "Tłumaczenie lokalne nie obsługuje języka: {langs}. Dla tego języka wybierz inny silnik tłumaczenia (np. GPT, Gemini lub DeepL). Pozostałe wybrane języki zostaną przetłumaczone normalnie.",

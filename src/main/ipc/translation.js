@@ -104,6 +104,7 @@ function registerTranslationHandlers(ipcMain, translator) {
     // Languages without a saved file: a retry after a stop or a fatal error translates these, not only failedLangs.
     const pendingLangs = () => langs.filter((lang) => !Object.hasOwn(outputs, lang));
     let transcriptPath = null; // where the transcript moved to, so a retry reads it from there
+    let sourceEncoding = null; // the legacy code page the input was read in (the log says so), null for UTF-8/16
     const send = (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
     };
@@ -196,6 +197,7 @@ function registerTranslationHandlers(ipcMain, translator) {
             );
             if (translator._aborted) throw new Error('ABORTED: Translation stopped by user');
             if (translator.untranslatedLines > 0) untranslatedLines[lang] = translator.untranslatedLines;
+            sourceEncoding = translator.sourceEncoding || sourceEncoding;
             if (swap) {
               // Copy the transcript first: name.srt is replaced only once its text is safe under the new name.
               // A transcript that is removed at the end ("Also save the original" off) never takes the place of an
@@ -290,6 +292,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         failedLangs,
         errors,
         untranslatedLines,
+        sourceEncoding,
         pendingLangs: pendingLangs(),
         unsupportedLangs,
         skippedLangs,
@@ -313,6 +316,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         outputs,
         failedLangs,
         errors,
+        sourceEncoding,
         pendingLangs: pendingLangs(),
         skippedLangs,
         transcriptPath,

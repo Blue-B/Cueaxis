@@ -22,6 +22,8 @@
  * removal on is an explicit "I want sound descriptions gone" choice.
  */
 
+const { detectLegacyEncoding } = require('./srt-encoding');
+
 // SDH(청각장애인용 자막) 키워드 화이트리스트. 이 키워드가 완전히 괄호로 감싸인
 // "[music playing]", "(applause)" 같은 큐만 SDH로 보고 삭제한다.
 // 괄호 안에 실제 대사((와!), (笑) 등)가 있으면 보존한다.
@@ -1406,25 +1408,57 @@ function srtFromWhisperJson(jsonText, opts = {}) {
 }
 
 // A subtitle file the user added: UTF-16 (LE or BE) when its byte-order mark says so, otherwise strict UTF-8 (a UTF-8
-// byte-order mark is kept, as reading with 'utf8' did). A legacy code page (CP949, Shift-JIS, Windows-1252) is not
-// guessed: SRT_ENCODING asks for the file to be saved as UTF-8 instead of sending U+FFFD text to the engine. Neither is
-// UTF-16 without a byte-order mark, whose ASCII letters pass strict UTF-8 with a NUL byte after (or before) each one.
-function decodeSrtText(buffer) {
-  if (buffer[0] === 0xff && buffer[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+// byte-order mark is kept, as reading with 'utf8' did). UTF-16 without a byte-order mark is read when exactly one byte
+// order gives SRT text (its ASCII letters pass strict UTF-8 with a NUL byte beside each one). Anything else is a legacy
+// code page (CP949, Shift-JIS, Windows-1252 and others) found by detectLegacyEncoding; when no code page is clearly
+// the right one, SRT_ENCODING stops the job instead of sending garbled text to the engine. encoding names the legacy
+// code page the text was read from (null for UTF-8 and UTF-16).
+function decodeSrtTextWithEncoding(buffer) {
+  if (buffer[0] === 0xff && buffer[1] === 0xfe)
+    return { text: new TextDecoder('utf-16le').decode(buffer), encoding: null };
   if (buffer[0] === 0xfe && buffer[1] === 0xff) {
-    return new TextDecoder('utf-16le').decode(Buffer.from(buffer.subarray(0, buffer.length & ~1)).swap16());
+    const text = new TextDecoder('utf-16le').decode(Buffer.from(buffer.subarray(0, buffer.length & ~1)).swap16());
+    return { text, encoding: null };
+  }
+  if (buffer.includes(0)) {
+    const text = decodeUtf16WithoutBom(buffer);
+    if (text === null) throw new Error('SRT_ENCODING: the subtitle file is not UTF-8 or UTF-16 text');
+    return { text, encoding: null };
   }
   try {
-    if (buffer.includes(0)) throw new Error('NUL byte');
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
+    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer), encoding: null };
   } catch (_error) {
-    throw new Error('SRT_ENCODING: the subtitle file is not UTF-8 or UTF-16 text');
+    const legacy = detectLegacyEncoding(buffer);
+    if (!legacy) throw new Error('SRT_ENCODING: could not tell which encoding the subtitle file uses');
+    return { text: legacy.text, encoding: legacy.label };
   }
+}
+
+function decodeSrtText(buffer) {
+  return decodeSrtTextWithEncoding(buffer).text;
+}
+
+// UTF-16 without a byte-order mark: the byte order whose strict reading has timecode lines and no NUL character.
+function decodeUtf16WithoutBom(buffer) {
+  if (buffer.length % 2) return null;
+  const readings = [buffer, Buffer.from(buffer).swap16()].map((bytes) => {
+    try {
+      const text = new TextDecoder('utf-16le', { fatal: true }).decode(bytes);
+      return !text.includes('\0') && /\d{2}:\d{2}:\d{2}[,.]\d{3} *--> *\d{2}:\d{2}:\d{2}[,.]\d{3}/.test(text)
+        ? text
+        : null;
+    } catch (_error) {
+      return null;
+    }
+  });
+  const found = readings.filter((text) => text !== null);
+  return found.length === 1 ? found[0] : null;
 }
 
 module.exports = {
   applySrtCleanup,
   decodeSrtText,
+  decodeSrtTextWithEncoding,
   isSdhOnlyText,
   splitSpeakerTurns,
   stripVocalizations,

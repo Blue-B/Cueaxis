@@ -62,6 +62,12 @@ function logUntranslatedLines(result) {
   }
 }
 
+// The SRT was not UTF-8 or UTF-16 and was read in the legacy code page the app recognized: say which one.
+function logSourceEncoding(result) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  if (result?.sourceEncoding) addOutput(`${d.srtReadLegacyEncoding(result.sourceEncoding)}\n`);
+}
+
 // Every file of the batch failed: one failed file says its own reason; failures in translation say what to check for the
 // translation engine; otherwise a plain "none of the files could be made".
 function allFailedMessage() {
@@ -385,6 +391,7 @@ async function continueProcessing() {
         keepStoppedTranslation(file, translationResult);
         return;
       }
+      logSourceEncoding(translationResult);
 
       if (translationResult.success) {
         // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
@@ -705,6 +712,7 @@ async function continueProcessing() {
             keepStoppedTranslation(file, translationResult);
             return;
           }
+          logSourceEncoding(translationResult);
 
           // 번역 단계 종료 표시는 translation-progress의 'completed'에서 처리
 

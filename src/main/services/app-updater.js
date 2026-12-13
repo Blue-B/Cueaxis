@@ -17,6 +17,7 @@ const { isAllowedExternalUrl } = require('../ipc/files');
 const { assertDownloadDiskSpace } = require('./disk-space');
 const { downloadVerifiedFile } = require('./verified-downloader');
 const { deltaUpdate } = require('./update-delta');
+const { requestRestartAfterSwap, restartMarkerFile, swapPhaseFile } = require('./update-swap-files');
 
 const CURRENT_VERSION = require('../../../package.json').version;
 const EXE_NAME = 'Cueaxis.exe';
@@ -492,10 +493,27 @@ function readSwapFailure(paths) {
 // It is run as a script block (-EncodedCommand), not with -File: a Group Policy execution policy can block script
 // files even with -ExecutionPolicy Bypass. The app is started with Process.Start: Start-Process treats [ ] in a path as
 // wildcards.
+// A launch while the helper works asks for the new version to start afterwards ($RestartMarker; update-swap-files.js):
+// the app writes it for a launch during its exit, and a launch after the exit writes it itself when it finds $SwapFile.
 const SWAP_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
 try { [IO.Directory]::SetCurrentDirectory([IO.Path]::GetTempPath()); Set-Location -LiteralPath ([IO.Path]::GetTempPath()) } catch {}
+# A launch that finds this file fresh, with this helper running, asks for a restart and exits at once.
+function Set-SwapPhase { try { [IO.File]::WriteAllText($SwapFile, [string]$PID) } catch {} }
+Set-SwapPhase
 # Already read into memory: removing the file tells the app the helper is running (applyUpdate waits for this).
 Remove-Item -LiteralPath $ScriptPath -ErrorAction SilentlyContinue
+$script:RestartWanted = ($Restart -eq '1')
+function Test-RestartWanted {
+  if (-not $script:RestartWanted -and (Test-Path -LiteralPath $RestartMarker)) { $script:RestartWanted = $true }
+  return $script:RestartWanted
+}
+# Ends the swap phase before any version is started: the last look at the marker comes after the swap file is gone.
+function Complete-SwapPhase {
+  try { Remove-Item -LiteralPath $SwapFile -Force -ErrorAction SilentlyContinue } catch {}
+  $wanted = Test-RestartWanted
+  try { Remove-Item -LiteralPath $RestartMarker -Force -ErrorAction SilentlyContinue } catch {}
+  return $wanted
+}
 $Exe = Join-Path $AppDir 'Cueaxis.exe'
 $Log = "$ScriptPath.log"
 $script:LastError = ''
@@ -517,7 +535,7 @@ function Start-App {
 function Stop-Update([string]$Reason) {
   Write-Log "failed: $Reason ($script:LastError)"
   try { Add-Content -LiteralPath $FailedMarker -Value $Reason -Encoding UTF8 } catch {}
-  if ($Restart -eq '1' -and (Test-Path -LiteralPath $Exe)) { try { $null = Start-App } catch {} }
+  if ((Complete-SwapPhase) -and (Test-Path -LiteralPath $Exe)) { try { $null = Start-App } catch {} }
   exit 1
 }
 # Any program still running from the app folder (a second window, a child process that has not exited yet).
@@ -530,18 +548,22 @@ function Get-AppProcess {
   })
 }
 for ($i = 0; $i -lt 240 -and (Get-Process -Id $AppPid -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
-if (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) { Write-Log 'failed: the app did not exit'; exit 1 }
+if (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) { $null = Complete-SwapPhase; Write-Log 'failed: the app did not exit'; exit 1 }
+# The app has exited: a launch during its exit may have asked for a restart (looked at again after the swap).
+$null = Test-RestartWanted
+Set-SwapPhase
 # A clock, not a count: reading every process's path can take a second or more on a busy PC.
 $watch = [Diagnostics.Stopwatch]::StartNew()
 while ((Get-AppProcess).Count -gt 0 -and $watch.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
 if ((Get-AppProcess).Count -gt 0) { Stop-Update 'another Cueaxis process is still running from the app folder' }
+Set-SwapPhase
 try { Remove-Folder $OldDir } catch {}
 if (-not (Invoke-Retry { Rename-Item -LiteralPath $AppDir -NewName (Split-Path -Leaf $OldDir) })) { Stop-Update 'could not rename the app folder' }
 if (-not (Invoke-Retry { Rename-Item -LiteralPath $NewDir -NewName (Split-Path -Leaf $AppDir) })) {
   Invoke-Retry { Rename-Item -LiteralPath $OldDir -NewName (Split-Path -Leaf $AppDir) } | Out-Null
   Stop-Update 'could not move the new version into place'
 }
-if ($Restart -ne '1') { Write-Log 'updated; the new version removes the old folder when it starts'; exit 0 }
+if (-not (Complete-SwapPhase)) { Write-Log 'updated; the new version removes the old folder when it starts'; exit 0 }
 $started = $false
 try {
   $process = Start-App
@@ -587,6 +609,8 @@ function applyUpdate(restart, spawnProcess = spawn, helperStarted = waitForHelpe
   return new Promise((resolve) => {
     try {
       const script = path.join(os.tmpdir(), `wst-update-${process.pid}-${Date.now()}.ps1`);
+      // A restart request left by an earlier run must not restart this one.
+      fs.rmSync(restartMarkerFile(appDir), { force: true });
       const values = [
         `$AppPid = ${process.pid}`,
         `$AppDir = ${psLiteral(appDir)}`,
@@ -594,6 +618,8 @@ function applyUpdate(restart, spawnProcess = spawn, helperStarted = waitForHelpe
         `$OldDir = ${psLiteral(`${appDir}.old-${CURRENT_VERSION}`)}`,
         `$FailedMarker = ${psLiteral(paths.failed)}`,
         `$Restart = '${restart ? '1' : '0'}'`,
+        `$SwapFile = ${psLiteral(swapPhaseFile(appDir))}`,
+        `$RestartMarker = ${psLiteral(restartMarkerFile(appDir))}`,
       ];
       // Windows PowerShell 5.1 reads a BOM-less script as the ANSI code page.
       fs.writeFileSync(script, `\ufeff${values.join('\n')}\n${SWAP_SCRIPT}`, 'utf8');
@@ -619,6 +645,7 @@ function applyUpdate(restart, spawnProcess = spawn, helperStarted = waitForHelpe
       const done = (started, reason) => {
         if (!started) {
           updater.applying = false;
+          fs.rmSync(restartMarkerFile(appDir), { force: true });
           console.warn('[Update] Swap helper did not start:', reason);
         }
         resolve(started);
@@ -637,6 +664,12 @@ function applyUpdate(restart, spawnProcess = spawn, helperStarted = waitForHelpe
       resolve(false);
     }
   });
+}
+
+// A launch that came in after the helper was started without a restart, while this app exits: the helper starts the
+// new version after the swap anyway (or this version again when the swap fails).
+function requestRestart() {
+  return updater.applying && !!updater.target && requestRestartAfterSwap(updater.target.appDir);
 }
 
 // Removes the previous version's folder (left by the "at next exit" path) and update files for versions
@@ -681,6 +714,7 @@ module.exports = {
   offer,
   pickWindowsAssets,
   psLiteral,
+  requestRestart,
   runDownload,
   runJob,
   _updater: updater,
