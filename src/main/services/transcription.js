@@ -500,6 +500,9 @@ let translator = new EnhancedSubtitleTranslator();
 // 앱이 spawn한 자식 프로세스 PID 집합 — 정리 시 이미지명(taskkill /IM) 대신
 // 이 PID들만 골라 종료한다. /IM은 같은 이름의 타 앱(OBS 등)까지 죽인다(P1-6).
 let childProcessIds = new Set();
+// Archive extraction of a model install (speaker marks, Sync, Cohere). A job's cleanup and Stop leave these alone: they
+// belong to another flow, which ends them through its own cancel. Only quit kills them (killInstallProcesses).
+const installProcessIds = new Set();
 
 // ===== Download cancellation state (모델 다운로드 취소 관리) =====
 let activeDownloads = new Set(); // { controller, writer, destPath, cancelled }
@@ -1082,9 +1085,9 @@ function resolveDevice(requestedDevice, basePath) {
 // 앱이 spawn한 자식 프로세스 PID만 골라 종료한다 (이미지명 /IM 킬은 같은 이름의
 // 타 앱까지 죽이므로 사용하지 않는다). Windows에서는 taskkill /PID /T 로 자식 트리를
 // 함께 종료한다.
-function killTrackedChildProcesses() {
-  const ids = [...childProcessIds];
-  childProcessIds.clear();
+function killTrackedChildProcesses(trackedIds = childProcessIds) {
+  const ids = [...trackedIds];
+  trackedIds.clear();
   for (const pid of ids) {
     try {
       if (process.platform === 'win32') {
@@ -2516,10 +2519,12 @@ async function extract7z(archivePath, destDir) {
   };
   snapshot(destDir);
   try {
-    await execFileAsync(windowsSystemBinary('tar'), ['-xf', archivePath, '-C', destDir], {
-      windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024,
-    });
+    await execFileAsync(
+      windowsSystemBinary('tar'),
+      ['-xf', archivePath, '-C', destDir],
+      { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      installProcessIds
+    );
     return;
   } catch (tarErr) {
     console.log('[FasterWhisper] tar.exe 7z extract failed, falling back to 7za.exe:', tarErr.message);
@@ -2529,10 +2534,12 @@ async function extract7z(archivePath, destDir) {
     throw new Error(`7z extraction failed: neither tar.exe nor bundled 7za.exe worked (${sevenZip} missing)`);
   }
   try {
-    await execFileAsync(sevenZip, ['x', archivePath, `-o${destDir}`, '-y'], {
-      windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024,
-    });
+    await execFileAsync(
+      sevenZip,
+      ['x', archivePath, `-o${destDir}`, '-y'],
+      { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      installProcessIds
+    );
   } catch (err) {
     // 추출 실패 시 이 아카이브가 만든 부분 파일만 정리한다. 전체 rmSync는
     // 같은 디렉터리에 동시 추출 중인 다른 아카이브의 산출물까지 지우므로
@@ -2584,10 +2591,12 @@ const SPEAKER_NO_PRIVATE_DIR = 'no private ASCII folder for the detection models
 
 // tar.exe(libarchive)로 .tar.bz2에서 파일 하나만 꺼낸다.
 function extractArchiveMember(archivePath, member, destDir) {
-  return execFileAsync(windowsSystemBinary('tar'), ['-xf', archivePath, '-C', destDir, member], {
-    windowsHide: true,
-    maxBuffer: 4 * 1024 * 1024,
-  });
+  return execFileAsync(
+    windowsSystemBinary('tar'),
+    ['-xf', archivePath, '-C', destDir, member],
+    { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+    installProcessIds
+  );
 }
 
 async function getSpeakerDiarizationStatus() {
@@ -2771,7 +2780,8 @@ function getFasterWhisperModelsDir() {
   return path.join(getFasterWhisperRootDir(), 'models');
 }
 
-function execFileAsync(file, args, options = {}) {
+// processIds: the set the child is tracked in (installProcessIds for an install's archive extraction).
+function execFileAsync(file, args, options = {}, processIds = childProcessIds) {
   return new Promise((resolve, reject) => {
     const proc = execFile(
       file,
@@ -2788,9 +2798,9 @@ function execFileAsync(file, args, options = {}) {
       }
     );
     // quit/forceCleanup 시 고아 프로세스가 되지 않게 PID를 등록/해제한다 (P1).
-    if (proc?.pid) childProcessIds.add(proc.pid);
-    proc.once('close', () => childProcessIds.delete(proc.pid));
-    proc.once('error', () => childProcessIds.delete(proc.pid));
+    if (proc?.pid) processIds.add(proc.pid);
+    proc.once('close', () => processIds.delete(proc.pid));
+    proc.once('error', () => processIds.delete(proc.pid));
   });
 }
 
@@ -4634,6 +4644,7 @@ module.exports = {
   cancelDownloads: cancelActiveDownloads,
   cancelModelDownload,
   getStopGeneration,
+  killInstallProcesses: () => killTrackedChildProcesses(installProcessIds),
   cancelSpeakerDiarizationDownload,
   checkModelStatus,
   configureExtraction,

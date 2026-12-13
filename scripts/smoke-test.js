@@ -3778,6 +3778,65 @@ async function runCancelCohereDuringEngineExtraction() {
   }
 }
 
+async function runJobKeepsInstallExtraction() {
+  // A job's cleanup between files and its Stop killed every tracked child, also the archive extraction of a model
+  // install running beside it (here the Cohere engine), which then failed. Only quit kills an install's extraction.
+  const childProcess = require('child_process');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const downloaderPath = require.resolve('../src/main/services/verified-downloader');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalExecFile = childProcess.execFile;
+  const originalExecFileSync = childProcess.execFileSync;
+  require(downloaderPath);
+  const downloader = require.cache[downloaderPath].exports;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-install-kill-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    require.cache[downloaderPath].exports = {
+      ...downloader,
+      downloadVerifiedFile: async ({ partialPath }) => fs.writeFileSync(partialPath, 'zip'),
+    };
+    let finishExtraction = null;
+    childProcess.execFile = (_file, args, _options, callback) => {
+      const dest = args[args.indexOf('-C') + 1];
+      finishExtraction = () => {
+        fs.mkdirSync(dest, { recursive: true });
+        fs.writeFileSync(path.join(dest, 'crispasr.exe'), '');
+        callback(null, '', '');
+      };
+      return { pid: 4711, once() {} };
+    };
+    const killed = [];
+    childProcess.execFileSync = (_file, args) => killed.push(args[args.indexOf('/PID') + 1]);
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    const install = transcription.downloadModel('cohere-2');
+    const deadline = Date.now() + 5000;
+    while (!finishExtraction && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(finishExtraction, 'the engine extraction must be running');
+    await transcription.forceMemoryCleanup('cuda', true);
+    transcription.stop();
+    assert.deepStrictEqual(killed, [], 'a job must not kill an install extraction');
+    transcription.killInstallProcesses();
+    assert.deepStrictEqual(killed, ['4711'], 'quit kills it');
+    transcription.resetStop();
+    finishExtraction();
+    await install;
+    console.log('[JobKeepsInstallExtraction] job cleanup and Stop leave an install extraction; quit ends it (ok)');
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    childProcess.execFile = originalExecFile;
+    childProcess.execFileSync = originalExecFileSync;
+    require.cache[downloaderPath].exports = downloader;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function runExtractWaitsForStoppedJob() {
   // Stop answers at once; a Start right after it must wait until the stopped job has settled before it changes the
   // settings and clears the stop flag. A Stop pressed during that wait cancels the waiting job.
@@ -5782,6 +5841,7 @@ async function run() {
   await runCancelOneModelDownload();
   await runCancelOneModelOutsideNetwork();
   await runCancelCohereDuringEngineExtraction();
+  await runJobKeepsInstallExtraction();
   await runExtractWaitsForStoppedJob();
   await runSegmentedStopAndLanguage();
   await runSiblingWav();

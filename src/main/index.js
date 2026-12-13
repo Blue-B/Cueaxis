@@ -233,6 +233,7 @@ app.on('before-quit', (event) => {
   if (cleaningUp) return;
   cleaningUp = true;
   transcription.stop();
+  transcription.killInstallProcesses(); // archive extraction of a model install, which a job Stop leaves running
   Promise.allSettled([
     cleanupModels(),
     transcription.forceMemoryCleanup('cuda', true),
