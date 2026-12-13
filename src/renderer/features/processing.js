@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals are shared across feature scripts */
 // Both the terminal event and invoke result use the same state, regardless of arrival order.
 function applyTranslationResult(file, result) {
   if (typeof clearDownloadPhase === 'function' && (file.dlText || _downloadPhase)) clearDownloadPhase(file);
@@ -68,6 +67,29 @@ function logSourceEncoding(result) {
   if (result?.sourceEncoding) addOutput(`${d.srtReadLegacyEncoding(result.sourceEncoding)}\n`);
 }
 
+// "Skip if it exists" on a finished video: why languages were not added (planAddedLanguages in ipc/translation.js).
+function logAddedLanguages(file, result) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const nameOf = (filePath) => String(filePath).split(/[\\/]/).pop();
+  if (result?.originalMissing) addOutput(`${d.addLangsOriginalMissing(nameOf(result.originalMissing))}\n`);
+  if (result?.undecidedLangs?.length) {
+    const names = result.undecidedLangs.map((lang) => (d.langNames || I18N.ko.langNames)[lang] || lang).join(', ');
+    addOutput(`${d.addLangsUndecided(nameOf(file.translationOptions?.playerPath || ''), names)}\n`);
+  }
+}
+
+// Adding languages found nothing to translate (every language is there, or the original subtitles are missing): the
+// translation never started and sends no progress events, so the queue moves on from here. The row is skipped, unless
+// an earlier attempt of it already saved a language.
+function endWithNothingToAdd(file) {
+  translationSessionActive = false;
+  file.status = file.outputPaths?.length ? 'completed' : 'skipped';
+  file.progress = file.status === 'completed' ? 100 : 0;
+  if (file.status === 'completed') saveFileToHistory(file);
+  updateQueueDisplay();
+  setTimeout(() => continueProcessing(), 100);
+}
+
 // Every file of the batch failed: one failed file says its own reason; failures in translation say what to check for the
 // translation engine; otherwise a plain "none of the files could be made".
 function allFailedMessage() {
@@ -108,7 +130,9 @@ function retryLanguagesLeft(file) {
 }
 
 // transcript: the extraction result for a video run ({ srtPath, language }); absent for an SRT input.
-function translationRequest(file, input, method, language, speakerDashes, transcript = null) {
+// existingSrt: the name.srt a video already has under "Skip if it exists"; input is then its original subtitles
+// name.<language>.srt, from which the missing languages are added. Nothing there is moved or removed.
+function translationRequest(file, input, method, language, speakerDashes, transcript = null, existingSrt = null) {
   const targetLangs = getSelectedTargetLangs();
   // Video runs: the first target language takes video.srt and the transcript moves to video.<language>.srt.
   // If the source language is unknown or is also a target, the transcript keeps video.srt.
@@ -120,19 +144,25 @@ function translationRequest(file, input, method, language, speakerDashes, transc
           ...file.translationOptions,
           targetLangs: [...(file.pendingLangs?.length ? file.pendingLangs : file.failedLangs)],
           // The "also save the original" choice as it is now, not as it was on the first try.
-          removeOriginal: !!file.translationOptions.playerPath && !isSaveOriginalOn(),
+          removeOriginal:
+            !!file.translationOptions.playerPath && !file.translationOptions.addLanguages && !isSaveOriginalOn(),
         }
       : {
           method,
           targetLangs,
           ...(transcript && { playerPath: input, playerLang: targetLangs[0], transcriptLang }),
+          ...(existingSrt && { playerPath: existingSrt, addLanguages: true }),
           // Only a transcript this run wrote can be removed; an SRT the user added is never touched.
           removeOriginal: !!transcript && !isSaveOriginalOn(),
           // The spoken-language choice is about media (and hidden for an SRT-only queue): an SRT the user added has no
           // known language, so the engine detects it.
-          sourceLang: transcript && language !== 'auto' ? language : null,
+          sourceLang: (transcript || existingSrt) && language !== 'auto' ? language : null,
           // The language of a transcript this run made: a target equal to it is saved as a copy instead of translated.
-          spokenLang: transcript ? transcript.language || (language === 'auto' ? null : language) : null,
+          spokenLang: transcript
+            ? transcript.language || (language === 'auto' ? null : language)
+            : existingSrt && language !== 'auto'
+              ? language
+              : null,
           device: document.getElementById('deviceSelect')?.value || 'auto',
           // The model fixed when the file started (its download was agreed to then), not the one selected now.
           localModelId:
@@ -392,6 +422,11 @@ async function continueProcessing() {
         return;
       }
       logSourceEncoding(translationResult);
+      logAddedLanguages(file, translationResult);
+      if (translationResult.nothingToAdd) {
+        endWithNothingToAdd(file);
+        return;
+      }
 
       if (translationResult.success) {
         // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
@@ -616,7 +651,11 @@ async function continueProcessing() {
     // 추출 완료 시 해당 단계 최대값으로 설정
     setProgressTarget(extractionMaxProgress, I18N[currentUiLang].extractionComplete(i + 1, fileQueue.length, fileName));
 
-    if (result.skipped) {
+    // "Skip if it exists" and the video already has its subtitles: with translation on and the spoken language chosen,
+    // the languages it lacks are added below from its original subtitles; otherwise the row is skipped as before.
+    const existingSrt = (result.skipped && hasTranslation && result.results?.[0]?.existingPath) || null;
+    if (result.skipped && (!existingSrt || language === 'auto')) {
+      if (existingSrt) addOutput(`${I18N[currentUiLang].addLangsSpokenLanguageAuto}\n`);
       file.status = 'skipped';
       updateQueueDisplay();
       setTimeout(() => continueProcessing(), 100);
@@ -665,8 +704,8 @@ async function continueProcessing() {
       setTimeout(() => continueProcessing(), 100);
       return;
     } else {
-      addOutput(`${I18N[currentUiLang].extractionComplete(i + 1, fileQueue.length, fileName)}\n`);
-      if (typeof liveDocExtractionDone === 'function') {
+      if (!existingSrt) addOutput(`${I18N[currentUiLang].extractionComplete(i + 1, fileQueue.length, fileName)}\n`);
+      if (!existingSrt && typeof liveDocExtractionDone === 'function') {
         liveDocExtractionDone(file, result.srtFile || result.results?.[0]?.srtPath);
       }
 
@@ -692,18 +731,27 @@ async function continueProcessing() {
           const targetLangNames = targetLangs
             .map((lc) => (I18N[currentUiLang].langNames || I18N.ko.langNames)[lc] || lc)
             .join(', ');
-          addOutput(`${I18N[currentUiLang].translationStarting2(`${translationInfo} → ${targetLangNames}`)}\n`);
-          const srtPathFromResult =
-            (typeof result?.srtFile === 'string' && result.srtFile) ||
-            (Array.isArray(result?.results) && result.results.length > 0 ? result.results[0]?.srtPath : null);
+          // Adding languages may find nothing to translate: the log then says why, or nothing (all there).
+          if (!existingSrt)
+            addOutput(`${I18N[currentUiLang].translationStarting2(`${translationInfo} → ${targetLangNames}`)}\n`);
+          const srtPathFromResult = existingSrt
+            ? existingSrt.replace(/\.srt$/i, `.${language}.srt`)
+            : (typeof result?.srtFile === 'string' && result.srtFile) ||
+              (Array.isArray(result?.results) && result.results.length > 0 ? result.results[0]?.srtPath : null);
           if (!srtPathFromResult || typeof srtPathFromResult !== 'string') {
             throw new Error('SRT file path missing after extraction');
           }
 
           const translationResult = await window.electronAPI.translateSubtitle(
-            translationRequest(file, srtPathFromResult, translationMethod, language, speakerDashesAtStart, {
-              language: result.results?.[0]?.language || null,
-            })
+            translationRequest(
+              file,
+              srtPathFromResult,
+              translationMethod,
+              language,
+              speakerDashesAtStart,
+              existingSrt ? null : { language: result.results?.[0]?.language || null },
+              existingSrt
+            )
           );
           translationDelegated = true;
 
@@ -713,6 +761,11 @@ async function continueProcessing() {
             return;
           }
           logSourceEncoding(translationResult);
+          logAddedLanguages(file, translationResult);
+          if (translationResult.nothingToAdd) {
+            endWithNothingToAdd(file);
+            return;
+          }
 
           // 번역 단계 종료 표시는 translation-progress의 'completed'에서 처리
 
@@ -721,7 +774,10 @@ async function continueProcessing() {
             if (translationResult.failedLangs?.length) logPartialTranslation(translationResult);
             logUntranslatedLines(translationResult);
             // 성공한 언어의 실제 저장 파일 이름만 완료 문구에 포함 (실패 언어가 '번역 완료'에 끼지 않게)
-            const savedNames = Object.values(translationResult.outputs || {}).map((p) => p.split(/[\\/]/).pop());
+            // Added languages: only the files this run wrote.
+            const savedNames = (
+              existingSrt ? translationResult.outputPaths || [] : Object.values(translationResult.outputs || {})
+            ).map((p) => p.split(/[\\/]/).pop());
             if (savedNames.length > 0) {
               addOutput(`${I18N[currentUiLang].translationDone(savedNames.join(', '))}\n`);
             }

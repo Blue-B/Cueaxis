@@ -71,7 +71,8 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
         destination.policy = batchPolicy(batchId, currentFile, destination.path, destination.policy);
         if (destination.policy === 'skip' && fs.existsSync(destination.path)) {
           claimBatchOutput(batchId, currentFile, destination.path);
-          results.push({ source: currentFile, skipped: true });
+          // existingPath: with translation on, the renderer adds the missing languages next to it (ipc/translation.js).
+          results.push({ source: currentFile, skipped: true, existingPath: destination.path });
           continue;
         }
         // Every invocation owns a fresh output directory. Old subtitles can never satisfy this run.

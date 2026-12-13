@@ -178,6 +178,7 @@
   "qSkipped": "已跳过",
   "qUnsupported": "不支持的格式",
   "srtSkippedNoTranslation": "SRT文件已跳过（未配置翻译）",
+  "addLangsSpokenLanguageAuto": "转写语言为自动，未添加语言。选择转写语言后即可从原文字幕添加",
   "srtWillBeSkipped": "SRT文件因无翻译设置将被跳过。请选择翻译方法。",
   "btnOpen": "打开",
   "btnRemove": "移除",
@@ -601,7 +602,7 @@
   "outputResetToSource": "改回源文件夹",
   "outputPolicyHelp": {
     "rename": "保留原字幕，新字幕加上编号保存，例如 '视频 (1).srt'",
-    "skip": "已有字幕文件的视频不再重新生成，原字幕保持不变",
+    "skip": "已有字幕文件的视频不再重新生成，只从原文字幕补上缺少的翻译语言",
     "overwrite": "新字幕全部生成后才替换原文件。失败时原字幕保留"
   },
   "modelSelected": "已选择",

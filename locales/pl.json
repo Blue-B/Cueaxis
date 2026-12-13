@@ -178,6 +178,7 @@
   "qSkipped": "Pominięte",
   "qUnsupported": "Nieobsługiwany format",
   "srtSkippedNoTranslation": "Plik SRT pominięty (brak konfiguracji tłumaczenia)",
+  "addLangsSpokenLanguageAuto": "Język transkrypcji to Auto, więc nie dodano języków. Wybierz język transkrypcji, aby dodać języki z napisów oryginalnych",
   "srtWillBeSkipped": "Pliki SRT zostaną pominięte bez tłumaczenia. Wybierz metodę tłumaczenia.",
   "btnOpen": "Otwórz",
   "btnRemove": "Usuń",
@@ -601,7 +602,7 @@
   "outputResetToSource": "Wróć do folderu źródła",
   "outputPolicyHelp": {
     "rename": "Stare napisy zostają, nowe zapisują się z numerem, np. 'film (1).srt'",
-    "skip": "Film, który ma już plik napisów, jest pomijany. Stare napisy zostają",
+    "skip": "Film, który ma już plik napisów, nie jest robiony ponownie; brakujące języki tłumaczenia są dodawane z napisów oryginalnych",
     "overwrite": "Stary plik jest zastępowany dopiero, gdy nowe napisy są gotowe. Przy błędzie stare napisy zostają"
   },
   "modelSelected": "Wybrany",

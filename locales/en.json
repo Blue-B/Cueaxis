@@ -178,6 +178,7 @@
   "qSkipped": "Skipped",
   "qUnsupported": "Unsupported format",
   "srtSkippedNoTranslation": "SRT file skipped (no translation configured)",
+  "addLangsSpokenLanguageAuto": "The transcription language is Auto, so no language was added. Choose the transcription language to add languages from the original subtitles",
   "srtWillBeSkipped": "SRT files will be skipped without translation. Please select a translation method.",
   "btnOpen": "Open",
   "btnRemove": "Remove",
@@ -601,7 +602,7 @@
   "outputResetToSource": "Back to source folder",
   "outputPolicyHelp": {
     "rename": "Keeps the old subtitles and saves the new ones with a number, like 'video (1).srt'",
-    "skip": "A video that already has its subtitle file is not done again. The old subtitles stay",
+    "skip": "A video that already has its subtitle file is not done again; only missing translation languages are added from its original subtitles",
     "overwrite": "The old file is replaced only after the new subtitles are finished. If it fails, the old subtitles stay"
   },
   "modelSelected": "Selected",

@@ -201,6 +201,8 @@ const I18N = {
     qSkipped: '건너뜀',
     qUnsupported: '지원되지 않는 형식',
     srtSkippedNoTranslation: 'SRT 파일 건너뜀 (번역 설정 없음)',
+    addLangsSpokenLanguageAuto:
+      '받아쓰기 언어가 자동이라 언어를 추가하지 않았어요. 받아쓰기 언어를 고르면 원문 자막에서 추가할 수 있어요',
     srtWillBeSkipped: '번역 설정이 없어서 SRT 파일은 건너뛰어요. 번역 방식을 고르세요.',
     btnOpen: '열기',
     btnRemove: '제거',
@@ -643,7 +645,7 @@ const I18N = {
     outputResetToSource: '원본 폴더로',
     outputPolicyHelp: {
       rename: "기존 자막은 그대로 두고 '영상 (1).srt'처럼 번호를 붙여 저장해요",
-      skip: '자막 파일이 이미 있는 영상은 다시 만들지 않고 넘어가요. 기존 자막은 그대로예요',
+      skip: '자막 파일이 이미 있는 영상은 다시 만들지 않고, 빠진 번역 언어만 원문 자막에서 추가해요',
       overwrite: '새 자막이 다 만들어진 뒤에 기존 파일을 바꿔요. 실패하면 기존 자막이 남아요',
     },
     modelSelected: '선택됨',
@@ -715,6 +717,8 @@ const I18N = {
     translationDone: (names) => `번역 완료: ${names}`,
     translationLinesUntranslated: (lang, n) => `${lang}: ${n}줄은 번역하지 못해서 원문 그대로 두었어요`,
     srtReadLegacyEncoding: (encoding) => `자막 파일이 UTF-8이 아니어서 ${encoding} 인코딩으로 읽었어요`,
+    addLangsOriginalMissing: (name) => `원문 자막(${name})이 없어서 언어를 추가하지 않았어요`,
+    addLangsUndecided: (srt, langs) => `${srt}의 언어를 알 수 없어서 추가하지 않았어요: ${langs}`,
     autoProcessError: (msg) => `자동 처리 중 오류: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12는 Compute 5.0 이상이 필요해요. GPU를 쓸 수 없어서 CPU로 실행해요`,
@@ -994,6 +998,8 @@ const I18N = {
     qSkipped: 'Skipped',
     qUnsupported: 'Unsupported format',
     srtSkippedNoTranslation: 'SRT file skipped (no translation configured)',
+    addLangsSpokenLanguageAuto:
+      'The transcription language is Auto, so no language was added. Choose the transcription language to add languages from the original subtitles',
     srtWillBeSkipped: 'SRT files will be skipped without translation. Please select a translation method.',
     btnOpen: 'Open',
     btnRemove: 'Remove',
@@ -1439,7 +1445,7 @@ const I18N = {
     outputResetToSource: 'Back to source folder',
     outputPolicyHelp: {
       rename: "Keeps the old subtitles and saves the new ones with a number, like 'video (1).srt'",
-      skip: 'A video that already has its subtitle file is not done again. The old subtitles stay',
+      skip: 'A video that already has its subtitle file is not done again; only missing translation languages are added from its original subtitles',
       overwrite:
         'The old file is replaced only after the new subtitles are finished. If it fails, the old subtitles stay',
     },
@@ -1514,6 +1520,8 @@ const I18N = {
     translationLinesUntranslated: (lang, n) =>
       `${lang}: ${n} ${n === 1 ? 'line was' : 'lines were'} not translated and kept the original text`,
     srtReadLegacyEncoding: (encoding) => `The subtitle file is not UTF-8, so it was read as ${encoding}`,
+    addLangsOriginalMissing: (name) => `The original subtitles (${name}) are not there, so no language was added`,
+    addLangsUndecided: (srt, langs) => `It is not clear which language ${srt} is in, so these were not added: ${langs}`,
     autoProcessError: (msg) => `Auto-process error: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 requires Compute 5.0+. GPU mode unavailable. CPU mode will be used automatically.`,
@@ -1798,6 +1806,8 @@ const I18N = {
     qSkipped: 'スキップ',
     qUnsupported: '未対応の形式',
     srtSkippedNoTranslation: 'SRTファイルをスキップしました（翻訳設定なし）',
+    addLangsSpokenLanguageAuto:
+      '文字起こしの言語が自動のため、言語を追加しませんでした。文字起こしの言語を選ぶと原文の字幕から追加できます',
     srtWillBeSkipped: 'SRTファイルは翻訳設定がないためスキップされます。翻訳方法を選択してください。',
     btnOpen: '開く',
     btnRemove: '削除',
@@ -2241,7 +2251,7 @@ const I18N = {
     outputResetToSource: '元のフォルダーに戻す',
     outputPolicyHelp: {
       rename: "元の字幕は残し、'動画 (1).srt' のように番号を付けて保存します",
-      skip: '字幕ファイルがすでにある動画は作り直さずに飛ばします。元の字幕はそのままです',
+      skip: '字幕ファイルがすでにある動画は作り直さず、足りない翻訳言語だけを原文の字幕から追加します',
       overwrite: '新しい字幕ができあがってから元のファイルを置き換えます。失敗したら元の字幕が残ります',
     },
     modelSelected: '選択中',
@@ -2313,6 +2323,8 @@ const I18N = {
     translationDone: (names) => `翻訳完了: ${names}`,
     translationLinesUntranslated: (lang, n) => `${lang}: ${n}行は翻訳できなかったため、原文のまま残しました`,
     srtReadLegacyEncoding: (encoding) => `字幕ファイルがUTF-8ではないため、${encoding}として読み込みました`,
+    addLangsOriginalMissing: (name) => `原文の字幕（${name}）がないため、言語を追加しませんでした`,
+    addLangsUndecided: (srt, langs) => `${srt} の言語が分からないため、次の言語は追加しませんでした: ${langs}`,
     autoProcessError: (msg) => `自動処理中のエラー: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12にはCompute 5.0以上が必要です。GPUモードは使用できません。CPUモードに自動切替されます。`,
@@ -2581,6 +2593,7 @@ const I18N = {
     qSkipped: '已跳过',
     qUnsupported: '不支持的格式',
     srtSkippedNoTranslation: 'SRT文件已跳过（未配置翻译）',
+    addLangsSpokenLanguageAuto: '转写语言为自动，未添加语言。选择转写语言后即可从原文字幕添加',
     srtWillBeSkipped: 'SRT文件因无翻译设置将被跳过。请选择翻译方法。',
     btnOpen: '打开',
     btnRemove: '移除',
@@ -3018,7 +3031,7 @@ const I18N = {
     outputResetToSource: '改回源文件夹',
     outputPolicyHelp: {
       rename: "保留原字幕，新字幕加上编号保存，例如 '视频 (1).srt'",
-      skip: '已有字幕文件的视频不再重新生成，原字幕保持不变',
+      skip: '已有字幕文件的视频不再重新生成，只从原文字幕补上缺少的翻译语言',
       overwrite: '新字幕全部生成后才替换原文件。失败时原字幕保留',
     },
     modelSelected: '已选择',
@@ -3088,6 +3101,8 @@ const I18N = {
     translationDone: (names) => `翻译完成: ${names}`,
     translationLinesUntranslated: (lang, n) => `${lang}：有 ${n} 行未能翻译，已保留原文`,
     srtReadLegacyEncoding: (encoding) => `字幕文件不是 UTF-8，已按 ${encoding} 读取`,
+    addLangsOriginalMissing: (name) => `原文字幕（${name}）不存在，未添加语言`,
+    addLangsUndecided: (srt, langs) => `无法确定 ${srt} 是哪种语言，未添加: ${langs}`,
     autoProcessError: (msg) => `自动处理错误: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 需要 Compute 5.0 以上。GPU 模式不可用，将自动使用 CPU 模式。`,
@@ -3368,6 +3383,8 @@ const I18N = {
     qSkipped: 'Pominięte',
     qUnsupported: 'Nieobsługiwany format',
     srtSkippedNoTranslation: 'Plik SRT pominięty (brak konfiguracji tłumaczenia)',
+    addLangsSpokenLanguageAuto:
+      'Język transkrypcji to Auto, więc nie dodano języków. Wybierz język transkrypcji, aby dodać języki z napisów oryginalnych',
     srtWillBeSkipped: 'Pliki SRT zostaną pominięte bez tłumaczenia. Wybierz metodę tłumaczenia.',
     btnOpen: 'Otwórz',
     btnRemove: 'Usuń',
@@ -3816,7 +3833,7 @@ const I18N = {
     outputResetToSource: 'Wróć do folderu źródła',
     outputPolicyHelp: {
       rename: "Stare napisy zostają, nowe zapisują się z numerem, np. 'film (1).srt'",
-      skip: 'Film, który ma już plik napisów, jest pomijany. Stare napisy zostają',
+      skip: 'Film, który ma już plik napisów, nie jest robiony ponownie; brakujące języki tłumaczenia są dodawane z napisów oryginalnych',
       overwrite: 'Stary plik jest zastępowany dopiero, gdy nowe napisy są gotowe. Przy błędzie stare napisy zostają',
     },
     modelSelected: 'Wybrany',
@@ -3890,6 +3907,8 @@ const I18N = {
     translationLinesUntranslated: (lang, n) =>
       `${lang}: nieprzetłumaczone wiersze: ${n} (pozostawiono tekst oryginalny)`,
     srtReadLegacyEncoding: (encoding) => `Plik napisów nie jest w UTF-8, więc odczytano go jako ${encoding}`,
+    addLangsOriginalMissing: (name) => `Brak napisów oryginalnych (${name}), więc nie dodano języków`,
+    addLangsUndecided: (srt, langs) => `Nie wiadomo, w jakim języku jest ${srt}, więc nie dodano: ${langs}`,
     autoProcessError: (msg) => `Błąd automatycznego przetwarzania: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 wymaga Compute 5.0+. Tryb GPU niedostępny. Automatyczne przełączenie na CPU.`,
