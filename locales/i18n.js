@@ -294,7 +294,8 @@ const I18N = {
     resetPromptBtn: '기본 프롬프트로 되돌리기',
     labelCustomProviders: '커스텀 공급자',
     addCustomProviderBtn: '공급자 추가',
-    customProvidersHint: 'OpenAI 호환 API면 Base URL과 모델명만 넣으면 돼요. DeepSeek, OpenRouter, Groq, Ollama 등.',
+    customProvidersHint:
+      'OpenAI 호환 API면 Base URL, 모델명, 키를 넣으면 돼요. DeepSeek, OpenRouter, Groq, Ollama 등. 키가 필요 없는 서버라면 키 칸에 아무 글자나 넣으면 돼요.',
     customProvidersEmpty: '등록한 커스텀 공급자가 없어요',
     customProviderRemoveBtn: '삭제',
     customProviderNewLabel: '새 공급자',
@@ -1079,7 +1080,7 @@ const I18N = {
     labelCustomProviders: 'Custom providers',
     addCustomProviderBtn: 'Add provider',
     customProvidersHint:
-      'Any OpenAI-compatible API works with just a base URL and model: DeepSeek, OpenRouter, Groq, Ollama and more.',
+      'Any OpenAI-compatible API works with a base URL, a model and a key: DeepSeek, OpenRouter, Groq, Ollama and more. If the server needs no key, any text works as the key.',
     customProvidersEmpty: 'No custom providers yet',
     customProviderRemoveBtn: 'Remove',
     customProviderNewLabel: 'New provider',
@@ -1875,7 +1876,7 @@ const I18N = {
     labelCustomProviders: 'カスタムプロバイダー',
     addCustomProviderBtn: 'プロバイダーを追加',
     customProvidersHint:
-      'OpenAI 互換 API なら Base URL とモデル名だけで使えます。DeepSeek、OpenRouter、Groq、Ollama など。',
+      'OpenAI 互換 API なら Base URL、モデル名、キーで使えます。DeepSeek、OpenRouter、Groq、Ollama など。キーが不要なサーバーでは、キーに任意の文字を入れてください。',
     customProvidersEmpty: '登録されたカスタムプロバイダーはありません',
     customProviderRemoveBtn: '削除',
     customProviderNewLabel: '新しいプロバイダー',
@@ -2647,7 +2648,8 @@ const I18N = {
     resetPromptBtn: '恢复默认提示词',
     labelCustomProviders: '自定义提供商',
     addCustomProviderBtn: '添加提供商',
-    customProvidersHint: '兼容 OpenAI 的 API 只需填写 Base URL 和模型名。DeepSeek、OpenRouter、Groq、Ollama 等。',
+    customProvidersHint:
+      '兼容 OpenAI 的 API 填写 Base URL、模型名和密钥即可使用。DeepSeek、OpenRouter、Groq、Ollama 等。服务器不需要密钥时，密钥可填任意文字。',
     customProvidersEmpty: '尚未添加自定义提供商',
     customProviderRemoveBtn: '删除',
     customProviderNewLabel: '新提供商',
@@ -3429,7 +3431,7 @@ const I18N = {
     labelCustomProviders: 'Właśni dostawcy',
     addCustomProviderBtn: 'Dodaj dostawcę',
     customProvidersHint:
-      'Każde API zgodne z OpenAI wystarczy podłączyć przez Base URL i nazwę modelu: DeepSeek, OpenRouter, Groq, Ollama.',
+      'Każde API zgodne z OpenAI podłączysz przez Base URL, nazwę modelu i klucz: DeepSeek, OpenRouter, Groq, Ollama. Jeśli serwer nie wymaga klucza, wpisz jako klucz dowolny tekst.',
     customProvidersEmpty: 'Brak własnych dostawców',
     customProviderRemoveBtn: 'Usuń',
     customProviderNewLabel: 'Nowy dostawca',

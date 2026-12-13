@@ -264,7 +264,7 @@
   "resetPromptBtn": "Restore default prompt",
   "labelCustomProviders": "Custom providers",
   "addCustomProviderBtn": "Add provider",
-  "customProvidersHint": "Any OpenAI-compatible API works with just a base URL and model: DeepSeek, OpenRouter, Groq, Ollama and more.",
+  "customProvidersHint": "Any OpenAI-compatible API works with a base URL, a model and a key: DeepSeek, OpenRouter, Groq, Ollama and more. If the server needs no key, any text works as the key.",
   "customProvidersEmpty": "No custom providers yet",
   "customProviderRemoveBtn": "Remove",
   "customProviderNewLabel": "New provider",

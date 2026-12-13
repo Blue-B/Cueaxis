@@ -264,7 +264,7 @@
   "resetPromptBtn": "기본 프롬프트로 되돌리기",
   "labelCustomProviders": "커스텀 공급자",
   "addCustomProviderBtn": "공급자 추가",
-  "customProvidersHint": "OpenAI 호환 API면 Base URL과 모델명만 넣으면 돼요. DeepSeek, OpenRouter, Groq, Ollama 등.",
+  "customProvidersHint": "OpenAI 호환 API면 Base URL, 모델명, 키를 넣으면 돼요. DeepSeek, OpenRouter, Groq, Ollama 등. 키가 필요 없는 서버라면 키 칸에 아무 글자나 넣으면 돼요.",
   "customProvidersEmpty": "등록한 커스텀 공급자가 없어요",
   "customProviderRemoveBtn": "삭제",
   "customProviderNewLabel": "새 공급자",

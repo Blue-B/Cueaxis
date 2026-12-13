@@ -264,7 +264,7 @@
   "resetPromptBtn": "Przywróć domyślny prompt",
   "labelCustomProviders": "Właśni dostawcy",
   "addCustomProviderBtn": "Dodaj dostawcę",
-  "customProvidersHint": "Każde API zgodne z OpenAI wystarczy podłączyć przez Base URL i nazwę modelu: DeepSeek, OpenRouter, Groq, Ollama.",
+  "customProvidersHint": "Każde API zgodne z OpenAI podłączysz przez Base URL, nazwę modelu i klucz: DeepSeek, OpenRouter, Groq, Ollama. Jeśli serwer nie wymaga klucza, wpisz jako klucz dowolny tekst.",
   "customProvidersEmpty": "Brak własnych dostawców",
   "customProviderRemoveBtn": "Usuń",
   "customProviderNewLabel": "Nowy dostawca",

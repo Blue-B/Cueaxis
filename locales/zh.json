@@ -264,7 +264,7 @@
   "resetPromptBtn": "恢复默认提示词",
   "labelCustomProviders": "自定义提供商",
   "addCustomProviderBtn": "添加提供商",
-  "customProvidersHint": "兼容 OpenAI 的 API 只需填写 Base URL 和模型名。DeepSeek、OpenRouter、Groq、Ollama 等。",
+  "customProvidersHint": "兼容 OpenAI 的 API 填写 Base URL、模型名和密钥即可使用。DeepSeek、OpenRouter、Groq、Ollama 等。服务器不需要密钥时，密钥可填任意文字。",
   "customProvidersEmpty": "尚未添加自定义提供商",
   "customProviderRemoveBtn": "删除",
   "customProviderNewLabel": "新提供商",

@@ -264,7 +264,7 @@
   "resetPromptBtn": "デフォルトのプロンプトに戻す",
   "labelCustomProviders": "カスタムプロバイダー",
   "addCustomProviderBtn": "プロバイダーを追加",
-  "customProvidersHint": "OpenAI 互換 API なら Base URL とモデル名だけで使えます。DeepSeek、OpenRouter、Groq、Ollama など。",
+  "customProvidersHint": "OpenAI 互換 API なら Base URL、モデル名、キーで使えます。DeepSeek、OpenRouter、Groq、Ollama など。キーが不要なサーバーでは、キーに任意の文字を入れてください。",
   "customProvidersEmpty": "登録されたカスタムプロバイダーはありません",
   "customProviderRemoveBtn": "削除",
   "customProviderNewLabel": "新しいプロバイダー",
