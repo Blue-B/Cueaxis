@@ -7,6 +7,7 @@ const {
   batchPolicy,
   claimBatchOutput,
   outputDestination,
+  releaseBatchOutputs,
   writeFileAtomic,
 } = require('../services/file-safety');
 const localTranslator = require('../services/local-translator');
@@ -81,6 +82,8 @@ function registerTranslationHandlers(ipcMain, translator) {
       localModelId,
       localProcessingMode,
       sessionId,
+      batchId,
+      batchInputs,
       outputOptions,
       playerPath,
       playerLang,
@@ -120,9 +123,10 @@ function registerTranslationHandlers(ipcMain, translator) {
       )
         throw new Error('Invalid target language code');
       if (!isSubtitleRequest(filePath, playerPath)) throw new Error('Invalid subtitle path');
+      releaseBatchOutputs(batchId, batchInputs);
       // The input these files belong to in this batch: the video whose transcript this is, else the SRT itself.
-      const owner = batchOutputOwner(sessionId, playerPath || filePath) ?? (playerPath || filePath);
-      const claim = (saved) => claimBatchOutput(sessionId, owner, saved);
+      const owner = batchOutputOwner(batchId, playerPath || filePath) ?? (playerPath || filePath);
+      const claim = (saved) => claimBatchOutput(batchId, owner, saved);
       translator.setCurrentFile(filePath);
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
@@ -138,9 +142,9 @@ function registerTranslationHandlers(ipcMain, translator) {
             transcriptLang,
           });
           // Another input of this batch with the same name already wrote one of these paths: never over it.
-          destination.policy = batchPolicy(sessionId, owner, destination.path, destination.policy);
+          destination.policy = batchPolicy(batchId, owner, destination.path, destination.policy);
           if (transcriptDestination)
-            destination.policy = batchPolicy(sessionId, owner, transcriptDestination.path, destination.policy);
+            destination.policy = batchPolicy(batchId, owner, transcriptDestination.path, destination.policy);
           const swap =
             !!transcriptDestination && !(destination.policy === 'skip' && fs.existsSync(transcriptDestination.path));
           if (!swap && destination.policy === 'skip' && fs.existsSync(destination.path)) {

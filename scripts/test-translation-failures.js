@@ -220,6 +220,8 @@ function loadRenderer(targets) {
     localStorage: { getItem: () => null },
     isSaveOriginalOn: () => true,
     _processingEpoch: 1,
+    _outputBatchId: 'batch-1',
+    fileQueue: [],
     saveFileToHistory() {},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), context);
@@ -544,22 +546,29 @@ async function runSameNameInputsInOneBatch(dir) {
   const event = { sender: { isDestroyed: () => false, send() {} } };
   const out = path.join(dir, 'same-name-out');
   const read = (name) => fs.readFileSync(path.join(out, name), 'utf8');
+  // The renderer's batch id stays the same through Stop, Retry and Start (sessionId changes with each of them); the
+  // claims of a row last while it is in the queue (batchInputs).
+  let batchId = 20;
   let sessionId = 20;
+  const videos = ['S01', 'S02'].map((season) => path.join(dir, season, 'E01.mkv'));
   for (const policy of ['overwrite', 'skip', 'rename']) {
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out);
     if (policy === 'overwrite') fs.writeFileSync(path.join(out, 'E01.srt'), 'old');
     const outputOptions = { directory: out, policy };
-    sessionId++;
-    for (const season of ['S01', 'S02']) {
+    batchId++;
+    for (const filePath of videos) {
+      sessionId++; // S02 runs after Stop and Retry, or in a later Start: the batch is the same
       const extracted = await handlers.get(C.EXTRACT_SUBTITLES)(event, {
-        filePath: path.join(dir, season, 'E01.mkv'),
+        filePath,
         model: 'base',
         language: 'en',
         outputOptions,
         sessionId,
+        batchId,
+        batchInputs: videos,
       });
-      assert.strictEqual(extracted.skipped, false, `${policy} ${season}: not skipped`);
+      assert.strictEqual(extracted.skipped, false, `${policy} ${filePath}: not skipped`);
       const srtPath = extracted.results[0].srtPath;
       const translated = await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
         filePath: srtPath,
@@ -571,6 +580,8 @@ async function runSameNameInputsInOneBatch(dir) {
         spokenLang: 'en',
         outputOptions,
         sessionId,
+        batchId,
+        batchInputs: videos,
       });
       assert.strictEqual(translated.success, true, translated.error);
     }
@@ -587,7 +598,7 @@ async function runSameNameInputsInOneBatch(dir) {
   // Two SRT inputs named clip.srt translated into one folder with "Overwrite".
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out);
-  sessionId++;
+  batchId++;
   for (const folder of ['a', 'b']) {
     const input = path.join(dir, folder, 'clip.srt');
     fs.mkdirSync(path.dirname(input), { recursive: true });
@@ -597,30 +608,43 @@ async function runSameNameInputsInOneBatch(dir) {
       method: 'claude',
       targetLangs: ['ko'],
       outputOptions: { directory: out, policy: 'overwrite' },
-      sessionId,
+      sessionId: ++sessionId,
+      batchId,
     });
     assert.strictEqual(translated.success, true, translated.error);
   }
   assert.deepStrictEqual(fs.readdirSync(out).sort(), ['clip.ko (1).srt', 'clip.ko.srt']);
   assert.match(read('clip.ko.srt'), /ko 번역 a/);
   assert.match(read('clip.ko (1).srt'), /ko 번역 b/);
-  // A new batch starts over: the same input with "Overwrite" replaces its own earlier file.
-  sessionId++;
+  // The first row removed from the queue: its names are free again, and the same input with "Overwrite" replaces its
+  // own earlier file.
   await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
     filePath: path.join(dir, 'b', 'clip.srt'),
     method: 'claude',
     targetLangs: ['ko'],
     outputOptions: { directory: out, policy: 'overwrite' },
-    sessionId,
+    sessionId: ++sessionId,
+    batchId,
+    batchInputs: [path.join(dir, 'b', 'clip.srt')],
   });
   assert.match(read('clip.ko.srt'), /ko 번역 b/);
+  // A new batch (a new window) starts over as well.
+  await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
+    filePath: path.join(dir, 'a', 'clip.srt'),
+    method: 'claude',
+    targetLangs: ['ko'],
+    outputOptions: { directory: out, policy: 'overwrite' },
+    sessionId: ++sessionId,
+    batchId: ++batchId,
+  });
+  assert.match(read('clip.ko.srt'), /ko 번역 a/);
   fs.rmSync(out, { recursive: true, force: true });
   for (const folder of ['a', 'b']) fs.rmSync(path.join(dir, folder), { recursive: true, force: true });
 
-  // The renderer sends its run id with the extraction, as it does with the translation.
+  // The renderer sends its batch id and the queue's inputs with the extraction, as it does with the translation.
   let payload;
   const renderer = loadProcessingRenderer({
-    files: ['/v/one.mp4'],
+    files: ['/v/one.mp4', '/v/two.mp4'],
     method: 'none',
     electronAPI: {
       extractSubtitles: async (request) => {
@@ -631,7 +655,8 @@ async function runSameNameInputsInOneBatch(dir) {
   });
   renderer._processingEpoch = 9;
   await renderer.continueProcessing();
-  assert.strictEqual(payload.sessionId, 9);
+  assert.strictEqual(payload.batchId, renderer._outputBatchId);
+  assert.deepStrictEqual(Array.from(payload.batchInputs), ['/v/one.mp4', '/v/two.mp4']);
   console.log('[SameNameInputs] a second input with the same name gets name (1) files whatever the policy (ok)');
 }
 
@@ -754,6 +779,7 @@ function loadProcessingRenderer({ files, method, electronAPI, sleep = async () =
     translationSessionActive: false,
     currentProcessingIndex: -1,
     _processingEpoch: 1,
+    _outputBatchId: 'batch-1',
     _stoppedAt: 0,
     lastProgress: 0,
     fileQueue: files.map((file) => ({ path: file, status: 'pending' })),

@@ -126,7 +126,12 @@ function translationRequest(file, input, method, language, speakerDashes, transc
   file.translationInput = input;
   file.translationOptions = options;
   file.retryTranslation = false;
-  return { ...options, filePath: input, sessionId: _processingEpoch };
+  return { ...options, filePath: input, sessionId: _processingEpoch, ...outputBatch() };
+}
+
+// Sent with every job request: two inputs of the queue with the same name never write the same output file.
+function outputBatch() {
+  return { batchId: _outputBatchId, batchInputs: fileQueue.map((file) => file.path) };
 }
 
 // The end of a batch: the toast, the log line and, when files were made, the batch summary the header shows until a
@@ -552,8 +557,7 @@ async function continueProcessing() {
       device: device,
       cleanup: getCleanupOptions(),
       outputOptions: getOutputOptions(),
-      // The run this file belongs to: two inputs of one run with the same name never write the same output file.
-      sessionId: _processingEpoch,
+      ...outputBatch(),
       // 메이저장 안 key면 기본 ON (whisper 반복/환각 억제)
       reduceRepetition: localStorage.getItem('reduceRepetition') !== 'false',
       // 실험 기능(기본 꺼짐): 화자가 바뀐 줄 앞에 '-'. main이 Windows x64가 아니면 무시한다.

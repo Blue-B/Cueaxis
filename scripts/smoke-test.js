@@ -1478,6 +1478,8 @@ function runRendererSourceLangPayload() {
     localStorage: { getItem: (key) => (key === 'speakerDashes' ? 'false' : null) },
     isSaveOriginalOn: () => true,
     _processingEpoch: 7,
+    _outputBatchId: 'batch-7',
+    fileQueue: [{ path: '/movie.mp4' }],
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), renderer);
   for (const language of ['auto', 'en']) {
@@ -1487,6 +1489,8 @@ function runRendererSourceLangPayload() {
     assert.strictEqual(payload.sourceLang, language === 'auto' ? null : language);
     assert.strictEqual(renderer.translationRequest({}, '/talk.srt', 'local', language, true).sourceLang, null);
     assert.strictEqual(payload.sessionId, 7);
+    assert.strictEqual(payload.batchId, 'batch-7');
+    assert.deepStrictEqual(Array.from(payload.batchInputs), ['/movie.mp4']);
     assert.strictEqual(payload.device, 'cpu');
     assert.strictEqual(payload.localProcessingMode, 'sequential');
     assert.deepStrictEqual(payload.targetLangs, ['ko', 'ja']);

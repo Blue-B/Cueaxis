@@ -102,6 +102,8 @@ async function runSubtitleNamingTests(dir) {
     localStorage: { getItem: () => null },
     isSaveOriginalOn: () => saveOriginal,
     _processingEpoch: 1,
+    _outputBatchId: 'batch-1',
+    fileQueue: [],
     saveFileToHistory() {},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), renderer);

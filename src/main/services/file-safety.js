@@ -43,9 +43,10 @@ function outputDestination(input, options = {}, suffix = '') {
   return { path: path.join(directory, `${name}${suffix}.srt`), policy };
 }
 
-// Outputs written in the current batch (the renderer's run, its sessionId) and the input each belongs to. Two inputs
-// with one name (clip.mp4 and clip.mp3, or S01/E01.mkv and S02/E01.mkv into one output folder) never write the same
-// file: the later input gets the rename treatment (name (1).srt) whatever the policy; the first keeps the policy.
+// Outputs written in the current batch (the renderer's queue, its batchId, which Stop, Retry and Start keep) and the
+// input each belongs to. Two inputs with one name (clip.mp4 and clip.mp3, or S01/E01.mkv and S02/E01.mkv into one
+// output folder) never write the same file: the later input gets the rename treatment (name (1).srt) whatever the
+// policy; the first keeps the policy.
 const batchOutputs = { id: undefined, owners: new Map() };
 const batchOutputKey = (filePath) => path.resolve(filePath).toLowerCase();
 
@@ -70,6 +71,15 @@ function batchPolicy(batchId, owner, filePath, policy) {
 
 function claimBatchOutput(batchId, owner, filePath) {
   if (batchId != null && filePath) batchOutputOwners(batchId).set(batchOutputKey(filePath), owner);
+}
+
+// A claim lasts while its input is in the queue (inputs, the paths of the queue's rows): removing a row or clearing
+// the queue frees the names it claimed.
+function releaseBatchOutputs(batchId, inputs) {
+  if (batchId == null || !Array.isArray(inputs)) return;
+  const queued = new Set(inputs.filter((input) => typeof input === 'string').map(batchOutputKey));
+  const owners = batchOutputOwners(batchId);
+  for (const [key, owner] of owners) if (!queued.has(batchOutputKey(owner))) owners.delete(key);
 }
 
 function isCompleteWavFile(wavPath, fileSize) {
@@ -106,4 +116,5 @@ module.exports = {
   isCompleteWavFile,
   writeFileAtomic,
   outputDestination,
+  releaseBatchOutputs,
 };

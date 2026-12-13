@@ -1003,6 +1003,7 @@ async function testProcessingFitStopRestart() {
       translationSessionActive: false,
       currentProcessingIndex: -1,
       _processingEpoch: 1,
+      _outputBatchId: 'batch-1',
       _stoppedAt: 0,
       fileQueue: [{ path: 'sample.srt', status: 'pending' }],
       currentUiLang: 'en',
