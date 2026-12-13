@@ -3900,6 +3900,60 @@ async function runJobKeepsInstallExtraction() {
   }
 }
 
+async function runNoSpeechWritesNoFile() {
+  // A file with no detected speech was saved as a 0-byte .srt and shown as completed; with "overwrite" it replaced a
+  // good subtitle file. Now nothing is written and the file fails with NO_SPEECH, explained in every UI language.
+  const { registerTranscriptionHandlers } = require('../src/main/ipc/transcription');
+  const C = require('../src/shared/ipc-channels');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-no-speech-'));
+  try {
+    const input = path.join(dir, 'song.mp4');
+    const existing = path.join(dir, 'song.srt');
+    fs.writeFileSync(input, 'media');
+    fs.writeFileSync(existing, '1\n00:00:01,000 --> 00:00:02,000\nGood subtitles\n');
+    const handlers = new Map();
+    registerTranscriptionHandlers(
+      { handle: (name, handler) => handlers.set(name, handler) },
+      {
+        configureExtraction() {},
+        resetStop() {},
+        isStopped: () => false,
+        async extractSingleFile(_file, _model, _language, _device, staging) {
+          fs.writeFileSync(staging, '\n');
+          return staging;
+        },
+      }
+    );
+    const event = { sender: { isDestroyed: () => false, send() {} } };
+    for (const policy of ['overwrite', 'rename']) {
+      const result = await handlers.get(C.EXTRACT_SUBTITLES)(event, {
+        filePath: input,
+        outputOptions: { directory: dir, policy },
+      });
+      assert.strictEqual(result.success, false, policy);
+      assert.strictEqual(result.srtFile, undefined, policy);
+      assert.match(result.error, /^NO_SPEECH/, policy);
+      assert.strictEqual(result.userStopped, false, policy);
+      assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['song.mp4', 'song.srt'], `${policy}: no file written`);
+      assert.match(fs.readFileSync(existing, 'utf8'), /Good subtitles/, `${policy}: the existing file is kept`);
+    }
+    const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+    const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+    for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+      logs.currentUiLang = lang;
+      assert.ok(I18N[lang].errorNoSpeech, `${lang}: errorNoSpeech`);
+      assert.strictEqual(
+        logs.getLocalizedError('NO_SPEECH: no speech was found in this file'),
+        I18N[lang].errorNoSpeech
+      );
+    }
+    console.log('[NoSpeech] no speech: no file written, existing file kept, NO_SPEECH explained (ok)');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function runExtractWaitsForStoppedJob() {
   // Stop answers at once; a Start right after it must wait until the stopped job has settled before it changes the
   // settings and clears the stop flag. A Stop pressed during that wait cancels the waiting job.
@@ -5906,6 +5960,7 @@ async function run() {
   await runCancelOneModelOutsideNetwork();
   await runCancelCohereDuringEngineExtraction();
   await runJobKeepsInstallExtraction();
+  await runNoSpeechWritesNoFile();
   await runExtractWaitsForStoppedJob();
   await runSegmentedStopAndLanguage();
   await runSiblingWav();
