@@ -14,6 +14,13 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **History "Open" works:** it did nothing for every entry; it now opens the subtitle or video in its default app (subtitle and media files only), and says so when the file is gone.
 - **Cancel stops only that model's download:** cancelling one speech model on the Models page also cancelled every other speech model download.
 - **No freeze with non-English file names on another drive:** a video with, for example, a Korean name on a different drive than the app was first copied in full while the window did not respond. ffmpeg now reads the original file.
+- **Stop, then Start, runs one job:** pressing Start right after Stop could leave the stopped job running next to the new one on the same graphics card (during the pause between 30-minute parts, the audio split or the speaker-change check). Start now waits until the stopped job has ended.
+- **Stop on a long video stops:** Stop during a video over 31 minutes started the whole file again in one pass, and the `.wav` the app had made next to the video was left behind (and reused later). Stop now ends the job and removes that file.
+- **No hidden rerun after a window crash:** when the window crashed and reloaded, the speech recognition that was killed could start again on the next device unseen. A crash now stops the job.
+- **Non-English folder and account names:** the voice detection model (on by default) and the Cohere model are now passed to their engines as paths without the non-English part, so a non-English folder name (for example `C:\Users\홍길동\Desktop`) or Windows account name no longer breaks them.
+- **Sync model on long files:** its time limit now grows with the length of the audio like the other models' (up to 6 hours) instead of a fixed 3 hours, and a run that hits it is not started again on the slower settings.
+- **Auto language on long videos:** with Auto, the parts after the first 30 minutes now use the language found in the first part, so a part that opens with a song in another language is not transcribed in that language.
+- **Model Cancel works in every phase:** the Cancel button on a model card now also stops the check of a file already on disk and the copy from the previous version's folder; pressed while the Cohere or Sync engine is unpacking, it stops before the model download.
 - **Smaller fixes:** a failed speech model delete shows an error instead of nothing, and the Anthropic Console link in the Claude key help opens.
 
 ## [2.6.0] - 2026-12-11

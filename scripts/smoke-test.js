@@ -3625,6 +3625,424 @@ async function runCancelOneModelDownload() {
   }
 }
 
+async function runCancelOneModelOutsideNetwork() {
+  // A card's Cancel also stops the phases with no network transfer: the hash check of a same-size file, and the gap
+  // between two steps. The next step (the download) must not start. Another card's Cancel leaves the flow alone.
+  const axios = require('axios');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalAdapter = axios.defaults.adapter;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cancel-phase-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    let onLog = () => {};
+    transcription.setMainWindow({
+      isDestroyed: () => false,
+      webContents: {
+        isDestroyed: () => false,
+        send: (channel, payload) => channel === 'output-update' && onLog(String(payload)),
+      },
+    });
+    let requested = 0;
+    axios.defaults.adapter = async () => {
+      requested++;
+      throw Object.assign(new Error('fixture offline'), { response: { status: 404 } });
+    };
+    const target = path.join(transcription.getGgmlModelsDir(), 'ggml-tiny.bin');
+    const sameSizeFile = () => {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, '');
+      fs.truncateSync(target, 77691713);
+    };
+
+    // Cancel while ggml-tiny.bin is being hashed: the hash stops and no download starts.
+    sameSizeFile();
+    let foundHash = null;
+    onLog = (line) => {
+      if (line.startsWith('Verifying ggml-tiny.bin'))
+        setImmediate(() => (foundHash = transcription.cancelModelDownload('tiny')));
+    };
+    assert.deepStrictEqual(await transcription.downloadModel('tiny'), { success: false, error: 'cancelled' });
+    assert.strictEqual(foundHash, true, 'the hash check of ggml-tiny.bin belongs to the tiny card');
+    assert.strictEqual(requested, 0, 'a cancelled hash check must not start the download');
+
+    // Cancel between steps (nothing to abort yet): the flow still ends before the download.
+    onLog = () => {};
+    const pending = transcription.downloadModel('tiny');
+    assert.strictEqual(transcription.cancelModelDownload('tiny'), false, 'no tracker exists yet');
+    assert.deepStrictEqual(await pending, { success: false, error: 'cancelled' });
+    assert.strictEqual(requested, 0);
+
+    // The next download of the same model starts clean, and the base card's Cancel does not stop it.
+    const other = transcription.downloadModel('tiny');
+    transcription.cancelModelDownload('base');
+    const result = await other;
+    assert.strictEqual(result.success, false);
+    assert.notStrictEqual(result.error, 'cancelled', 'another card must not cancel this model');
+    assert.ok(requested > 0, 'the wrong-hash file is downloaded again');
+    console.log('[CancelOneModelOutsideNetwork] card Cancel stops the hash check and the gap between steps (ok)');
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function runCancelCohereDuringEngineExtraction() {
+  // Cancel on the Cohere card while the engine is being unpacked (nothing to abort): the 1.5 GB model download
+  // that follows must not start.
+  const childProcess = require('child_process');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const downloaderPath = require.resolve('../src/main/services/verified-downloader');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalExecFile = childProcess.execFile;
+  require(downloaderPath);
+  const downloader = require.cache[downloaderPath].exports;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cancel-cohere-'));
+  const downloads = [];
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    require.cache[downloaderPath].exports = {
+      ...downloader,
+      downloadVerifiedFile: async ({ partialPath, isCancelled }) => {
+        downloads.push(path.basename(partialPath));
+        if (isCancelled()) throw new Error('cancelled');
+        fs.writeFileSync(partialPath, 'zip');
+      },
+    };
+    let transcription = null;
+    childProcess.execFile = (_file, args, _options, callback) => {
+      const dest = args[args.indexOf('-C') + 1];
+      fs.mkdirSync(dest, { recursive: true });
+      fs.writeFileSync(path.join(dest, 'crispasr.exe'), '');
+      transcription.cancelModelDownload('cohere-2');
+      setImmediate(() => callback(null, '', ''));
+      return { once() {} };
+    };
+    delete require.cache[servicePath];
+    transcription = require(servicePath);
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: false, error: 'cancelled' });
+    assert.deepStrictEqual(downloads, ['crispasr-vulkan.zip.partial'], 'the model download must not start');
+    console.log(
+      '[CancelCohereDuringExtraction] Cancel while unpacking the engine stops before the model download (ok)'
+    );
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    childProcess.execFile = originalExecFile;
+    require.cache[downloaderPath].exports = downloader;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function runExtractWaitsForStoppedJob() {
+  // Stop answers at once; a Start right after it must wait until the stopped job has settled before it changes the
+  // settings and clears the stop flag. A Stop pressed during that wait cancels the waiting job.
+  const { registerTranscriptionHandlers } = require('../src/main/ipc/transcription');
+  const C = require('../src/shared/ipc-channels');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-extract-serial-'));
+  try {
+    const handlers = new Map();
+    const event = { sender: { isDestroyed: () => false, send() {} } };
+    const calls = [];
+    let stopped = false;
+    let releaseSlow = null;
+    registerTranscriptionHandlers(
+      { handle: (name, handler) => handlers.set(name, handler) },
+      {
+        configureExtraction: (payload) => calls.push(`configure:${payload.model}`),
+        resetStop() {
+          calls.push('reset');
+          stopped = false;
+        },
+        isStopped: () => stopped,
+        stop() {
+          stopped = true;
+        },
+        async extractSingleFile(_file, model, _language, _device, staging) {
+          calls.push(`start:${model}`);
+          if (model === 'slow') await new Promise((resolve) => (releaseSlow = resolve));
+          if (stopped) throw new Error('Stopped by user');
+          fs.writeFileSync(staging, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+          calls.push(`end:${model}`);
+          return staging;
+        },
+      }
+    );
+    const extract = handlers.get(C.EXTRACT_SUBTITLES);
+    const stop = handlers.get(C.STOP_CURRENT_PROCESS);
+    const job = (model) => extract(event, { filePath: path.join(dir, `${model}.mp4`), model });
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    const slow = job('slow');
+    await tick();
+    await stop();
+    const next = job('next');
+    await tick();
+    assert.deepStrictEqual(calls, ['configure:slow', 'reset', 'start:slow'], 'Start must wait for the stopped job');
+    assert.strictEqual(stopped, true, 'the stopped job must still see Stop');
+    releaseSlow();
+    assert.strictEqual((await slow).userStopped, true);
+    assert.strictEqual((await next).success, true);
+    assert.deepStrictEqual(calls.slice(3), ['configure:next', 'reset', 'start:next', 'end:next']);
+
+    calls.length = 0;
+    const slowAgain = job('slow');
+    await tick();
+    await stop();
+    const cancelled = job('cancelled');
+    await tick();
+    await stop();
+    releaseSlow();
+    await slowAgain;
+    const result = await cancelled;
+    assert.strictEqual(result.userStopped, true, 'Stop during the wait cancels the waiting job');
+    assert.deepStrictEqual(calls, ['configure:slow', 'reset', 'start:slow'], 'the cancelled job never starts');
+    assert.strictEqual(stopped, true);
+    console.log('[ExtractWaitsForStoppedJob] Start after Stop waits for the old job; Stop while waiting cancels (ok)');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Runs one function of transcription.js in a sandbox with the given stubs. Module state the function reads
+// (isUserStopped, detectedLanguage, ...) lives in the sandbox and is reached through the returned `state`.
+function sandboxMainFunction(name, stubs) {
+  const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
+  const grab = (fn) => {
+    const match = source.match(new RegExp(`\\n(?:async )?function ${fn}\\([^]*?\\n\\}`));
+    assert.ok(match, `missing function ${fn}`);
+    return match[0];
+  };
+  const context = vm.createContext({
+    path,
+    fs,
+    setTimeout,
+    clearTimeout,
+    console: { log() {}, warn() {}, error() {} },
+    ...stubs,
+  });
+  return vm.runInContext(
+    `let isUserStopped = false; let detectedLanguage = null; let currentProcess = null; let speakerDashes = false;
+     let _gpuWarningShown = false;
+     ${grab('clipLanguage')}
+     ${grab(name)}
+     ({
+       run: ${name},
+       state: {
+         stop: () => { isUserStopped = true; },
+         get stopped() { return isUserStopped; },
+         set detectedLanguage(value) { detectedLanguage = value; },
+       },
+     });`,
+    context
+  );
+}
+
+async function runSegmentedStopAndLanguage() {
+  // Over 31 minutes the audio is transcribed in 30-minute segments. Stop during a segment ends the job: no
+  // single-pass rerun of the whole file, and the sibling movie.wav the app made is removed (a reused one stays).
+  // With Auto, segments 2..N use the language segment 1 detected. Stop also ends the CUDA pause between segments.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-segmented-'));
+  try {
+    const input = path.join(root, 'movie.mp4');
+    const sibling = path.join(root, 'movie.wav');
+    fs.writeFileSync(input, 'video'); // also stands in for the model file
+    const make = ({ device = 'cpu', reused = false, onSegment }) => {
+      const log = [];
+      const languages = [];
+      let standardPath = false;
+      let sandbox = null;
+      sandbox = sandboxMainFunction('extractSingleFileOnce', {
+        app: { isPackaged: false },
+        process,
+        SOURCE_ROOT: root,
+        WHISPER_CLI_NAME: 'whisper-cli',
+        SEGMENT_DURATION: 1800,
+        forceMemoryCleanup: async () => {},
+        resolveDevice: () => device,
+        getGpuInfo: () => ({ available: false }),
+        sendToRenderer: (_channel, line) => log.push(String(line)),
+        sendExtractionProgress() {},
+        convertToWav: async () => {
+          fs.writeFileSync(sibling, 'wav');
+          return { wavPath: sibling, usingSafeTemp: false, originalWavPath: sibling, reused };
+        },
+        isSyncEngineModel: () => false,
+        isCohereModel: () => false,
+        getGgmlModelPath: () => input,
+        longGapChecker: () => null,
+        skippedSpeechChecker: () => null,
+        missedSpeechChecker: () => null,
+        getMediaDuration: async () => 5500,
+        splitAudioToSegments: async () =>
+          [0, 1800, 3600].map((startTime, i) => {
+            const segmentPath = path.join(root, `segment_${i}.wav`);
+            fs.writeFileSync(segmentPath, 'seg');
+            return { path: segmentPath, startTime, isOriginal: false };
+          }),
+        processSegment: async (_segment, _model, _device, language) => {
+          languages.push(language);
+          sandbox.state.detectedLanguage = 'ja'; // what applyTokenTightTiming reads from segment 1's JSON
+          await onSegment?.(languages.length, sandbox.state);
+          if (sandbox.state.stopped) throw new Error('Stopped by user');
+          return `1\n00:00:01,000 --> 00:00:02,000\nline ${languages.length}\n`;
+        },
+        detectSpeakerTurns: async () => null,
+        mergeSrtFiles: (contents) => contents.join('\n'),
+        srtOutputPathFor: (file) => `${file}.srt`,
+        getSafeTempDir: () => {
+          standardPath = true;
+          return root;
+        },
+      });
+      return {
+        run: (language) => sandbox.run(input, 'tiny', language, 'auto', path.join(root, 'out.srt')),
+        log,
+        languages,
+        standardPath: () => standardPath,
+      };
+    };
+    const segmentsLeft = () => fs.readdirSync(root).filter((name) => name.startsWith('segment_'));
+
+    const auto = make({});
+    assert.strictEqual(await auto.run('auto'), path.join(root, 'out.srt'));
+    assert.deepStrictEqual(auto.languages, ['auto', 'ja', 'ja'], 'segments 2..N use the detected language');
+    const chosen = make({});
+    await chosen.run('en');
+    assert.deepStrictEqual(chosen.languages, ['en', 'en', 'en'], "the user's language is kept");
+
+    const stopped = make({ onSegment: (n, state) => n === 2 && state.stop() });
+    await assert.rejects(stopped.run('auto'), /Stopped by user/);
+    assert.strictEqual(stopped.standardPath(), false, 'Stop must not fall into the single-pass method');
+    assert.ok(!stopped.log.some((line) => line.includes('trying standard method')), stopped.log.join(''));
+    assert.strictEqual(fs.existsSync(sibling), false, 'the sibling WAV the app made is removed on Stop');
+    assert.deepStrictEqual(segmentsLeft(), []);
+
+    const reused = make({ reused: true, onSegment: (n, state) => n === 1 && state.stop() });
+    await assert.rejects(reused.run('auto'), /Stopped by user/);
+    assert.strictEqual(fs.existsSync(sibling), true, 'a reused sibling WAV may be the user file and stays');
+    fs.rmSync(sibling);
+
+    const cuda = make({ device: 'cuda', onSegment: (n, state) => n === 1 && setTimeout(() => state.stop(), 50) });
+    const started = Date.now();
+    await assert.rejects(cuda.run('auto'), /Stopped by user/);
+    assert.ok(Date.now() - started < 2000, 'Stop must end the 5 s CUDA pause between segments');
+    assert.deepStrictEqual(cuda.languages.length, 1);
+    console.log('[SegmentedStopAndLanguage] Stop ends a segmented job without a rerun and removes its WAV (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function runSplitHonoursStop() {
+  // Stop during the split (the quiet-point probe is killed and returns the 30-minute mark) must end the split and
+  // remove the segments already written, not hand the caller the whole file.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-split-stop-'));
+  try {
+    const make = (stopAtSegment) => {
+      let spawned = 0;
+      let sandbox = null;
+      sandbox = sandboxMainFunction('splitAudioToSegments', {
+        SEGMENT_DURATION: 1800,
+        OVERLAP_DURATION: 5,
+        childProcessIds: new Set(),
+        getSafeTempDir: () => root,
+        getFfmpegPath: () => 'ffmpeg',
+        sendToRenderer() {},
+        findQuietCutSec: async (_ffmpeg, _wav, nominalSec) => {
+          if (stopAtSegment === 'probe') sandbox.state.stop();
+          return nominalSec;
+        },
+        spawn: (_file, args) => {
+          spawned++;
+          const proc = new EventEmitter();
+          proc.killed = false;
+          proc.kill = () => {};
+          fs.writeFileSync(args[args.length - 1], 'seg');
+          if (spawned === stopAtSegment) sandbox.state.stop();
+          setImmediate(() => proc.emit('close', sandbox.state.stopped ? null : 0));
+          return proc;
+        },
+      });
+      return { run: () => sandbox.run(path.join(root, 'in.wav'), 5500), spawned: () => spawned };
+    };
+    const probe = make('probe');
+    await assert.rejects(probe.run(), /Stopped by user/);
+    assert.strictEqual(probe.spawned(), 0, 'no segment is cut after Stop');
+    const during = make(2);
+    await assert.rejects(during.run(), /Stopped by user/);
+    assert.deepStrictEqual(
+      fs.readdirSync(root).filter((name) => name.startsWith('segment_')),
+      [],
+      'segments already cut are removed'
+    );
+    console.log('[SplitHonoursStop] Stop during the split ends it and removes the cut segments (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runToolPathArgsAreAscii() {
+  // whisper-cli and crispasr.exe read their arguments in the ANSI code page. With the app unpacked under a
+  // non-ASCII folder, or a non-ASCII account's userData, the model paths are given relative to the tool's working
+  // folder so they stay ASCII. Another drive keeps the absolute path.
+  const win = path.win32;
+  const resources = 'C:\\Users\\홍길동\\Desktop\\Cueaxis\\resources';
+  const cohereRoot = 'C:\\Users\\홍길동\\AppData\\Roaming\\Cueaxis\\models\\speech\\cohere';
+  const cohereModel = win.join(cohereRoot, 'models', 'cohere-transcribe-2-q5_k.gguf');
+  const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
+  const grab = (fn) => source.match(new RegExp(`\\nfunction ${fn}\\([^]*?\\n\\}`))[0];
+  const context = vm.createContext({
+    path: win,
+    os,
+    fs: { existsSync: () => true },
+    app: { isPackaged: true },
+    process: { resourcesPath: resources },
+    SOURCE_ROOT: '',
+    VAD_MODEL_NAME: 'ggml-silero-v5.1.2.bin',
+    console: { log() {} },
+    getCohereModelPath: () => cohereModel,
+  });
+  vm.runInContext(
+    `let reduceRepetition = true;\n${['isAsciiPath', 'relativeArgPath', 'getWhisperVadArgs', 'buildCrispArgs'].map(grab).join('\n')}`,
+    context
+  );
+  const vadModel = win.join(resources, 'whisper-cpp', 'ggml-silero-v5.1.2.bin');
+  for (const sub of ['', 'cpu', 'vulkan']) {
+    const cwd = win.join(resources, 'whisper-cpp', sub);
+    const args = context.getWhisperVadArgs(cwd);
+    const arg = args[args.indexOf('--vad-model') + 1];
+    assert.match(arg, /^[\x20-\x7e]+$/, `VAD model argument must be ASCII (${sub || 'cuda'}): ${arg}`);
+    assert.ok(!win.isAbsolute(arg), arg);
+    assert.strictEqual(win.resolve(cwd, arg), vadModel);
+  }
+  const crispCwd = win.join(cohereRoot, 'engine', 'crispasr-windows-x86_64-vulkan');
+  const crispArgs = context.buildCrispArgs('cohere-2', 'C:\\T\\a.wav', 'C:\\T\\out', 'ja', true, crispCwd);
+  const modelArg = crispArgs[crispArgs.indexOf('-m') + 1];
+  assert.strictEqual(modelArg, '..\\..\\models\\cohere-transcribe-2-q5_k.gguf');
+  assert.strictEqual(win.resolve(crispCwd, modelArg), cohereModel);
+  assert.strictEqual(context.relativeArgPath('D:\\Cueaxis\\whisper-cpp', 'C:\\M\\x.bin'), 'C:\\M\\x.bin');
+  // Every call site passes the working folder its tool is started in.
+  assert.doesNotMatch(source, /getWhisperVadArgs\(\)/);
+  assert.match(source, /vadArgs = getWhisperVadArgs\(whisperDir\)[\s\S]*?cwd: whisperDir,/);
+  assert.match(source, /\.\.\.getWhisperVadArgs\(exeCwd\)[\s\S]*?cwd: exeCwd,/);
+  assert.match(source, /'-vm',\s*relativeArgPath\(whisperDir, model\)[\s\S]*?cwd: whisperDir/);
+  assert.match(
+    source,
+    /const cwd = path\.dirname\(exePath\);\s*const args = buildCrispArgs\([^)]*, cwd\);[\s\S]*?cwd,\n/
+  );
+  console.log('[ToolPathArgsAscii] VAD and Cohere model paths are relative to the tool folder and ASCII (ok)');
+}
+
 async function runOpenMediaFileAllowlist() {
   // History opens only subtitle and media files; an .exe or a shortcut would run instead of open.
   const { openMediaFile } = require('../src/main/ipc/files');
@@ -3846,6 +4264,19 @@ async function runLegacyPublicModelMigration() {
     assert.deepStrictEqual(await transcription.downloadModel('tiny'), { success: false, error: 'cancelled' });
     onSend = () => {};
     assert.ok(!fs.existsSync(`${target}.partial`) && !fs.existsSync(target), 'Stop removes the partial copy');
+    assert.strictEqual(requested, 0);
+
+    // The tiny card's Cancel stops the copy the same way, and no download starts after it.
+    let foundCopy = null;
+    onSend = (channel, payload) =>
+      channel === 'whisper-model-progress' &&
+      payload.percent >= 1 &&
+      foundCopy === null &&
+      (foundCopy = transcription.cancelModelDownload('tiny'));
+    assert.deepStrictEqual(await transcription.downloadModel('tiny'), { success: false, error: 'cancelled' });
+    onSend = () => {};
+    assert.strictEqual(foundCopy, true, 'the legacy copy belongs to the tiny card');
+    assert.ok(!fs.existsSync(`${target}.partial`) && !fs.existsSync(target), 'Cancel removes the partial copy');
     assert.strictEqual(requested, 0);
 
     // Wrong bytes: not used, legacy kept, no longer reported installed, real download attempted.
@@ -5102,6 +5533,12 @@ async function run() {
   await runModelDownloadAbort();
   await runGgmlInstalledCheckHashes();
   await runCancelOneModelDownload();
+  await runCancelOneModelOutsideNetwork();
+  await runCancelCohereDuringEngineExtraction();
+  await runExtractWaitsForStoppedJob();
+  await runSegmentedStopAndLanguage();
+  await runSplitHonoursStop();
+  runToolPathArgsAreAscii();
   await runOpenMediaFileAllowlist();
   await runUserPromptInContextBatches();
   await runNonAsciiWindowsModelsDir();
