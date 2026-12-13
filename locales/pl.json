@@ -624,6 +624,12 @@
   "apiTestChecking": "Sprawdzam klucze…",
   "apiTestNoKey": "Brak klucza API do sprawdzenia. Najpierw wpisz klucz",
   "apiTestFail": "Błąd",
+  "apiTestCause": {
+    "key": "nieprawidłowy klucz API",
+    "model": "nie znaleziono modelu",
+    "network": "brak połączenia",
+    "timeout": "przekroczono czas oczekiwania"
+  },
   "apiTestError": "Nie udało się sprawdzić",
   "labelMethodInUse": "Używany sposób",
   "pickFilterInstalled": "Zainstalowane",

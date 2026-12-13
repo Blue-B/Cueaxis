@@ -624,6 +624,12 @@
   "apiTestChecking": "キーを確認中…",
   "apiTestNoKey": "テストする API キーがありません。先にキーを入力してください",
   "apiTestFail": "失敗",
+  "apiTestCause": {
+    "key": "API キーが正しくありません",
+    "model": "モデルが見つかりません",
+    "network": "接続できません",
+    "timeout": "タイムアウトしました"
+  },
   "apiTestError": "確認できませんでした",
   "labelMethodInUse": "使用中の方法",
   "pickFilterInstalled": "インストール済み",

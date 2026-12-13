@@ -624,6 +624,12 @@
   "apiTestChecking": "Checking your keys…",
   "apiTestNoKey": "No API key to test. Enter a key first",
   "apiTestFail": "Failed",
+  "apiTestCause": {
+    "key": "wrong API key",
+    "model": "model not found",
+    "network": "no connection",
+    "timeout": "timed out"
+  },
   "apiTestError": "Couldn't check",
   "labelMethodInUse": "Method in use",
   "pickFilterInstalled": "Installed",

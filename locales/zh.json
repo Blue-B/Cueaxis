@@ -624,6 +624,12 @@
   "apiTestChecking": "正在验证密钥…",
   "apiTestNoKey": "没有可测试的 API 密钥，请先输入",
   "apiTestFail": "失败",
+  "apiTestCause": {
+    "key": "API 密钥不正确",
+    "model": "找不到模型",
+    "network": "无法连接",
+    "timeout": "请求超时"
+  },
   "apiTestError": "无法验证",
   "labelMethodInUse": "当前方式",
   "pickFilterInstalled": "已安装",
