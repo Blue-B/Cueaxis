@@ -1250,7 +1250,8 @@ function showSettingsLoadError(error, loadToken, _modal, retryLoad) {
     }
   });
   status.className = 'api-status error';
-  status.replaceChildren(document.createTextNode(`Settings load failed: ${error.message || error} `), retryButton);
+  const failedText = (I18N[currentUiLang] || I18N.ko).settingsLoadFailed || 'Could not load settings';
+  status.replaceChildren(document.createTextNode(`${failedText}: ${error.message || error} `), retryButton);
   status.style.display = 'block';
 }
 

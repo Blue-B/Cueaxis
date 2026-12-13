@@ -228,6 +228,13 @@ const I18N = {
     geminiHelpHtml:
       '<a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>에서 받아요<br>요금과 사용 한도는 모델과 계정에 따라 달라요.',
     togglePasswordHide: '비밀번호 숨기기',
+    togglePasswordShow: '비밀번호 보기',
+    settingsLoadFailed: '설정을 불러오지 못했어요',
+    fileFilterMedia: '영상, 오디오, 자막 파일',
+    fileFilterVideo: '영상 파일',
+    fileFilterAudio: '오디오 파일',
+    fileFilterSubtitle: '자막 파일 (SRT)',
+    fileFilterAll: '모든 파일',
     soundTest: '테스트',
     settingsModalTitle: '설정',
     soundSectionTitle: '알림음',
@@ -336,6 +343,7 @@ const I18N = {
     },
     updateRestart: '다시 시작해 업데이트',
     updateBusy: '작업이 끝난 뒤 다시 시작해 업데이트하세요',
+    updateRestarting: '다시 시작하는 중… 앱이 닫힌 뒤 새 버전이 열려요',
     updatesSectionTitle: '업데이트와 통계',
     autoUpdateLabel: '업데이트 자동으로 받기',
     autoUpdateDesc:
@@ -733,6 +741,7 @@ const I18N = {
     updateDownloading: (version, percent) => `v${version} 업데이트 받는 중… ${percent}%`,
     updatePaused: (version) => `v${version} 받기를 작업이 끝날 때까지 멈췄어요`,
     updateReady: (version) => `v${version} 업데이트가 준비됐어요`,
+    updateInstallFailed: (version) => `v${version}을 자동으로 설치하지 못했어요. 받기를 눌러 직접 받아 주세요`,
     updateNoSpace: (version, gb) =>
       `v${version}을 자동으로 받을 디스크 공간이 부족해요 (앱 폴더가 있는 드라이브에 ${gb}GB 필요)`,
     cudaPackStatus: (state, percent, gb, reason) =>
@@ -986,6 +995,13 @@ const I18N = {
     geminiHelpHtml:
       '<a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a><br>Pricing and usage limits depend on the model and account.',
     togglePasswordHide: 'Hide password',
+    togglePasswordShow: 'Show password',
+    settingsLoadFailed: 'Could not load settings',
+    fileFilterMedia: 'Video, audio and subtitle files',
+    fileFilterVideo: 'Video files',
+    fileFilterAudio: 'Audio files',
+    fileFilterSubtitle: 'Subtitle files (SRT)',
+    fileFilterAll: 'All files',
     soundTest: 'Test',
     settingsModalTitle: 'Settings',
     soundSectionTitle: 'Notification sound',
@@ -1095,6 +1111,7 @@ const I18N = {
     },
     updateRestart: 'Restart to update',
     updateBusy: 'Restart to update after the current job finishes',
+    updateRestarting: 'Restarting… the new version opens after the app closes',
     updatesSectionTitle: 'Updates and statistics',
     autoUpdateLabel: 'Automatically download updates',
     autoUpdateDesc:
@@ -1502,6 +1519,7 @@ const I18N = {
     updateDownloading: (version, percent) => `Downloading v${version}… ${percent}%`,
     updatePaused: (version) => `v${version} download paused until the current job finishes`,
     updateReady: (version) => `v${version} is ready to install`,
+    updateInstallFailed: (version) => `Could not install v${version} automatically. Click Download to get it by hand`,
     updateNoSpace: (version, gb) =>
       `Not enough disk space to download v${version} automatically (${gb} GB needed on the app folder's drive)`,
     cudaPackStatus: (state, percent, gb, reason) =>
@@ -1765,6 +1783,13 @@ const I18N = {
     geminiHelpHtml:
       '<a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>で取得<br>料金と利用上限はモデルとアカウントによって異なります。',
     togglePasswordHide: 'パスワードを隠す',
+    togglePasswordShow: 'パスワードを表示',
+    settingsLoadFailed: '設定を読み込めませんでした',
+    fileFilterMedia: '動画、音声、字幕ファイル',
+    fileFilterVideo: '動画ファイル',
+    fileFilterAudio: '音声ファイル',
+    fileFilterSubtitle: '字幕ファイル (SRT)',
+    fileFilterAll: 'すべてのファイル',
     dragHandleTooltip: 'ドラッグして順序変更',
     clickToCopy: 'クリックしてコピー',
     fileNameCopied: 'ファイル名をコピーしました',
@@ -1864,6 +1889,7 @@ const I18N = {
     },
     updateRestart: '再起動して更新',
     updateBusy: '作業が終わってから再起動して更新してください',
+    updateRestarting: '再起動しています… アプリが閉じた後に新しいバージョンが開きます',
     updatesSectionTitle: 'アップデートと統計',
     autoUpdateLabel: 'アップデートを自動でダウンロード',
     autoUpdateDesc:
@@ -2263,6 +2289,8 @@ const I18N = {
     updateDownloading: (version, percent) => `v${version} をダウンロード中… ${percent}%`,
     updatePaused: (version) => `作業が終わるまで v${version} のダウンロードを一時停止しています`,
     updateReady: (version) => `v${version} をインストールする準備ができました`,
+    updateInstallFailed: (version) =>
+      `v${version} を自動でインストールできませんでした。ダウンロードから手動で入手してください`,
     updateNoSpace: (version, gb) =>
       `v${version} を自動でダウンロードするディスク容量が足りません (アプリのフォルダーがあるドライブに ${gb}GB 必要)`,
     cudaPackStatus: (state, percent, gb, reason) =>
@@ -2513,6 +2541,13 @@ const I18N = {
     geminiHelpHtml:
       '<a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a> 获取<br>价格和使用限额取决于模型及账户。',
     togglePasswordHide: '隐藏密码',
+    togglePasswordShow: '显示密码',
+    settingsLoadFailed: '无法加载设置',
+    fileFilterMedia: '视频、音频和字幕文件',
+    fileFilterVideo: '视频文件',
+    fileFilterAudio: '音频文件',
+    fileFilterSubtitle: '字幕文件 (SRT)',
+    fileFilterAll: '所有文件',
     dragHandleTooltip: '拖动以重新排序',
     clickToCopy: '点击复制',
     fileNameCopied: '已复制文件名',
@@ -2610,6 +2645,7 @@ const I18N = {
     },
     updateRestart: '重启以更新',
     updateBusy: '请在当前任务结束后重启以更新',
+    updateRestarting: '正在重新启动… 应用关闭后将打开新版本',
     updatesSectionTitle: '更新和统计',
     autoUpdateLabel: '自动下载更新',
     autoUpdateDesc:
@@ -3003,6 +3039,7 @@ const I18N = {
     updateDownloading: (version, percent) => `正在下载 v${version}… ${percent}%`,
     updatePaused: (version) => `v${version} 的下载已暂停，当前任务结束后继续`,
     updateReady: (version) => `v${version} 已准备好安装`,
+    updateInstallFailed: (version) => `无法自动安装 v${version}。请点击下载手动获取`,
     updateNoSpace: (version, gb) => `磁盘空间不足，无法自动下载 v${version}（应用文件夹所在的驱动器需要 ${gb}GB）`,
     cudaPackStatus: (state, percent, gb, reason) =>
       state === 'waiting'
@@ -3257,6 +3294,13 @@ const I18N = {
     geminiHelpHtml:
       '<a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a><br>Ceny i limity użycia zależą od modelu i konta.',
     togglePasswordHide: 'Ukryj hasło',
+    togglePasswordShow: 'Pokaż hasło',
+    settingsLoadFailed: 'Nie udało się wczytać ustawień',
+    fileFilterMedia: 'Pliki wideo, audio i napisów',
+    fileFilterVideo: 'Pliki wideo',
+    fileFilterAudio: 'Pliki audio',
+    fileFilterSubtitle: 'Pliki napisów (SRT)',
+    fileFilterAll: 'Wszystkie pliki',
     soundTest: 'Test',
     settingsModalTitle: 'Ustawienia',
     soundSectionTitle: 'Dźwięk powiadomienia',
@@ -3366,6 +3410,7 @@ const I18N = {
     },
     updateRestart: 'Uruchom ponownie, aby zaktualizować',
     updateBusy: 'Uruchom ponownie po zakończeniu bieżącego zadania',
+    updateRestarting: 'Ponowne uruchamianie… nowa wersja otworzy się po zamknięciu aplikacji',
     updatesSectionTitle: 'Aktualizacje i statystyki',
     autoUpdateLabel: 'Automatycznie pobieraj aktualizacje',
     autoUpdateDesc:
@@ -3777,6 +3822,8 @@ const I18N = {
     updateDownloading: (version, percent) => `Pobieranie v${version}… ${percent}%`,
     updatePaused: (version) => `Pobieranie v${version} wstrzymane do końca bieżącego zadania`,
     updateReady: (version) => `v${version} jest gotowa do instalacji`,
+    updateInstallFailed: (version) =>
+      `Nie udało się automatycznie zainstalować v${version}. Kliknij Pobierz, aby pobrać ręcznie`,
     updateNoSpace: (version, gb) =>
       `Za mało miejsca na dysku, aby automatycznie pobrać v${version} (potrzeba ${gb} GB na dysku z folderem aplikacji)`,
     cudaPackStatus: (state, percent, gb, reason) =>

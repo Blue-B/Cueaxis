@@ -173,6 +173,19 @@ async function downloadVerifiedFile({
           response.data.destroy();
           throw new Error(`${label}: server reports a different total size (${contentRange})`);
         }
+        // The same for a whole-file answer (a re-uploaded file on the moving `main` branch): a short body would
+        // otherwise count as a dropped connection and be downloaded again and again.
+        const declaredLength = response.headers['content-length'];
+        if (
+          status === 200 &&
+          offset === 0 &&
+          declaredLength !== undefined &&
+          !response.headers['content-encoding'] &&
+          String(declaredLength) !== String(expectedSize)
+        ) {
+          response.data.destroy();
+          throw new Error(`${label}: server reports a different file size (${declaredLength} bytes)`);
+        }
         if (offset > 0 && !isPartial) {
           // The server ignored Range. Stop this body immediately instead of downloading
           // the whole multi-GB file once just to discard it, then restart without Range.

@@ -7,6 +7,13 @@ async function initApp() {
   } catch (error) {
     console.error('[Init] Failed to initialize the app shell:', error.message);
   }
+  // Before any await: the main process sends the update status once, about 2 s after the page loads, and the GPU
+  // checks below can take longer than that.
+  try {
+    initUpdateListener();
+  } catch (error) {
+    console.error('[Init] Failed to initialize update listener:', error.message);
+  }
   try {
     await ensureHistoryLoaded();
   } catch (error) {
@@ -68,11 +75,6 @@ async function initApp() {
     initSaveOriginal();
   } catch (error) {
     console.error('[Init] Failed to initialize CUDA pack status:', error.message);
-  }
-  try {
-    initUpdateListener();
-  } catch (error) {
-    console.error('[Init] Failed to initialize update listener:', error.message);
   }
   try {
     initVersionBadge();
@@ -208,8 +210,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (paths.length > 0) {
-        addToQueueBatch(paths);
-        addOutput(`${I18N[currentUiLang].filesAddedToQueue(paths.length)}\n`);
+        const added = addToQueueBatch(paths);
+        if (added > 0) addOutput(`${I18N[currentUiLang].filesAddedToQueue(added)}\n`);
       }
     } else {
       // 빈 드롭(폴더 등)은 안내 문구를 처리 로그에 남기지 않고 조용히 무시한다.
@@ -386,12 +388,18 @@ function renderUpdateBanner() {
     paused: () => t.updatePaused(version),
     ready: () => (info.busy ? t.updateBusy : t.updateReady(version)),
     'disk-space': () => t.updateNoSpace(version, info.needGB),
+    // Automatic download or install did not work: the button opens the release page to get it by hand.
+    failed: () => t.updateInstallFailed(version),
+    'install-failed': () => t.updateInstallFailed(version),
+    restarting: () => t.updateRestarting,
   };
   message.textContent = (texts[info.state] || (() => t.updateMessage(version)))();
   if (downloadBtn) {
     downloadBtn.textContent = info.state === 'ready' ? t.updateRestart : t.updateDownloadBtn;
     // 내려받는 동안에는 릴리스 페이지 버튼을 숨긴다.
-    downloadBtn.style.display = ['downloading', 'extracting', 'paused'].includes(info.state) ? 'none' : '';
+    downloadBtn.style.display = ['downloading', 'extracting', 'paused', 'restarting'].includes(info.state)
+      ? 'none'
+      : '';
   }
   if (laterBtn) laterBtn.textContent = t.updateLaterBtn;
 }
@@ -411,13 +419,17 @@ function showUpdateBanner(updateInfo) {
 
   if (downloadBtn) {
     downloadBtn.onclick = async () => {
+      if (currentUpdateInfo?.state === 'restarting') return;
       if (currentUpdateInfo?.state !== 'ready') {
         window.electronAPI.openExternal(currentUpdateInfo.releaseUrl);
         return;
       }
+      // The app closes after its clean-up (up to about 15 s); a second click would otherwise look like a failure.
+      currentUpdateInfo = { ...currentUpdateInfo, state: 'restarting' };
+      renderUpdateBanner();
       const result = await window.electronAPI.installUpdate();
       if (result?.busy) {
-        currentUpdateInfo = { ...currentUpdateInfo, busy: true };
+        currentUpdateInfo = { ...currentUpdateInfo, state: 'ready', busy: true };
         renderUpdateBanner();
       } else if (!result?.success) {
         currentUpdateInfo = { ...currentUpdateInfo, state: 'failed' };

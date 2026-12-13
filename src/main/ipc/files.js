@@ -85,12 +85,23 @@ const OPENABLE_FILE_EXTENSIONS = new Set([
   ...['.mp3', '.m4a', '.aac', '.opus', '.ogg', '.flac', '.wav', '.ac3', '.eac3', '.mka', '.wma'],
 ]);
 
+const isOpenableName = (filePath) => OPENABLE_FILE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+
 async function openMediaFile(filePath) {
-  if (!isSafeLocalPath(filePath) || !OPENABLE_FILE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+  // Absolute paths only, and no alternate data stream ('a.exe:x.srt') or device path ('\\?\', '\\.\').
+  if (
+    !isSafeLocalPath(filePath) ||
+    !path.isAbsolute(filePath) ||
+    /^[\\/]{2}[?.][\\/]/.test(filePath) ||
+    filePath.indexOf(':', 2) !== -1 ||
+    !isOpenableName(filePath)
+  ) {
     return { success: false, error: 'not allowed' };
   }
   try {
     if (!(await fs.promises.stat(filePath)).isFile()) return { success: false, error: 'not a file' };
+    // A link or a short 8.3 name that ends in .mp4 could point at a program: check the name it resolves to as well.
+    if (!isOpenableName(await fs.promises.realpath(filePath))) return { success: false, error: 'not allowed' };
   } catch (_error) {
     return { success: false, error: 'missing' };
   }

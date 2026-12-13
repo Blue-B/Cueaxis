@@ -1063,6 +1063,24 @@ async function runVerifiedDownloader() {
       /SHA-256 verification failed/,
       'different bytes on main must be rejected'
     );
+    // A whole-file answer of another size is refused at once, not downloaded again as a dropped connection.
+    let sizedCalls = 0;
+    await assert.rejects(
+      runDownload({
+        activeDownloads: new Set(),
+        axios: async () => {
+          sizedCalls++;
+          return makeResponse(200, Buffer.from('short'), { 'content-length': '5' });
+        },
+        url: 'https://example.test/resized.bin',
+        partialPath: path.join(dir, 'resized.bin'),
+        label: 'resized',
+        expectedSize: exact.length,
+        sha256: sha256(exact),
+      }),
+      /different file size/
+    );
+    assert.strictEqual(sizedCalls, 1, 'a different file size is not retried');
     assert.deepStrictEqual(
       getDownloadUrls(`https://huggingface.co/org/repo/resolve/${rev}/model.gguf`, null),
       [
@@ -3638,6 +3656,20 @@ async function runOpenMediaFileAllowlist() {
     fs.mkdirSync(path.join(dir, 'folder.mp4'));
     assert.deepStrictEqual(await openMediaFile(path.join(dir, 'folder.mp4')), { success: false, error: 'not a file' });
     assert.deepStrictEqual(await openMediaFile(''), { success: false, error: 'not allowed' });
+    assert.deepStrictEqual(await openMediaFile('relative/video.mp4'), { success: false, error: 'not allowed' });
+    assert.deepStrictEqual(await openMediaFile('C:\\a\\b.exe:x.srt'), { success: false, error: 'not allowed' });
+    assert.deepStrictEqual(await openMediaFile('\\\\?\\C:\\v.mp4'), { success: false, error: 'not allowed' });
+    // A link named like a video that points at a program is refused by the name it resolves to.
+    let linked = false;
+    try {
+      fs.symlinkSync(exe, path.join(dir, 'clip.mp4'));
+      linked = true;
+    } catch (_error) {
+      // Windows without Developer Mode cannot create symbolic links.
+    }
+    if (linked) {
+      assert.deepStrictEqual(await openMediaFile(path.join(dir, 'clip.mp4')), { success: false, error: 'not allowed' });
+    }
     console.log('[OpenMediaFile] only existing subtitle and media files are opened (ok)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -5033,6 +5065,7 @@ async function run() {
   await runPostinstallRedirectDrain();
   await runTranslationConfigTests();
   await require('./test-release-safety')();
+  await require('./test-update-swap')();
   windowLifecycleTests.runWindowLifecycleTests();
   await require('./test-ipc-window')();
   await runLateChildProcessTests();

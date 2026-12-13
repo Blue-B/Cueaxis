@@ -926,10 +926,13 @@ async function _downloadModelImpl(signal, modelId) {
   }
 }
 
+// Throws when the file is there but cannot be removed (in use, no permission); a missing file is already deleted.
 function deleteModel(modelId = DEFAULT_MODEL_ID) {
   try {
     fs.unlinkSync(getModelPath(modelId));
-  } catch {}
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
 }
 
 // CUDA on Windows counts VRAM other apps hold as free, and the driver spills an over-commit into shared system

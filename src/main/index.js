@@ -37,6 +37,29 @@ try {
   console.warn('[Portable] Failed to redirect userData:', error.message);
 }
 
+// One app per data folder (the lock is kept in userData). A second copy would download the same update and model files
+// over the first one's, and while it runs the update cannot rename the app folder. Opening it again shows the window.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+}
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
+// Started from Explorer, the working directory is the app folder, and every program the app starts without its own
+// (a browser opened for a link, for example) inherits it. Windows cannot rename a folder that is in use as a working
+// directory, so an update could not swap the app folder while such a program stays open. Nothing here uses the cwd.
+if (process.platform === 'win32' && app.isPackaged) {
+  try {
+    process.chdir(require('os').tmpdir());
+  } catch (error) {
+    console.warn('[App] Could not leave the app folder as working directory:', error.message);
+  }
+}
+
 // Portable userData must be selected before loading services: translator and model
 // modules resolve their persistent paths during initialization.
 const transcription = require('./services/transcription');

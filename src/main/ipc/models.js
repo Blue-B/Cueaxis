@@ -96,7 +96,11 @@ function registerModelHandlers(ipcMain, transcription, mainWindowProvider) {
     const id = modelId || localTranslator.DEFAULT_MODEL_ID;
     if (!Object.hasOwn(localTranslator.MODELS, id)) return false;
     await localTranslator.unloadModel();
-    localTranslator.deleteModel(id);
+    try {
+      localTranslator.deleteModel(id);
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
     return true;
   });
   ipcMain.handle(C.LOCAL_HY_MT2_FILES, () => localTranslator.findHyMt2Files().map((file) => file.sizeBytes));

@@ -181,8 +181,14 @@ function offer(result, autoDownload, notify, target) {
   const installTarget = target === undefined ? getInstallTarget() : target;
   if (!installTarget) return updater.status;
   const paths = updatePaths(installTarget.appDir, result.latestVersion);
-  // A swap of this version already failed once: do not download it again on every start.
-  if (fs.existsSync(paths.failed)) return updater.status;
+  // A swap of this version failed for good (or too often): say so and offer the release page instead of trying again
+  // at every start. A lock-type failure leaves the update ready and is tried again at the next exit.
+  const failure = readSwapFailure(paths);
+  if (failure?.final) {
+    console.warn(`[Update] Installing v${result.latestVersion} failed ${failure.attempts} time(s): ${failure.reason}`);
+    updater.status.state = 'install-failed';
+    return updater.status;
+  }
   updater.target = installTarget;
   updater.release = { version: result.latestVersion, ...result.windowsAssets };
   if (isVerifiedReady(installTarget, paths, result.latestVersion)) updater.status.state = 'ready';
@@ -281,7 +287,14 @@ async function runDownload() {
     const partial = !downloaded && (await tryPartialUpdate(paths, release, controller.signal));
     if (!partial) await downloadWholeZip(paths, release, controller, downloaded);
     if (!fs.existsSync(path.join(paths.partial, EXE_NAME))) throw new Error(`Update archive has no ${EXE_NAME}`);
-    fs.renameSync(paths.partial, paths.ready);
+    // Copied from the old exe, the new one would keep its "downloaded from the internet" mark, and SmartScreen could
+    // stop the unsigned new version when the helper starts it.
+    if (process.platform === 'win32') {
+      try {
+        fs.unlinkSync(`${path.join(paths.partial, EXE_NAME)}:Zone.Identifier`);
+      } catch (_error) {}
+    }
+    await renameWhenFree(paths.partial, paths.ready, controller.signal);
     fs.writeFileSync(readyNote(target), JSON.stringify({ version: release.version, dir: paths.ready }));
     fs.rmSync(paths.zip, { force: true });
     setStatus({ state: 'ready' });
@@ -300,6 +313,20 @@ async function runDownload() {
   } finally {
     updater.controller = null;
     if (updater.status?.state === 'paused') schedule(IDLE_DELAY_MS);
+  }
+}
+
+// Antivirus scans the freshly written files and can hold them for a while; a rename then fails with EPERM or EBUSY.
+async function renameWhenFree(from, to, signal, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || Date.now() > deadline || signal?.aborted) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
   }
 }
 
@@ -368,12 +395,40 @@ function disable() {
   if (updater.status && updater.status.state !== 'available') setStatus({ state: 'available' });
 }
 
+// Swap failures that come from something holding the app folder for a while (a second window, antivirus, a shell open
+// in it). The swap is tried again at a later exit, up to MAX_SWAP_ATTEMPTS times; any other failure is final.
+const RETRYABLE_SWAP_FAILURES = new Set([
+  'could not rename the app folder',
+  'another Cueaxis process is still running from the app folder',
+]);
+const MAX_SWAP_ATTEMPTS = 3;
+
+// The helper's marker lists one failure reason per attempt. null when there is no marker.
+function readSwapFailure(paths) {
+  let text;
+  try {
+    text = fs.readFileSync(paths.failed, 'utf8');
+  } catch (_error) {
+    return null;
+  }
+  const reasons = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\ufeff/, '').trim())
+    .filter(Boolean);
+  const final =
+    !reasons.length || reasons.length >= MAX_SWAP_ATTEMPTS || reasons.some((r) => !RETRYABLE_SWAP_FAILURES.has(r));
+  return { final, attempts: reasons.length, reason: reasons[reasons.length - 1] || '' };
+}
+
 // Windows refuses to rename a folder that is any process's working directory. Started from Explorer, the app's working
 // directory is its own folder, and the helper would inherit it; so the helper starts in the temp folder and stays there.
+// It is run as a script block (-EncodedCommand), not with -File: a Group Policy execution policy can block script
+// files even with -ExecutionPolicy Bypass. The app is started with Process.Start: Start-Process treats [ ] in a path as
+// wildcards.
 const SWAP_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
 try { [IO.Directory]::SetCurrentDirectory([IO.Path]::GetTempPath()); Set-Location -LiteralPath ([IO.Path]::GetTempPath()) } catch {}
 $Exe = Join-Path $AppDir 'Cueaxis.exe'
-$Log = "$PSCommandPath.log"
+$Log = "$ScriptPath.log"
 $script:LastError = ''
 function Write-Log([string]$Text) { try { Add-Content -LiteralPath $Log -Value "$(Get-Date -Format s) $Text" -Encoding UTF8 } catch {} }
 function Invoke-Retry([scriptblock]$Step) {
@@ -382,14 +437,33 @@ function Invoke-Retry([scriptblock]$Step) {
 }
 # .NET removes junctions inside the folder without following them.
 function Remove-Folder([string]$Path) { if (Test-Path -LiteralPath $Path) { [IO.Directory]::Delete($Path, $true) } }
+function Start-App {
+  $info = New-Object Diagnostics.ProcessStartInfo
+  $info.FileName = $Exe
+  $info.WorkingDirectory = $AppDir
+  $info.UseShellExecute = $true
+  return [Diagnostics.Process]::Start($info)
+}
+# One line per failed attempt: the app retries lock-type failures a few times before giving up on this version.
 function Stop-Update([string]$Reason) {
   Write-Log "failed: $Reason ($script:LastError)"
-  try { Set-Content -LiteralPath $FailedMarker -Value $Reason -Encoding UTF8 } catch {}
-  if ($Restart -eq '1' -and (Test-Path -LiteralPath $Exe)) { Start-Process -FilePath $Exe -WorkingDirectory $AppDir }
+  try { Add-Content -LiteralPath $FailedMarker -Value $Reason -Encoding UTF8 } catch {}
+  if ($Restart -eq '1' -and (Test-Path -LiteralPath $Exe)) { try { $null = Start-App } catch {} }
   exit 1
+}
+# Any program still running from the app folder (a second window, a child process that has not exited yet).
+function Get-AppProcess {
+  $prefix = $AppDir.TrimEnd('\') + '\'
+  @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $file = $null
+    try { $file = $_.Path } catch {}
+    $file -and $file.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+  })
 }
 for ($i = 0; $i -lt 240 -and (Get-Process -Id $AppPid -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
 if (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) { Write-Log 'failed: the app did not exit'; exit 1 }
+for ($i = 0; $i -lt 120 -and (Get-AppProcess).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+if ((Get-AppProcess).Count -gt 0) { Stop-Update 'another Cueaxis process is still running from the app folder' }
 try { Remove-Folder $OldDir } catch {}
 if (-not (Invoke-Retry { Rename-Item -LiteralPath $AppDir -NewName (Split-Path -Leaf $OldDir) })) { Stop-Update 'could not rename the app folder' }
 if (-not (Invoke-Retry { Rename-Item -LiteralPath $NewDir -NewName (Split-Path -Leaf $AppDir) })) {
@@ -399,7 +473,7 @@ if (-not (Invoke-Retry { Rename-Item -LiteralPath $NewDir -NewName (Split-Path -
 if ($Restart -ne '1') { Write-Log 'updated; the new version removes the old folder when it starts'; exit 0 }
 $started = $false
 try {
-  $process = Start-Process -FilePath $Exe -WorkingDirectory $AppDir -PassThru
+  $process = Start-App
   $null = $process.Handle
   Start-Sleep -Seconds 10
   $started = (-not $process.HasExited) -or ($process.ExitCode -eq 0)
@@ -410,7 +484,7 @@ if (-not $started) {
   Stop-Update 'the new version did not start'
 }
 if (Invoke-Retry { Remove-Folder $OldDir }) { Write-Log 'updated' } else { Write-Log "updated; old folder left: $script:LastError" }
-Remove-Item -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $ScriptPath -ErrorAction SilentlyContinue
 `;
 
 // PowerShell also ends a single-quoted string at the curly quotes U+2018-U+201B; each one is doubled like '.
@@ -448,7 +522,11 @@ function applyUpdate(restart, spawnProcess = spawn) {
         'v1.0',
         'powershell.exe'
       );
-      const helperArgs = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}"`;
+      // The script file is read into a script block by a short encoded command (no quoting of the path on the command
+      // line, and no execution policy check, which applies to script files only).
+      const bootstrap = `$ScriptPath = ${psLiteral(script)}; & ([scriptblock]::Create([IO.File]::ReadAllText($ScriptPath)))`;
+      const encoded = Buffer.from(bootstrap, 'utf16le').toString('base64');
+      const helperArgs = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
       const helperCwd = os.tmpdir();
       const command = `Start-Process -FilePath ${psLiteral(powershell)} -WorkingDirectory ${psLiteral(helperCwd)} -WindowStyle Hidden -ArgumentList ${psLiteral(helperArgs)}`;
       const child = spawnProcess(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
