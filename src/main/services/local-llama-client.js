@@ -46,15 +46,21 @@ function reviveError(data) {
 
 // One host process at a time, started on first use. When it dies, its open requests fail with LOCAL_MODEL_LOAD
 // (shown as "the model could not be loaded") and the next request starts a new one.
+// abortKillMs: a prompt stalled in the GPU driver does not see Stop, so a host whose batch has not settled this long
+// after Stop is ended; otherwise the stopped job, and every job queued behind it, would wait for that prompt.
 function createLlamaHostClient({
   fork = forkLlamaHost,
   forkTest = forkBindingTest,
   onNotify,
   packActive,
   verifiedFiles = () => [],
+  abortKillMs = 10000,
 }) {
   let host = null;
   let nextId = 0;
+  // Models whose host crashed while translating on the GPU: they run on the CPU from then on, as the host does itself
+  // after a failed GPU load, instead of crashing again at every retry. The value says whether the user was told.
+  const gpuCrashedModels = new Map();
   const gpuEnv = () => `${process.env.CUDA_VISIBLE_DEVICES}|${process.env.CUDA_DEVICE_ORDER}`;
 
   function start() {
@@ -72,6 +78,9 @@ function createLlamaHostClient({
       bindingTests: new Map(),
       gpuEnv: gpuEnv(),
       openBatches: 0,
+      gpuBatchModels: [], // the model of each open batch that runs on the GPU
+      abortTimer: null,
+      endedAfterStop: false,
     };
     current.process.on('message', (message) => {
       if (message.type === 'notify') return onNotify(message.message);
@@ -87,6 +96,16 @@ function createLlamaHostClient({
         `LOCAL_MODEL_LOAD: the local translation process stopped unexpectedly (exit code ${code})`
       );
       if (host === current) host = null;
+      clearTimeout(current.abortTimer);
+      if (!current.endedAfterStop) {
+        for (const modelId of current.gpuBatchModels) {
+          if (gpuCrashedModels.has(modelId)) continue;
+          gpuCrashedModels.set(modelId, false);
+          console.warn(
+            `[Local] the translation process stopped on the GPU (exit code ${code}): ${modelId} uses the CPU`
+          );
+        }
+      }
       for (const request of current.pending.values()) request.reject(current.exitError);
       current.pending.clear();
       for (const test of current.bindingTests.values()) test.kill();
@@ -123,7 +142,17 @@ function createLlamaHostClient({
   // return() leaves no work running and releases the translate lock before the next job or unload.
   async function* translateLocalBatch(args, signal = null) {
     const target = start();
+    const [texts, targetLang, device, modelId, ...rest] = args;
+    if (device !== 'cpu' && gpuCrashedModels.has(modelId)) {
+      args = [texts, targetLang, 'cpu', modelId, ...rest];
+      if (!gpuCrashedModels.get(modelId)) {
+        gpuCrashedModels.set(modelId, true);
+        onNotify('로컬 번역: GPU를 사용할 수 없어 CPU로 진행합니다 (the GPU run of this model stopped unexpectedly)');
+      }
+    }
+    const gpuModel = args[2] !== 'cpu' && typeof modelId === 'string' ? modelId : null;
     target.openBatches++;
+    if (gpuModel) target.gpuBatchModels.push(gpuModel);
     let batch = null;
     let done = false;
     try {
@@ -139,16 +168,40 @@ function createLlamaHostClient({
       }
     } finally {
       target.openBatches--;
+      if (gpuModel) target.gpuBatchModels.splice(target.gpuBatchModels.indexOf(gpuModel), 1);
+      if (!target.openBatches) {
+        clearTimeout(target.abortTimer);
+        target.abortTimer = null;
+      }
       if (!done && batch !== null) await send(target, 'return', { batch }).catch(() => {});
     }
+  }
+
+  function abortTranslation() {
+    if (!host) return null;
+    const target = host;
+    if (target.openBatches && !target.abortTimer) {
+      target.abortTimer = setTimeout(() => {
+        if (!target.openBatches || target.exitError) return;
+        console.warn(`[Local] the translation did not stop within ${abortKillMs} ms: ending the translation process`);
+        target.endedAfterStop = true;
+        target.process.kill();
+      }, abortKillMs);
+      target.abortTimer.unref?.();
+    }
+    return send(target, 'abort').catch(() => {});
   }
 
   return {
     translateLocalBatch,
     call: (name, ...args) => send(start(), 'call', { name, args }),
-    // Nothing to unload or abort while no host runs; these never start one.
-    unloadModel: () => (host ? send(host, 'call', { name: 'unloadModel', args: [] }) : Promise.resolve()),
-    abortTranslation: () => host && send(host, 'abort').catch(() => {}),
+    // Nothing to unload or abort while no host runs; these never start one. An explicit unload (the model was deleted)
+    // also lets a model that crashed on the GPU try it again, as the host's own unload does.
+    unloadModel: () => {
+      gpuCrashedModels.clear();
+      return host ? send(host, 'call', { name: 'unloadModel', args: [] }) : Promise.resolve();
+    },
+    abortTranslation,
   };
 }
 

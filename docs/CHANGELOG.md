@@ -25,6 +25,8 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Stop and Start right after a file:** pressing Stop and then Start during the short pause after a file without translation let the old run carry on next to the new one, which could announce "all done" while a file was still running. The old run now ends there.
 - **Your own `movie.en.srt` is no longer deleted:** with "Overwrite" and "Also save the original subtitles" off, translating an English video that already had your own `movie.en.srt` put the transcript there for a moment and then deleted it, so your file was gone. Your file is now put back.
 - **Files with the same name in one job:** two inputs with the same name, such as `S01/E01.mkv` and `S02/E01.mkv` with one output folder, or `clip.mp4` and `clip.mp3` side by side, wrote the same subtitle files: with "Overwrite" the second replaced the first one's subtitles and translations, and with "Skip" the second was never made. Within one job the second file now gets its own `name (1)` files, whatever the setting.
+- **Stop during a stuck local translation:** when the translation model on this PC hung on the graphics card, Stop showed "stopped" but the next job waited silently until the stuck step ended. If the local translation has not stopped 10 seconds after Stop, the app now ends it, and the next job starts normally.
+- **A crash of local translation on the graphics card is remembered:** when the local translation crashed on the GPU, every retry loaded the model on the GPU again and crashed the same way. That model now runs on the CPU from then on (the log says so), until it is deleted on the Models page.
 
 ## [2.6.1] - 2026-12-13
 

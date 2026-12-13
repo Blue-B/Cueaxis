@@ -26,17 +26,21 @@ async function runLocalLlamaHostTests() {
   const calls = [];
   let abortWaiting = null;
   let trusted = null;
+  let batchArgs = null; // the arguments of the host's last batch
   const fakeTranslator = {
     abortTranslation: () => abortWaiting?.(new Error('ABORTED: Translation stopped by user')),
     trustVerifiedModelFiles: (entries) => (trusted = entries),
     loadModel: async () => {},
     unloadModel: async () => calls.push('unload'),
     readGpuMemory: async () => ({ vramGB: 8, unifiedMemory: false }),
-    async *translateLocalBatch(texts, targetLang) {
+    async *translateLocalBatch(texts, targetLang, ...rest) {
+      batchArgs = [texts, targetLang, ...rest];
       calls.push(['batch', targetLang, cudaPack.isActive()]);
       try {
         for (const [index, text] of texts.entries()) {
           if (text === 'hang') await new Promise((_resolve, reject) => (abortWaiting = reject));
+          // A prompt stalled in the GPU driver: the abort never reaches it.
+          if (text === 'stall') await new Promise(() => {});
           if (text === 'bad') {
             yield { index, error: Object.assign(new Error('LOCAL_UNTRANSLATED: x'), { cueTimeout: true }) };
           } else yield { index, translation: `${targetLang}:${text}` };
@@ -178,6 +182,53 @@ async function runLocalLlamaHostTests() {
       if (savedDevices === undefined) delete process.env.CUDA_VISIBLE_DEVICES;
       else process.env.CUDA_VISIBLE_DEVICES = savedDevices;
     }
+
+    // Stop while a prompt is stalled: the host is ended after the wait, the job fails at once instead of holding every
+    // later job, and the next job gets a new host. Ending it after Stop is not a GPU crash.
+    const stallClient = createLlamaHostClient({
+      fork,
+      onNotify: (m) => notices.push(m),
+      packActive: () => false,
+      abortKillMs: 30,
+    });
+    const forksBefore = forks.length;
+    const stalled = stallClient.translateLocalBatch([['stall'], 'ko', 'auto', 'mt3-7b']);
+    const stalledNext = stalled.next();
+    await tick();
+    await tick();
+    stallClient.abortTranslation();
+    const outcome = await Promise.race([
+      stalledNext.then(
+        () => 'settled',
+        (error) => error.message
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 1000)),
+    ]);
+    assert.match(outcome, /LOCAL_MODEL_LOAD/, 'a stalled prompt is ended after Stop');
+    for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-7b'])) break;
+    assert.strictEqual(forks.length, forksBefore + 2, 'a new host for the next job');
+    assert.strictEqual(batchArgs[2], 'auto', 'ending the host after Stop is not a GPU crash');
+
+    // A crash of the host while translating on the GPU: that model runs on the CPU from then on (with one notice),
+    // instead of crashing again at every retry. An explicit unload (model deleted) tries the GPU again.
+    notices.length = 0;
+    const gpuCrash = stallClient.translateLocalBatch([['hang'], 'ko', 'auto', 'mt3-7b']);
+    const gpuCrashNext = gpuCrash.next();
+    await tick();
+    await tick();
+    forks.at(-1).emit('exit', 3221225477);
+    await assert.rejects(gpuCrashNext, /LOCAL_MODEL_LOAD/);
+    for (let run = 0; run < 2; run++) {
+      for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-7b'])) break;
+      assert.strictEqual(batchArgs[2], 'cpu', 'the crashed model runs on the CPU');
+    }
+    assert.strictEqual(notices.filter((m) => /CPU로 진행합니다/.test(m)).length, 1, notices.join('|'));
+    for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-1.8b'])) break;
+    assert.strictEqual(batchArgs[2], 'auto', 'another model still uses the GPU');
+    await stallClient.unloadModel();
+    for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-7b'])) break;
+    assert.strictEqual(batchArgs[2], 'auto');
+
     calls.splice(0);
     await client.unloadModel();
     assert.ok(calls.includes('unload'));
