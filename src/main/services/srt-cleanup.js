@@ -498,14 +498,15 @@ function applySrtCleanup(srtText, opts = {}) {
 // 그대로 반환한다(파일 파괴 방지). 번역 단계는 큐 단위(완결 문장)를 읽으므로
 // 이 줄바꿈이 번역 품질에 영향을 주지 않는다.
 // Text without spaces (Japanese, Chinese) is cut every maxLen characters counted in code points: a surrogate pair and a
-// tag (<i>, </i>, {\an8}) are never split, and tags take no room on the line.
+// tag (<i>, </i>, {\an8}) are never split, and tags take no room on the line. A line never starts with '-' (it would read
+// as a speaker turn) or a space: the line before takes that character.
 function splitUnspacedText(text, maxLen) {
   const lines = [];
   let line = '';
   let width = 0;
   for (const token of text.match(/<[^<>]*>|\{[^{}]*\}|[\s\S]/gu) || []) {
     const isTag = token.length > 1 && (token[0] === '<' || token[0] === '{');
-    if (!isTag && width >= maxLen) {
+    if (!isTag && width >= maxLen && !/^[-\s]$/.test(token)) {
       lines.push(line);
       line = '';
       width = 0;
@@ -525,8 +526,15 @@ function wrapTextToLines(text, maxLen) {
   const lines = [];
   if (/\s/.test(t)) {
     // 단어 경계 기준 줄바꿈 (라틴/혼합 텍스트)
-    let cur = '';
+    // A word starting with '-' stays with the word before it: a wrapped line starting with '-' would read as a second
+    // speaker (splitSpeakerTurns).
+    const words = [];
     for (const word of t.split(' ')) {
+      if (words.length && word.startsWith('-')) words[words.length - 1] += ` ${word}`;
+      else words.push(word);
+    }
+    let cur = '';
+    for (const word of words) {
       if (cur === '') {
         cur = word;
       } else if ((cur + ' ' + word).length <= maxLen) {
@@ -551,12 +559,13 @@ function wrapTextToLines(text, maxLen) {
 }
 
 // A cue with a '-' at the start of a later line is a dialogue: one turn per speaker, each '-' line with the lines that
-// follow it. Any other cue is a single turn. Each turn keeps its own line(s) in the subtitle.
+// follow it. Any other cue is a single turn. Each turn keeps its own line(s) in the subtitle. A '-' before a digit
+// (`-5 degrees`) is a minus sign, not a speaker.
 function splitSpeakerTurns(lines) {
   const turns = [];
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!turns.length || trimmed.startsWith('-')) turns.push(trimmed);
+    if (!turns.length || /^-(?!\s*\d)/.test(trimmed)) turns.push(trimmed);
     else turns[turns.length - 1] += `\n${trimmed}`;
   }
   return turns;

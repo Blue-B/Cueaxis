@@ -143,6 +143,32 @@ async function runTranslationRoundTrip() {
     wrapCuesForDisplay(cue('- Where were you all night long, and why\ndid you not call?\n- Out.')),
     cue('- Where were you all night long, and why\ndid you not call?\n- Out.')
   );
+  // A later line starting with '-' and a digit is not a speaker: the cue stays one sentence.
+  assert.strictEqual(wrapCuesForDisplay(cue('It is cold\n-5 degrees')), cue('It is cold -5 degrees'));
+  // The display wrap never starts a line with a '-' word, which would read as a second speaker after the next wrap or
+  // in translation: the word before it goes along to the new line.
+  for (const text of [
+    'I told him that I would be there by nine -but then the train was late',
+    'I told him that I would be there by nine - but then the train was late',
+    'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -what is that',
+  ]) {
+    const lines = wrapCuesForDisplay(cue(text)).trim().split('\n').slice(2);
+    assert.ok(lines.length > 1, text);
+    assert.ok(
+      lines.slice(1).every((line) => !line.startsWith('-')),
+      `${text}: ${JSON.stringify(lines)}`
+    );
+    assert.strictEqual(lines.join('').replace(/\s+/g, ''), text.replace(/\s+/g, ''), text);
+    assert.strictEqual(wrapCuesForDisplay(wrapCuesForDisplay(cue(text))), wrapCuesForDisplay(cue(text)), text);
+  }
+  const temperature = new EnhancedSubtitleTranslator();
+  let sent;
+  temperature.translateBatch = async (texts) => {
+    sent = texts;
+    return texts.map(() => '영하 5도예요');
+  };
+  await temperature.translateSRTContent(cue("It's\n-5 degrees"), 'local', 'ko');
+  assert.deepStrictEqual(sent, ["It's -5 degrees"], 'translated as one sentence');
   // Latin-script targets get '- ' (subtitle convention); Korean/Japanese/Chinese keep '-' with no space.
   for (const [lang, expected] of [
     ['en', '- yes'],
