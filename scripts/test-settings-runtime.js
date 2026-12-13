@@ -677,9 +677,9 @@ function testUnreadableSettingsReset() {
   const configPath = require.resolve('../src/main/services/translation-config');
   const originalConfig = require.cache[configPath];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-unreadable-settings-'));
-  const load = (userData, available) => {
+  const load = (userData, available, ready = true) => {
     require.cache[electronPath].exports = {
-      app: { getPath: () => userData },
+      app: { getPath: () => userData, isReady: () => ready },
       safeStorage: {
         isEncryptionAvailable: () => available,
         encryptString: (text) => Buffer.from(`safe:${text}`, 'utf8'),
@@ -736,6 +736,150 @@ function testUnreadableSettingsReset() {
       );
       assert.deepStrictEqual(backupsOf(userData, fileName), backups);
     }
+
+    // macOS answers safeStorage before `ready`: the early read judges nothing either.
+    const early = path.join(dir, 'early-macos');
+    fs.mkdirSync(early);
+    const unreadableSafe = JSON.stringify({ data: Buffer.from('x').toString('base64') });
+    fs.writeFileSync(path.join(early, 'translation-config-safe.json'), unreadableSafe);
+    let config = load(early, true, false);
+    assert.deepStrictEqual(config.loadConfig(hydrate, defaults), defaults(), 'early macOS read');
+    assert.strictEqual(config.settingsWereReset(), false);
+    assert.deepStrictEqual(fs.readdirSync(early), ['translation-config-safe.json']);
+
+    // An unreadable safeStorage file next to a readable legacy file: the legacy settings are used and moved to
+    // safeStorage, and the unreadable file is kept under a backup name first (never before `ready`).
+    const crypto = require('crypto');
+    const legacyKey = crypto.createHash('sha256').update('whisper-sub-translate-secure-key-2024-32bytes!!').digest();
+    const iv = crypto.randomBytes(16);
+    const cipher = crypto.createCipheriv('aes-256-cbc', legacyKey, iv);
+    const legacyData = `${iv.toString('hex')}:${cipher.update('{"uiLanguage":"ja"}', 'utf8', 'hex')}${cipher.final('hex')}`;
+    const both = path.join(dir, 'unreadable-and-legacy');
+    fs.mkdirSync(both);
+    const safe = path.join(both, 'translation-config-safe.json');
+    const legacy = path.join(both, 'translation-config-encrypted.json');
+    fs.writeFileSync(safe, unreadableSafe);
+    fs.writeFileSync(legacy, JSON.stringify({ data: legacyData }));
+    config = load(both, true, false);
+    assert.strictEqual(config.loadConfig(hydrate, defaults).uiLanguage, 'ja');
+    assert.strictEqual(fs.readFileSync(safe, 'utf8'), unreadableSafe, 'before ready the unreadable file stays');
+    assert.ok(fs.existsSync(legacy));
+    config = load(both, true);
+    assert.strictEqual(config.loadConfig(hydrate, defaults).uiLanguage, 'ja');
+    const kept = backupsOf(both, 'translation-config-safe.json');
+    assert.strictEqual(kept.length, 1, 'the unreadable file is backed up before the migration writes');
+    assert.strictEqual(fs.readFileSync(path.join(both, kept[0]), 'utf8'), unreadableSafe);
+    assert.strictEqual(load(both, true).loadConfig(hydrate, defaults).uiLanguage, 'ja', 'migrated');
+  } finally {
+    Object.assign(console, quiet);
+    require.cache[electronPath].exports = originalElectron;
+    if (originalConfig) require.cache[configPath] = originalConfig;
+    else delete require.cache[configPath];
+    fs.rmSync(dir, { recursive: true, force: true }); // Only this test's mkdtemp fixture.
+  }
+}
+
+// Settings a newer version wrote survive this version's loads and saves (going back and saving once must not erase
+// them), but are never returned to the renderer; unknown keys sent by the renderer are not stored.
+function testUnknownSettingsCarried() {
+  const crypto = require('crypto');
+  require('electron');
+  const electronPath = require.resolve('electron');
+  const originalElectron = require.cache[electronPath].exports;
+  const configPath = require.resolve('../src/main/services/translation-config');
+  const originalConfig = require.cache[configPath];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-unknown-settings-'));
+  const load = (userData, available) => {
+    require.cache[electronPath].exports = {
+      app: { getPath: () => userData },
+      safeStorage: {
+        isEncryptionAvailable: () => available,
+        encryptString: (text) => Buffer.from(`safe:${text}`, 'utf8'),
+        decryptString: (buffer) => buffer.toString('utf8').slice(5),
+      },
+    };
+    delete require.cache[configPath];
+    return require(configPath);
+  };
+  const translator = new Translator();
+  const hydrate = (config) => translator.hydrateApiConfig(config);
+  const defaults = () => translator.getDefaultConfig();
+  const safeFile = (userData) => path.join(userData, 'translation-config-safe.json');
+  const legacyFile = (userData) => path.join(userData, 'translation-config-encrypted.json');
+  const readSafe = (userData) =>
+    JSON.parse(
+      Buffer.from(JSON.parse(fs.readFileSync(safeFile(userData), 'utf8')).data, 'base64')
+        .toString()
+        .slice(5)
+    );
+  // The legacy AES format of translation-config.js (its key and byte layout never change).
+  const legacyKey = crypto.createHash('sha256').update('whisper-sub-translate-secure-key-2024-32bytes!!').digest();
+  const writeLegacy = (userData, config) => {
+    const iv = crypto.randomBytes(16);
+    const cipher = crypto.createCipheriv('aes-256-cbc', legacyKey, iv);
+    const data = `${iv.toString('hex')}:${cipher.update(JSON.stringify(config), 'utf8', 'hex')}${cipher.final('hex')}`;
+    fs.writeFileSync(legacyFile(userData), JSON.stringify({ data }));
+  };
+  const readLegacy = (userData) => {
+    const [iv, data] = JSON.parse(fs.readFileSync(legacyFile(userData), 'utf8')).data.split(':');
+    const decipher = crypto.createDecipheriv('aes-256-cbc', legacyKey, Buffer.from(iv, 'hex'));
+    return JSON.parse(decipher.update(data, 'hex', 'utf8') + decipher.final('utf8'));
+  };
+  const newer = { newerSetting: { mode: 'x', list: [1, 2] }, newerFlag: false };
+  const noUnknown = (config, label) =>
+    assert.ok(
+      !['newerSetting', 'newerFlag', 'rendererExtra'].some((key) => Object.hasOwn(config, key)),
+      `${label}: no unknown key is returned`
+    );
+  const quiet = { log: console.log, error: console.error, warn: console.warn };
+  console.log = console.error = console.warn = () => {};
+  try {
+    // safeStorage file: load, then save from the renderer.
+    const safeDir = path.join(dir, 'safe');
+    fs.mkdirSync(safeDir);
+    const stored = { deepl: 'deepl-key', uiLanguage: 'ja', ...newer };
+    fs.writeFileSync(
+      safeFile(safeDir),
+      JSON.stringify({ data: Buffer.from(`safe:${JSON.stringify(stored)}`).toString('base64') })
+    );
+    let config = load(safeDir, true);
+    const loaded = config.loadConfig(hydrate, defaults);
+    noUnknown(loaded, 'load');
+    assert.strictEqual(loaded.deepl, 'deepl-key');
+    const saved = config.saveConfig({ uiLanguage: 'ko', rendererExtra: 'x' }, hydrate, defaults);
+    assert.strictEqual(saved.result, true);
+    noUnknown(saved.config, 'save');
+    let file = readSafe(safeDir);
+    assert.deepStrictEqual([file.newerSetting, file.newerFlag], [newer.newerSetting, false], 'unknown keys are kept');
+    assert.deepStrictEqual([file.uiLanguage, file.deepl], ['ko', 'deepl-key']);
+    assert.ok(!Object.hasOwn(file, 'rendererExtra'), 'an unknown key from the renderer is not stored');
+    config.saveConfig({ selectedModel: 'large-v3-turbo' }, hydrate, defaults);
+    file = readSafe(safeDir);
+    assert.deepStrictEqual([file.newerSetting, file.selectedModel], [newer.newerSetting, 'large-v3-turbo']);
+
+    // Legacy AES file migrated to safeStorage on load.
+    const migrateDir = path.join(dir, 'migrate');
+    fs.mkdirSync(migrateDir);
+    writeLegacy(migrateDir, { openai: 'openai-key', ...newer });
+    config = load(migrateDir, true);
+    noUnknown(config.loadConfig(hydrate, defaults), 'migration');
+    assert.ok(!fs.existsSync(legacyFile(migrateDir)));
+    file = readSafe(migrateDir);
+    assert.deepStrictEqual(
+      [file.newerSetting, file.openai],
+      [newer.newerSetting, 'openai-key'],
+      'kept by the migration'
+    );
+
+    // Legacy AES save (no safeStorage).
+    const legacyDir = path.join(dir, 'legacy');
+    fs.mkdirSync(legacyDir);
+    writeLegacy(legacyDir, { ...newer });
+    config = load(legacyDir, false);
+    noUnknown(config.saveConfig({ uiLanguage: 'pl', rendererExtra: 'x' }, hydrate, defaults).config, 'legacy save');
+    file = readLegacy(legacyDir);
+    assert.deepStrictEqual([file.newerSetting, file.uiLanguage], [newer.newerSetting, 'pl'], 'kept by a legacy save');
+    assert.ok(!Object.hasOwn(file, 'rendererExtra'));
   } finally {
     Object.assign(console, quiet);
     require.cache[electronPath].exports = originalElectron;
@@ -893,6 +1037,7 @@ async function testProcessingFitStopRestart() {
       translationSessionActive: false,
       currentProcessingIndex: -1,
       _processingEpoch: 1,
+      _outputBatchId: 'batch-1',
       _stoppedAt: 0,
       fileQueue: [{ path: 'sample.srt', status: 'pending' }],
       currentUiLang: 'en',
@@ -961,6 +1106,7 @@ async function run() {
   await testManualUpdateCheck();
   await testAutoDownloadToggle();
   testUnreadableSettingsReset();
+  testUnknownSettingsCarried();
   await testSendErrorReportUsesBuiltPayload();
   testTemporaryKeysKeepSavedKeysHome();
   console.log(

@@ -7,6 +7,7 @@ const {
   batchPolicy,
   claimBatchOutput,
   outputDestination,
+  releaseBatchOutputs,
   writeFileAtomic,
 } = require('../services/file-safety');
 const localTranslator = require('../services/local-translator');
@@ -81,6 +82,8 @@ function registerTranslationHandlers(ipcMain, translator) {
       localModelId,
       localProcessingMode,
       sessionId,
+      batchId,
+      batchInputs,
       outputOptions,
       playerPath,
       playerLang,
@@ -101,7 +104,6 @@ function registerTranslationHandlers(ipcMain, translator) {
     // Languages without a saved file: a retry after a stop or a fatal error translates these, not only failedLangs.
     const pendingLangs = () => langs.filter((lang) => !Object.hasOwn(outputs, lang));
     let transcriptPath = null; // where the transcript moved to, so a retry reads it from there
-    let replacedByTranscript = null; // the user's own file the moved transcript took the place of (overwrite policy)
     const send = (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
     };
@@ -121,9 +123,10 @@ function registerTranslationHandlers(ipcMain, translator) {
       )
         throw new Error('Invalid target language code');
       if (!isSubtitleRequest(filePath, playerPath)) throw new Error('Invalid subtitle path');
+      releaseBatchOutputs(batchId, batchInputs);
       // The input these files belong to in this batch: the video whose transcript this is, else the SRT itself.
-      const owner = batchOutputOwner(sessionId, playerPath || filePath) ?? (playerPath || filePath);
-      const claim = (saved) => claimBatchOutput(sessionId, owner, saved);
+      const owner = batchOutputOwner(batchId, playerPath || filePath) ?? (playerPath || filePath);
+      const claim = (saved) => claimBatchOutput(batchId, owner, saved);
       translator.setCurrentFile(filePath);
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
@@ -139,9 +142,9 @@ function registerTranslationHandlers(ipcMain, translator) {
             transcriptLang,
           });
           // Another input of this batch with the same name already wrote one of these paths: never over it.
-          destination.policy = batchPolicy(sessionId, owner, destination.path, destination.policy);
+          destination.policy = batchPolicy(batchId, owner, destination.path, destination.policy);
           if (transcriptDestination)
-            destination.policy = batchPolicy(sessionId, owner, transcriptDestination.path, destination.policy);
+            destination.policy = batchPolicy(batchId, owner, transcriptDestination.path, destination.policy);
           const swap =
             !!transcriptDestination && !(destination.policy === 'skip' && fs.existsSync(transcriptDestination.path));
           if (!swap && destination.policy === 'skip' && fs.existsSync(destination.path)) {
@@ -195,11 +198,15 @@ function registerTranslationHandlers(ipcMain, translator) {
             if (translator.untranslatedLines > 0) untranslatedLines[lang] = translator.untranslatedLines;
             if (swap) {
               // Copy the transcript first: name.srt is replaced only once its text is safe under the new name.
+              // A transcript that is removed at the end ("Also save the original" off) never takes the place of an
+              // existing file, whatever the policy: it goes to name.<lang> (1).srt and the user's file stays as it is.
+              const movePolicy =
+                removeOriginal === true && destination.policy === 'overwrite' ? 'rename' : destination.policy;
               const previous =
-                destination.policy === 'overwrite' && fs.existsSync(transcriptDestination.path)
+                movePolicy === 'overwrite' && fs.existsSync(transcriptDestination.path)
                   ? fs.readFileSync(transcriptDestination.path)
                   : null;
-              const moved = writeFileAtomic(transcriptDestination.path, fs.readFileSync(filePath), destination.policy);
+              const moved = writeFileAtomic(transcriptDestination.path, fs.readFileSync(filePath), movePolicy);
               if (moved) {
                 try {
                   fs.renameSync(target, filePath);
@@ -211,7 +218,6 @@ function registerTranslationHandlers(ipcMain, translator) {
                 }
                 result = filePath;
                 transcriptPath = filePath = moved;
-                replacedByTranscript = previous;
                 claim(moved);
               } else {
                 // Skip policy and the transcript's new name appeared meanwhile: keep name.srt, save as name.<lang>.srt.
@@ -259,8 +265,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         );
       }
       // "Also save the original subtitles" off: the transcript this run wrote goes once every language is saved.
-      // Never on a failed or partial run, and never when the transcript is itself one of the saved files. Where the
-      // transcript took the place of a file the run did not create, that file is put back instead.
+      // Never on a failed or partial run, and never when the transcript is itself one of the saved files.
       let originalRemoved = false;
       if (
         removeOriginal === true &&
@@ -270,8 +275,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         !outputPaths.some((saved) => samePath(saved, filePath))
       ) {
         try {
-          if (replacedByTranscript) writeFileAtomic(filePath, replacedByTranscript);
-          else fs.rmSync(filePath, { force: true });
+          fs.rmSync(filePath, { force: true });
           originalRemoved = true;
         } catch (error) {
           console.warn(`[Translate] Could not remove the original subtitles: ${error.message}`);

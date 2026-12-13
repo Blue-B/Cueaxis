@@ -248,6 +248,7 @@ jobs:
             "resources/whisper-cpp/vulkan/whisper-cli.exe",
             "resources/whisper-cpp/vulkan/ggml-vulkan.dll",
             "resources/whisper-cpp/whisper-vad-speech-segments.exe",
+            "resources/whisper-cpp/ggml-silero-v5.1.2.bin",
             "resources/whisper-cpp/ggml-silero-v6.2.0.bin",
             # The CUDA pack is a separate asset; the app zip must still run on CPU and Vulkan by itself.
             "resources/whisper-cpp/whisper-cli.exe",

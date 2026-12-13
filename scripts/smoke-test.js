@@ -373,6 +373,13 @@ async function runCudaPackManifest() {
   assert.match(release, /build-cuda-pack\.js dist2\/cuda-pack\r?\n/, 'the tree is verified on every tag');
   assert.match(release, /Cueaxis-cuda-pack-\*\.zip/);
   assert.match(release, /limit 2 GiB|2147483648/);
+  // Every VAD model postinstall downloads (main and second) must be required in the release zip.
+  const postinstall = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
+  const vadModels = [...new Set(postinstall.match(/ggml-silero-v[\d.]+\.bin/g))];
+  assert.ok(vadModels.length >= 2, 'postinstall provisions the main and second VAD models');
+  for (const vadModel of vadModels) {
+    assert.ok(release.includes(`"resources/whisper-cpp/${vadModel}"`), `release zip must require ${vadModel}`);
+  }
   // A built pack folder (Windows build) must match the manifest exactly.
   const packDir = process.env.WST_CUDA_PACK_DIR;
   if (packDir) {
@@ -1471,6 +1478,8 @@ function runRendererSourceLangPayload() {
     localStorage: { getItem: (key) => (key === 'speakerDashes' ? 'false' : null) },
     isSaveOriginalOn: () => true,
     _processingEpoch: 7,
+    _outputBatchId: 'batch-7',
+    fileQueue: [{ path: '/movie.mp4' }],
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), renderer);
   for (const language of ['auto', 'en']) {
@@ -1480,6 +1489,8 @@ function runRendererSourceLangPayload() {
     assert.strictEqual(payload.sourceLang, language === 'auto' ? null : language);
     assert.strictEqual(renderer.translationRequest({}, '/talk.srt', 'local', language, true).sourceLang, null);
     assert.strictEqual(payload.sessionId, 7);
+    assert.strictEqual(payload.batchId, 'batch-7');
+    assert.deepStrictEqual(Array.from(payload.batchInputs), ['/movie.mp4']);
     assert.strictEqual(payload.device, 'cpu');
     assert.strictEqual(payload.localProcessingMode, 'sequential');
     assert.deepStrictEqual(payload.targetLangs, ['ko', 'ja']);
@@ -4338,7 +4349,7 @@ async function runSegmentedStopAndLanguage() {
     const input = path.join(root, 'movie.mp4');
     const sibling = path.join(root, 'movie.wav');
     fs.writeFileSync(input, 'video'); // also stands in for the model file
-    const make = ({ device = 'cpu', reused = false, onSegment, firstCues = 6 }) => {
+    const make = ({ device = 'cpu', reused = false, onSegment, firstCues = 6, modelPath = input }) => {
       const log = [];
       const languages = [];
       let standardPath = false;
@@ -4361,7 +4372,7 @@ async function runSegmentedStopAndLanguage() {
         },
         isSyncEngineModel: () => false,
         isCohereModel: () => false,
-        getGgmlModelPath: () => input,
+        getGgmlModelPath: () => modelPath,
         longGapChecker: () => null,
         skippedSpeechChecker: () => null,
         missedSpeechChecker: () => null,
@@ -4417,6 +4428,11 @@ async function runSegmentedStopAndLanguage() {
     assert.strictEqual(fs.existsSync(sibling), false, 'the sibling WAV the app made is removed on Stop');
     assert.deepStrictEqual(segmentsLeft(), []);
 
+    // The model file was deleted while the app still listed it: the WAV made for the run goes too.
+    const noModel = make({ modelPath: path.join(root, 'missing-model.bin') });
+    await assert.rejects(noModel.run('auto'), /Model not found/);
+    assert.strictEqual(fs.existsSync(sibling), false, 'the sibling WAV the app made is removed without a model');
+
     const reused = make({ reused: true, onSegment: (n, state) => n === 1 && state.stop() });
     await assert.rejects(reused.run('auto'), /Stopped by user/);
     assert.strictEqual(fs.existsSync(sibling), true, 'a reused sibling WAV may be the user file and stays');
@@ -4431,6 +4447,44 @@ async function runSegmentedStopAndLanguage() {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+// Stop on a Sync install the job started, while the engine is being extracted (which cannot be aborted): the install
+// runs on, and a Start or a card "Get" that joins it gets the engine instead of a plain "cancelled".
+async function runSyncInstallJoinAfterStop() {
+  let release;
+  const extracting = new Promise((resolve) => (release = resolve));
+  const cancelledModelKeys = new Set();
+  const sandbox = sandboxMainFunction('ensureFasterWhisperAssets', {
+    syncAssetsPromise: null,
+    syncProgressListeners: new Set(),
+    downloadsCancelled: false,
+    cancelledModelKeys,
+    FASTER_WHISPER_MODEL: 'large-v2',
+    FASTER_WHISPER_ZIP_SIZE: 1,
+    SYNC_FILE_MANIFEST: { 'model.bin': { size: 1 } },
+    getFasterWhisperExePath: () => null,
+    getFasterWhisperRootDir: () => os.tmpdir(),
+    getFasterWhisperModelsDir: () => os.tmpdir(),
+    hasExpectedSize: () => false,
+    hasVerifiedFasterWhisperArchive: async () => true,
+    getReusablePartialSize: () => 0,
+    assertSyncInstallDiskSpace() {},
+    async ensureFasterWhisperEngine() {
+      await extracting;
+      if (cancelledModelKeys.has('sync')) throw new Error('cancelled'); // as after the real extraction
+      return 'faster-whisper-xxl.exe';
+    },
+    ensureFasterWhisperModel: async () => {},
+  });
+  const first = sandbox.run();
+  await new Promise((resolve) => setImmediate(resolve));
+  cancelledModelKeys.add('sync'); // Stop on the job that started the install
+  const joined = sandbox.run();
+  release();
+  assert.strictEqual(await joined, 'faster-whisper-xxl.exe', 'the requester that joined gets the engine');
+  assert.strictEqual(await first, 'faster-whisper-xxl.exe');
+  console.log('[SyncInstallJoinAfterStop] a requester joining a stopped Sync install is not cancelled (ok)');
 }
 
 async function runSplitHonoursStop() {
@@ -6070,6 +6124,7 @@ async function run() {
   await runSiblingWav();
   runSafeTempDirIsPrivate();
   await runSplitHonoursStop();
+  await runSyncInstallJoinAfterStop();
   runToolPathArgsAreAscii();
   await runOpenMediaFileAllowlist();
   await runUserPromptInContextBatches();

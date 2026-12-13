@@ -220,6 +220,8 @@ function loadRenderer(targets) {
     localStorage: { getItem: () => null },
     isSaveOriginalOn: () => true,
     _processingEpoch: 1,
+    _outputBatchId: 'batch-1',
+    fileQueue: [],
     saveFileToHistory() {},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), context);
@@ -456,12 +458,17 @@ async function runUntranslatedLinesAreReported(dir) {
   console.log('[UntranslatedLines] lines kept in the source language are counted and reported (ok)');
 }
 
-// "Overwrite" with "Also save the original subtitles" off: the transcript moves to Movie.en.srt for the swap, over the
-// user's own file, and is removed at the end. The user's file is put back, never deleted.
+// "Overwrite" with "Also save the original subtitles" off: the transcript moves to Movie.en.srt for the swap and is
+// removed at the end. Where the user has a Movie.en.srt of their own, the transcript goes to Movie.en (1).srt instead:
+// the user's file is never replaced, also when a language fails and a retry finishes the job.
 async function runRemovedTranscriptRestoresUserFile(dir) {
   const translator = quietTranslator();
   translator.supportsContextAware = () => false;
-  translator.translateBatch = async (texts, _method, lang) => texts.map(() => `text in ${lang}`);
+  let failing = null;
+  translator.translateBatch = async (texts, _method, lang) => {
+    if (lang === failing) throw new Error('EMPTY_TRANSLATION: Missing translated dialogue');
+    return texts.map(() => `text in ${lang}`);
+  };
   const transcript = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n';
   const own = '1\n00:00:01,000 --> 00:00:02,000\nMy own English subtitles\n';
   const movie = path.join(dir, 'Movie.srt');
@@ -482,12 +489,38 @@ async function runRemovedTranscriptRestoresUserFile(dir) {
     assert.strictEqual(result.success, true, result.error);
     assert.strictEqual(result.originalRemoved, true);
     assert.match(fs.readFileSync(movie, 'utf8'), /text in ko/);
-    if (existing) assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is put back');
+    if (existing) assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is left as it is');
     else assert.strictEqual(fs.existsSync(english), false, 'a transcript the run moved there is removed');
     fs.rmSync(movie);
     fs.rmSync(english, { force: true });
   }
-  console.log('[RemoveOriginal] a file the run did not create is put back, never deleted (ok)');
+
+  // Two languages, the second fails; the retry (as the renderer sends it) finishes it.
+  fs.writeFileSync(movie, transcript);
+  fs.writeFileSync(english, own);
+  const request = {
+    method: 'claude',
+    playerPath: movie,
+    playerLang: 'ko',
+    transcriptLang: 'en',
+    removeOriginal: true,
+    outputOptions: { policy: 'overwrite' },
+  };
+  failing = 'fr';
+  const first = await makeIpc(translator)({ ...request, filePath: movie, targetLangs: ['ko', 'fr'] });
+  assert.strictEqual(first.success, true, first.error);
+  assert.deepStrictEqual(Array.from(first.pendingLangs), ['fr']);
+  assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is not replaced by the transcript');
+  assert.strictEqual(first.transcriptPath, path.join(dir, 'Movie.en (1).srt'));
+  failing = null;
+  const retry = await makeIpc(translator)({ ...request, filePath: first.transcriptPath, targetLangs: ['fr'] });
+  assert.strictEqual(retry.success, true, retry.error);
+  assert.strictEqual(retry.originalRemoved, true);
+  assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file survives the retry byte for byte');
+  assert.match(fs.readFileSync(path.join(dir, 'Movie.fr.srt'), 'utf8'), /text in fr/);
+  assert.strictEqual(fs.existsSync(first.transcriptPath), false, 'the moved transcript is removed');
+  for (const name of ['Movie.srt', 'Movie.en.srt', 'Movie.fr.srt']) fs.rmSync(path.join(dir, name));
+  console.log('[RemoveOriginal] a file the run did not create is never replaced or deleted (ok)');
 }
 
 // Two inputs of one batch with the same name (S01/E01.mkv and S02/E01.mkv into one output folder, or two clip.srt): the
@@ -513,22 +546,29 @@ async function runSameNameInputsInOneBatch(dir) {
   const event = { sender: { isDestroyed: () => false, send() {} } };
   const out = path.join(dir, 'same-name-out');
   const read = (name) => fs.readFileSync(path.join(out, name), 'utf8');
+  // The renderer's batch id stays the same through Stop, Retry and Start (sessionId changes with each of them); the
+  // claims of a row last while it is in the queue (batchInputs).
+  let batchId = 20;
   let sessionId = 20;
+  const videos = ['S01', 'S02'].map((season) => path.join(dir, season, 'E01.mkv'));
   for (const policy of ['overwrite', 'skip', 'rename']) {
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out);
     if (policy === 'overwrite') fs.writeFileSync(path.join(out, 'E01.srt'), 'old');
     const outputOptions = { directory: out, policy };
-    sessionId++;
-    for (const season of ['S01', 'S02']) {
+    batchId++;
+    for (const filePath of videos) {
+      sessionId++; // S02 runs after Stop and Retry, or in a later Start: the batch is the same
       const extracted = await handlers.get(C.EXTRACT_SUBTITLES)(event, {
-        filePath: path.join(dir, season, 'E01.mkv'),
+        filePath,
         model: 'base',
         language: 'en',
         outputOptions,
         sessionId,
+        batchId,
+        batchInputs: videos,
       });
-      assert.strictEqual(extracted.skipped, false, `${policy} ${season}: not skipped`);
+      assert.strictEqual(extracted.skipped, false, `${policy} ${filePath}: not skipped`);
       const srtPath = extracted.results[0].srtPath;
       const translated = await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
         filePath: srtPath,
@@ -540,6 +580,8 @@ async function runSameNameInputsInOneBatch(dir) {
         spokenLang: 'en',
         outputOptions,
         sessionId,
+        batchId,
+        batchInputs: videos,
       });
       assert.strictEqual(translated.success, true, translated.error);
     }
@@ -556,7 +598,7 @@ async function runSameNameInputsInOneBatch(dir) {
   // Two SRT inputs named clip.srt translated into one folder with "Overwrite".
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out);
-  sessionId++;
+  batchId++;
   for (const folder of ['a', 'b']) {
     const input = path.join(dir, folder, 'clip.srt');
     fs.mkdirSync(path.dirname(input), { recursive: true });
@@ -566,30 +608,43 @@ async function runSameNameInputsInOneBatch(dir) {
       method: 'claude',
       targetLangs: ['ko'],
       outputOptions: { directory: out, policy: 'overwrite' },
-      sessionId,
+      sessionId: ++sessionId,
+      batchId,
     });
     assert.strictEqual(translated.success, true, translated.error);
   }
   assert.deepStrictEqual(fs.readdirSync(out).sort(), ['clip.ko (1).srt', 'clip.ko.srt']);
   assert.match(read('clip.ko.srt'), /ko 번역 a/);
   assert.match(read('clip.ko (1).srt'), /ko 번역 b/);
-  // A new batch starts over: the same input with "Overwrite" replaces its own earlier file.
-  sessionId++;
+  // The first row removed from the queue: its names are free again, and the same input with "Overwrite" replaces its
+  // own earlier file.
   await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
     filePath: path.join(dir, 'b', 'clip.srt'),
     method: 'claude',
     targetLangs: ['ko'],
     outputOptions: { directory: out, policy: 'overwrite' },
-    sessionId,
+    sessionId: ++sessionId,
+    batchId,
+    batchInputs: [path.join(dir, 'b', 'clip.srt')],
   });
   assert.match(read('clip.ko.srt'), /ko 번역 b/);
+  // A new batch (a new window) starts over as well.
+  await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
+    filePath: path.join(dir, 'a', 'clip.srt'),
+    method: 'claude',
+    targetLangs: ['ko'],
+    outputOptions: { directory: out, policy: 'overwrite' },
+    sessionId: ++sessionId,
+    batchId: ++batchId,
+  });
+  assert.match(read('clip.ko.srt'), /ko 번역 a/);
   fs.rmSync(out, { recursive: true, force: true });
   for (const folder of ['a', 'b']) fs.rmSync(path.join(dir, folder), { recursive: true, force: true });
 
-  // The renderer sends its run id with the extraction, as it does with the translation.
+  // The renderer sends its batch id and the queue's inputs with the extraction, as it does with the translation.
   let payload;
   const renderer = loadProcessingRenderer({
-    files: ['/v/one.mp4'],
+    files: ['/v/one.mp4', '/v/two.mp4'],
     method: 'none',
     electronAPI: {
       extractSubtitles: async (request) => {
@@ -600,7 +655,8 @@ async function runSameNameInputsInOneBatch(dir) {
   });
   renderer._processingEpoch = 9;
   await renderer.continueProcessing();
-  assert.strictEqual(payload.sessionId, 9);
+  assert.strictEqual(payload.batchId, renderer._outputBatchId);
+  assert.deepStrictEqual(Array.from(payload.batchInputs), ['/v/one.mp4', '/v/two.mp4']);
   console.log('[SameNameInputs] a second input with the same name gets name (1) files whatever the policy (ok)');
 }
 
@@ -723,6 +779,7 @@ function loadProcessingRenderer({ files, method, electronAPI, sleep = async () =
     translationSessionActive: false,
     currentProcessingIndex: -1,
     _processingEpoch: 1,
+    _outputBatchId: 'batch-1',
     _stoppedAt: 0,
     lastProgress: 0,
     fileQueue: files.map((file) => ({ path: file, status: 'pending' })),
@@ -766,6 +823,7 @@ function loadProcessingRenderer({ files, method, electronAPI, sleep = async () =
 async function runStopKeepsTranslationProgress() {
   for (const kind of ['video', 'srt']) {
     const requests = [];
+    let redraws = 0;
     const context = loadProcessingRenderer({
       files: [kind === 'video' ? '/v/movie.mp4' : '/v/movie.srt'],
       method: 'claude',
@@ -780,6 +838,7 @@ async function runStopKeepsTranslationProgress() {
           if (requests.length > 1) return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
           // Stop pressed while Korean was saved (as movie.srt, the transcript moved to movie.ja.srt) and English ran.
           context.stopProcessing();
+          redraws = 0;
           return {
             success: false,
             userStopped: true,
@@ -793,12 +852,13 @@ async function runStopKeepsTranslationProgress() {
         },
       },
     });
+    context.updateQueueDisplay = () => redraws++;
     await context.continueProcessing();
     const file = context.fileQueue[0];
     assert.strictEqual(file.status, 'stopped', kind);
     assert.deepStrictEqual(Array.from(file.pendingLangs), ['en', 'ja'], kind);
+    assert.ok(redraws > 0, `${kind}: the queue is redrawn when the stopped result arrives`);
     context.retryQueueItem(0);
-    assert.strictEqual(file.retryTranslation, true, `${kind}: Retry translates instead of starting over`);
     context.isProcessing = true;
     context.shouldStop = false;
     await context.continueProcessing();
@@ -806,6 +866,50 @@ async function runStopKeepsTranslationProgress() {
     assert.deepStrictEqual(Array.from(requests[1].targetLangs), ['en', 'ja'], `${kind}: only the unsaved languages`);
     // The video's transcript moved to movie.ja.srt; movie.srt now holds the Korean translation.
     assert.strictEqual(requests[1].filePath, kind === 'video' ? '/v/movie.ja.srt' : '/v/movie.srt', kind);
+  }
+
+  // Retry pressed before the stopped result arrives, and a stopped run that still saved every language.
+  for (const savedAll of [false, true]) {
+    const requests = [];
+    let extractions = 0;
+    let context;
+    context = loadProcessingRenderer({
+      files: ['/v/movie.mp4'],
+      method: 'claude',
+      electronAPI: {
+        extractSubtitles: async () => {
+          extractions++;
+          return { success: true, srtFile: '/v/movie.srt', results: [{ srtPath: '/v/movie.srt', language: 'ja' }] };
+        },
+        translateSubtitle: async (request) => {
+          requests.push(request);
+          if (requests.length > 1) return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
+          context.stopProcessing();
+          if (!savedAll) context.retryQueueItem(0); // the click comes before the result
+          const outputs = { ko: '/v/movie.srt', ...(savedAll && { en: '/v/movie.en.srt', ja: '/v/movie.ja.srt' }) };
+          return savedAll
+            ? { success: true, outputs, outputPaths: Object.values(outputs), failedLangs: [], pendingLangs: [] }
+            : { success: false, userStopped: true, outputs, failedLangs: [], pendingLangs: ['en', 'ja'] };
+        },
+      },
+    });
+    await context.continueProcessing();
+    const file = context.fileQueue[0];
+    if (savedAll) {
+      assert.strictEqual(file.status, 'stopped', 'the row stays as the user left it until Retry');
+      context.retryQueueItem(0);
+    }
+    context.isProcessing = true;
+    context.shouldStop = false;
+    await context.continueProcessing();
+    assert.strictEqual(extractions, 1, `savedAll=${savedAll}: the video is not transcribed again`);
+    if (savedAll) {
+      assert.strictEqual(requests.length, 1, 'nothing left to translate: no request');
+      assert.strictEqual(file.status, 'completed');
+      assert.deepStrictEqual(Object.keys(file.outputs).sort(), ['en', 'ja', 'ko']);
+    } else {
+      assert.deepStrictEqual(Array.from(requests[1].targetLangs), ['en', 'ja']);
+    }
   }
   console.log('[StopKeepsProgress] Retry after Stop translates only unsaved languages from the transcript (ok)');
 }
@@ -885,6 +989,15 @@ async function runSrtEncodings(dir) {
   );
   assert.strictEqual((await readSrtText(legacy)).success, false);
   fs.rmSync(legacy);
+  // UTF-16 without a byte-order mark: plain ASCII text in it is valid UTF-8 with a NUL after every letter.
+  const noBom = path.join(dir, 'nobom.srt');
+  fs.writeFileSync(noBom, Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nBye\n', 'utf16le'));
+  sent.length = 0;
+  const noBomResult = await makeIpc(translator)({ filePath: noBom, method: 'claude', targetLangs: ['ko'] });
+  assert.match(noBomResult.error, /^SRT_ENCODING/);
+  assert.deepStrictEqual(sent, [], 'nothing reaches the engine');
+  assert.strictEqual((await readSrtText(noBom)).success, false);
+  fs.rmSync(noBom);
   const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
   const logs = vm.createContext({ currentUiLang: 'ko', I18N });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
@@ -921,6 +1034,11 @@ async function runDisplayWrapKeepsCues(dir) {
   assert.strictEqual(
     wrapCuesForDisplay(packed),
     `1\n${time}\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n\n3\n00:00:05,000 --> 00:00:06,000\n42\n`
+  );
+  // Only a timecode starts a cue: a text line with an arrow in it stays in its cue.
+  assert.strictEqual(
+    wrapCuesForDisplay(`1\n${time}\nTurn left\nthen A --> B\n`),
+    `1\n${time}\nTurn left then A --> B\n`
   );
   // The same file through translation keeps one block per cue.
   const translator = quietTranslator();
@@ -1229,6 +1347,34 @@ async function runPermanentEngineErrorsStop() {
     const result = await mixed.translateBatch(lines, 'claude', 'ko');
     assert.strictEqual(result.length, lines.length, label);
   }
+  // Per-line content refusals (DeepSeek's 400 "Content Exists Risk") come after lines that were translated: the
+  // breaker is armed only until the file's first translated line, so the file is saved with those lines kept.
+  const srt = (count) =>
+    Array.from({ length: count }, (_, index) => `${index + 1}\n00:00:01,000 --> 00:00:02,000\nline ${index}\n`).join(
+      '\n'
+    );
+  const refusing = quietTranslator({ ...keys, batchTranslation: false });
+  refusing.supportsContextAware = () => false;
+  let refuse = () => null;
+  refusing.translateWithLLM = async (text) => {
+    const error = refuse(text);
+    if (error) throw error;
+    return `번역 ${text.split(' ')[1]}`;
+  };
+  refuse = (text) => Number(text.split(' ')[1]) >= 20 && httpError(400, { error: { message: 'Content Exists Risk' } });
+  const saved = await refusing.translateSRTContent(srt(40), 'claude', 'ko');
+  assert.match(saved, /\n번역 19\n/);
+  assert.match(saved, /\nline 39\n/, 'refused lines keep their text');
+  assert.strictEqual(refusing.untranslatedLines, 20);
+  // The next file arms the breaker again; a short file (under ten lines) all refused with one status stops too.
+  refuse = () => httpError(404, { error: { message: 'model: claude-old' } });
+  await assert.rejects(
+    () => refusing.translateSRTContent(srt(3), 'claude', 'ko'),
+    /^Error: ENGINE_REJECTED: Claude \(HTTP 404\)/
+  );
+  // Refused with different statuses: not one engine refusal, the file fails as untranslated as before.
+  refuse = (text) => httpError(text.endsWith('1') ? 400 : 404);
+  await assert.rejects(() => refusing.translateSRTContent(srt(3), 'claude', 'ko'), /^Error: TRANSLATION_PASSTHROUGH/);
 
   // A malformed batch answer whose parse error says "position 429": per-line fallback, no rate-limit waits.
   const malformed = quietTranslator(keys);
@@ -1260,6 +1406,11 @@ async function runPermanentEngineErrorsStop() {
     logs.currentUiLang = lang;
     const text = logs.getLocalizedError('ENGINE_REJECTED: Claude (HTTP 404)');
     assert.strictEqual(text, I18N[lang].errorEngineRejected.replace('{provider}', 'Claude').replace('{status}', '404'));
+    // A custom provider named with parentheses keeps its whole name.
+    assert.strictEqual(
+      logs.getLocalizedError('All target languages failed: ko (ko: ENGINE_REJECTED: Ollama (local) (HTTP 404))'),
+      I18N[lang].errorEngineRejected.replace('{provider}', 'Ollama (local)').replace('{status}', '404')
+    );
   }
   console.log(
     '[PermanentErrors] used-up credit is a quota error; ten lines refused alike stop as ENGINE_REJECTED (ok)'

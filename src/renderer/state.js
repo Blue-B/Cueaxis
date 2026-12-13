@@ -21,6 +21,9 @@ let _stoppedAt = 0; // timestamp when stopProcessing() was called
 // 세션 epoch: startProcessing 진입 시 증가. 이전 세션의 비동기 콜백/이벤트는
 // 캠처한 epoch와 현재 epoch가 다르면 무시한다 (중지 후 재시작 stale 이벤트 방지).
 let _processingEpoch = 0;
+// The batch the job's output names are claimed in (main's file-safety): one per window, kept through Stop, Retry and
+// Start. Main frees a row's names once the row is no longer among the queue's inputs sent with each request.
+const _outputBatchId = `${Date.now()}`;
 let _lastFocusedBeforeModal = null; // 설정 모달 열기 직전 포커스 (닫을 때 복원용)
 let _settingsApiDirty = false;
 let _settingsEditRevision = 0;

@@ -86,6 +86,19 @@ function keepStoppedTranslation(file, result) {
   file.pendingLangs = result.pendingLangs?.length
     ? result.pendingLangs
     : (file.translationOptions?.targetLangs || []).filter((lang) => !Object.hasOwn(result.outputs || {}, lang));
+  updateQueueDisplay(); // the row and the run view show the files it saved
+}
+
+// A row picked up again after Retry (or auto-retry) whose translation already ran: the languages of its last request
+// without a file in the outputs reported so far. null for a row never translated (it starts over).
+function retryLanguagesLeft(file) {
+  if (!file.translationInput || !file.translationOptions) return null;
+  const requested = file.pendingLangs?.length
+    ? file.pendingLangs
+    : file.failedLangs?.length
+      ? file.failedLangs
+      : file.translationOptions.targetLangs || [];
+  return requested.filter((lang) => !Object.hasOwn(file.outputs || {}, lang));
 }
 
 // transcript: the extraction result for a video run ({ srtPath, language }); absent for an SRT input.
@@ -126,7 +139,12 @@ function translationRequest(file, input, method, language, speakerDashes, transc
   file.translationInput = input;
   file.translationOptions = options;
   file.retryTranslation = false;
-  return { ...options, filePath: input, sessionId: _processingEpoch };
+  return { ...options, filePath: input, sessionId: _processingEpoch, ...outputBatch() };
+}
+
+// Sent with every job request: two inputs of the queue with the same name never write the same output file.
+function outputBatch() {
+  return { batchId: _outputBatchId, batchInputs: fileQueue.map((file) => file.path) };
 }
 
 // The end of a batch: the toast, the log line and, when files were made, the batch summary the header shows until a
@@ -230,6 +248,26 @@ async function continueProcessing() {
   // 단일 파일 처리
   const i = fileIndex;
   const file = fileToProcess;
+
+  // Decided at pick-up, not at the Retry click, so a stopped result that arrived in between counts: a row whose
+  // translation already ran translates only the languages without a file, from the transcript. With none left (a
+  // stopped run that still saved every language) the row is done, with no request and no transcription.
+  const langsLeft = retryLanguagesLeft(file);
+  file.retryTranslation = !!langsLeft?.length;
+  if (file.retryTranslation) file.pendingLangs = langsLeft;
+  else if (langsLeft && Object.keys(file.outputs || {}).length) {
+    file.status = 'completed';
+    file.progress = 100;
+    file.failedLangs = [];
+    file.pendingLangs = [];
+    file.partial = false;
+    file.lastError = null;
+    file.outputPath ||= file.outputPaths?.[0];
+    file._statsRecorded = true; // no job ran now: the usage counts get no made-up duration
+    saveFileToHistory(file);
+    updateQueueDisplay();
+    return continueProcessing();
+  }
 
   // 현재 시작 시점의 번역 사용 여부를 캡쳐 (중간 변경과 무관하게 처리 일관성 확보)
   const methodAtStart =
@@ -552,8 +590,7 @@ async function continueProcessing() {
       device: device,
       cleanup: getCleanupOptions(),
       outputOptions: getOutputOptions(),
-      // The run this file belongs to: two inputs of one run with the same name never write the same output file.
-      sessionId: _processingEpoch,
+      ...outputBatch(),
       // 메이저장 안 key면 기본 ON (whisper 반복/환각 억제)
       reduceRepetition: localStorage.getItem('reduceRepetition') !== 'false',
       // 실험 기능(기본 꺼짐): 화자가 바뀐 줄 앞에 '-'. main이 Windows x64가 아니면 무시한다.

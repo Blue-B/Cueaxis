@@ -102,6 +102,8 @@ async function runSubtitleNamingTests(dir) {
     localStorage: { getItem: () => null },
     isSaveOriginalOn: () => saveOriginal,
     _processingEpoch: 1,
+    _outputBatchId: 'batch-1',
+    fileQueue: [],
     saveFileToHistory() {},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), renderer);
@@ -480,6 +482,19 @@ async function runUpdateWorkerTests() {
     assert.strictEqual(rows.length, 4);
     githubOk = false;
     assert.strictEqual((await get(`/v1/update?${query}`)).status, 502, 'the app falls back to GitHub');
+    // After a 502 the app keeps its counters and pings again at a later start; that ping must be the one stored, since
+    // the app resets its counters once a ping goes through.
+    const retried = '7b241101-e2bb-4255-8caf-4136c566a966';
+    assert.strictEqual((await get(`/v1/update?v=2.6.0&lang=ko&id=${retried}&ok=3`)).status, 502);
+    githubOk = true;
+    assert.strictEqual((await get(`/v1/update?v=2.6.0&lang=ko&id=${retried}&ok=5`)).status, 200);
+    await Promise.all(waits);
+    assert.deepStrictEqual(
+      rows.filter((row) => row[0] === retried).map((row) => row[9]),
+      [5],
+      'a ping answered 502 is not stored'
+    );
+    githubOk = false;
     assert.strictEqual((await get('/v1/stats')).status, 401);
     assert.strictEqual((await get('/v1/stats', { authorization: 'Bearer wrong-token!' })).status, 401);
     const stats = await get('/v1/stats?from=2026-12-01&to=2026-12-31', { authorization: 'Bearer secret-token' });
@@ -1095,14 +1110,17 @@ async function runAppUpdaterTests() {
     let heldResponse;
     holdZip = (response) => (heldResponse = response);
     const download = updater.runDownload();
-    await waitFor(() => heldResponse);
+    // The server holding its response is not enough: the job must start once the client has written those bytes.
+    const partialZipSize = () =>
+      fs.existsSync(`${appDir}.update-2.7.0.zip`) ? fs.statSync(`${appDir}.update-2.7.0.zip`).size : -1;
+    await waitFor(() => heldResponse && partialZipSize() === 10);
     const job = updater.runJob(() => new Promise((resolve) => (releaseJob = resolve)));
     assert.ok(updater.isBusy());
     await download;
     heldResponse.destroy();
     holdZip = null;
     assert.strictEqual(updater._updater.status.state, 'paused');
-    assert.ok(fs.existsSync(`${appDir}.update-2.7.0.zip`), 'partial zip is kept for resume');
+    assert.strictEqual(partialZipSize(), 10, 'partial zip is kept for resume');
     await updater.runDownload();
     assert.strictEqual(updater._updater.status.state, 'paused', 'no download while a job runs');
     releaseJob();
@@ -1224,6 +1242,18 @@ async function runAppUpdaterTests() {
     assert.ok(!fs.existsSync(`${appDir}.old-2.5.2`) && !fs.existsSync(`${appDir}.update-2.5.2`));
     assert.ok(!fs.existsSync(`${appDir}.update-2.5.2.zip`));
     assert.ok(fs.existsSync(`${appDir}.update-2.7.0`) && fs.existsSync(`${appDir}.backup`) && fs.existsSync(appDir));
+    // A newer version whose install failed: a retryable failure keeps its ready folder, a final one removes it (about
+    // 1 GB) and keeps the marker, so that version is still not downloaded again.
+    fs.writeFileSync(`${appDir}.update-2.7.0.failed`, '\ufeffcould not rename the app folder\r\n');
+    await updater.cleanupLeftovers(appDir);
+    assert.ok(fs.existsSync(`${appDir}.update-2.7.0`), 'a retryable install failure keeps the ready folder');
+    fs.appendFileSync(`${appDir}.update-2.7.0.failed`, 'could not move the new version into place\r\n');
+    await updater.cleanupLeftovers(appDir);
+    assert.ok(!fs.existsSync(`${appDir}.update-2.7.0`), 'a final install failure removes the ready folder');
+    assert.ok(fs.existsSync(`${appDir}.update-2.7.0.failed`), 'the final failure marker is kept');
+    assert.strictEqual(offer().state, 'install-failed', 'the failed version is not downloaded again');
+    assert.strictEqual(updater._updater.timer, null);
+    fs.rmSync(`${appDir}.update-2.7.0.failed`);
 
     // A redirect off the allowed hosts is refused before it is followed.
     fs.rmSync(`${appDir}.update-2.7.0`, { recursive: true, force: true });
@@ -1309,8 +1339,22 @@ async function runAppUpdaterTests() {
     clearTimer();
     fs.mkdirSync(`${appDir}.update-2.7.1.partial`);
     fs.writeFileSync(path.join(`${appDir}.update-2.7.1.partial`, 'update.zip'), zip);
+    // Files half extracted before the quit are removed before the disk space check, which they would fail.
+    const halfExtracted = path.join(`${appDir}.update-2.7.1.partial`, 'Cueaxis.exe');
+    fs.writeFileSync(halfExtracted, 'half');
     files.delete(`/v2.7.1/${newerName}`);
-    await updater.runDownload();
+    const statfsSync = fs.statfsSync;
+    let staleAtSpaceCheck;
+    fs.statfsSync = (...args) => {
+      staleAtSpaceCheck ??= fs.existsSync(halfExtracted);
+      return statfsSync(...args);
+    };
+    try {
+      await updater.runDownload();
+    } finally {
+      fs.statfsSync = statfsSync;
+    }
+    assert.strictEqual(staleAtSpaceCheck, false, 'the stale folder is gone before the space check');
     assert.strictEqual(updater._updater.status.state, 'ready', statuses.join(','));
     assert.ok(!fs.existsSync(`${appDir}.update-2.7.1.partial`) && !fs.existsSync(`${appDir}.update-2.7.1.zip`));
     console.log(
@@ -1863,7 +1907,9 @@ async function run() {
     assert.strictEqual(item.status, 'error');
     assert.strictEqual(renderer.loadHistory()[0].status, 'partial');
     assert.strictEqual(renderer.retryFailedAutomatically(), true);
-    assert.strictEqual(item.retryTranslation, true);
+    assert.strictEqual(item.status, 'pending');
+    // Picked up again, it translates only the failed language, from the saved transcript.
+    assert.deepStrictEqual(Array.from(renderer.retryLanguagesLeft(item)), ['ja']);
     renderer.applyTranslationResult(item, retried);
     assert.strictEqual(item.status, 'completed');
     assert.strictEqual(item.partial, false);
@@ -1881,6 +1927,13 @@ async function run() {
     assert.strictEqual(renderer.retryFailedAutomatically(), false);
     assert.strictEqual(silent.status, 'error');
     assert.strictEqual(silent.autoRetryCount, undefined);
+    // No speech in a video (the extraction's NO_SPEECH) is the same: never transcribed again.
+    const noSpeech = { path: '/music.mp4', status: 'error', lastError: 'NO_SPEECH: no speech was found in this file' };
+    renderer.fileQueue.push(noSpeech);
+    assert.strictEqual(renderer.hasNoDialogue(noSpeech), true);
+    assert.strictEqual(renderer.retryFailedAutomatically(), false);
+    assert.strictEqual(noSpeech.status, 'error');
+    assert.strictEqual(noSpeech.autoRetryCount, undefined);
 
     logger.setElectronApp({ getPath: () => dir });
     logger.logError('translation', 'SRT file translation failed', new Error('ENOSPC private/path secret subtitle'));

@@ -147,6 +147,19 @@ function migratePlaintextConfig() {
 // Set once saved settings could not be read and were reset on this start (Settings shows a notice).
 let settingsReset = false;
 
+// A settings file is judged unreadable only once safeStorage works and the app is ready: before Electron's ready event
+// safeStorage is not available on Windows and Linux, and on macOS it answers early but the read is not trusted yet.
+function canJudgeUnreadable() {
+  return safeStorageAvailable() && electronApp?.isReady?.() !== false;
+}
+
+// The unreadable file is kept under a backup name in the same folder, never overwritten.
+function keepUnreadableFile(file, stamp = new Date().toISOString().replace(/[:.]/g, '-')) {
+  const backup = `${file}.unreadable-${stamp}.bak`;
+  fs.renameSync(file, backup);
+  console.warn(`[Config] Saved settings could not be read; kept as ${backup}.`);
+}
+
 // A settings file that exists but cannot be read once safeStorage works (copied from another PC or Windows account,
 // or damaged) is kept under a backup name instead of being overwritten, and the app starts from the defaults with
 // anonymous statistics off: the user may have turned them off in the file that could not be read.
@@ -155,11 +168,8 @@ function resetUnreadableConfig(files, getDefault) {
   const reset = { ...getDefault(), usageStats: false };
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   try {
-    for (const file of files) {
-      const backup = `${file}.unreadable-${stamp}.bak`;
-      fs.renameSync(file, backup);
-      console.warn(`[Config] Saved settings could not be read; kept as ${backup}. Starting from the defaults.`);
-    }
+    for (const file of files) keepUnreadableFile(file, stamp);
+    console.warn('[Config] Starting from the defaults.');
     const encrypted = safeStorageEncryptJson(JSON.stringify(reset));
     if (encrypted) writeFileAtomic(getSafeStorageConfigPath(), JSON.stringify({ data: encrypted }));
   } catch (error) {
@@ -168,11 +178,31 @@ function resetUnreadableConfig(files, getDefault) {
   return reset;
 }
 
+// Settings in the stored file that hydrate() does not return: written by a newer version. They are kept in the file
+// through this version's saves (so going back to an older version and saving once does not erase them), but never
+// returned by loadConfig, so they do not reach the renderer.
+function unknownKeys(stored, hydrated) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  return Object.fromEntries(Object.entries(stored).filter(([key]) => !Object.hasOwn(hydrated, key)));
+}
+
+// loadConfig, plus the unknown keys of the file it read (none for the defaults or a reset).
+function loadStoredConfig(hydrate, getDefault) {
+  let unknown = {};
+  const config = loadConfig((stored) => {
+    const hydrated = hydrate(stored);
+    unknown = unknownKeys(stored, hydrated);
+    return hydrated;
+  }, getDefault);
+  return { config, unknown };
+}
+
 function loadConfig(hydrate, getDefault) {
   migratePlaintextConfig();
   const unreadable = [];
 
   const safePath = getSafeStorageConfigPath();
+  let safeUnreadable = false;
   if (safeStorageAvailable() && fs.existsSync(safePath)) {
     try {
       const payload = JSON.parse(fs.readFileSync(safePath, 'utf8'));
@@ -181,7 +211,8 @@ function loadConfig(hydrate, getDefault) {
     } catch (error) {
       console.error('[Config] Failed to load safeStorage config:', error.message);
     }
-    unreadable.push(safePath);
+    safeUnreadable = true;
+    if (canJudgeUnreadable()) unreadable.push(safePath);
   }
 
   const encryptedConfigPath = getEncryptedConfigPath();
@@ -190,10 +221,16 @@ function loadConfig(hydrate, getDefault) {
       const encryptedFile = JSON.parse(fs.readFileSync(encryptedConfigPath, 'utf8'));
       const decrypted = decryptData(encryptedFile.data);
       if (decrypted) {
-        const hydrated = hydrate(JSON.parse(decrypted));
-        if (safeStorageAvailable()) {
+        const stored = JSON.parse(decrypted);
+        const hydrated = hydrate(stored);
+        // A safeStorage file that could not be read is moved aside before the migration writes its name, and left
+        // alone while it cannot be judged yet.
+        if (safeStorageAvailable() && (!safeUnreadable || canJudgeUnreadable())) {
           try {
-            const reencrypted = safeStorageEncryptJson(JSON.stringify(hydrated));
+            if (safeUnreadable) keepUnreadableFile(safePath);
+            const reencrypted = safeStorageEncryptJson(
+              JSON.stringify({ ...unknownKeys(stored, hydrated), ...hydrated })
+            );
             if (reencrypted) {
               writeFileAtomic(safePath, JSON.stringify({ data: reencrypted }));
               try {
@@ -213,8 +250,8 @@ function loadConfig(hydrate, getDefault) {
     }
   } catch (error) {
     console.error('[Config] Failed to load encrypted config:', error.message);
-    // Before Electron's ready event safeStorage is not available yet, and nothing is judged unreadable then.
-    if (safeStorageAvailable()) unreadable.push(encryptedConfigPath);
+    // Before Electron's ready event nothing is judged unreadable.
+    if (canJudgeUnreadable()) unreadable.push(encryptedConfigPath);
   }
 
   if (unreadable.length) return resetUnreadableConfig(unreadable, getDefault);
@@ -224,8 +261,11 @@ function loadConfig(hydrate, getDefault) {
 
 function saveConfig(keys, hydrate, getDefault) {
   try {
-    const existingConfig = loadConfig(hydrate, getDefault);
-    const newConfig = { ...existingConfig, ...keys };
+    const { config: existingConfig, unknown } = loadStoredConfig(hydrate, getDefault);
+    // Only settings this version knows are taken from the caller (the renderer); unknown ones stay as in the file.
+    const known = hydrate({ ...existingConfig, ...keys });
+    const changes = Object.fromEntries(Object.entries(keys || {}).filter(([key]) => Object.hasOwn(known, key)));
+    const newConfig = { ...unknown, ...existingConfig, ...changes };
     const json = JSON.stringify(newConfig);
 
     if (safeStorageAvailable()) {

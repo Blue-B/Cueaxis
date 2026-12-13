@@ -498,14 +498,15 @@ function applySrtCleanup(srtText, opts = {}) {
 // 그대로 반환한다(파일 파괴 방지). 번역 단계는 큐 단위(완결 문장)를 읽으므로
 // 이 줄바꿈이 번역 품질에 영향을 주지 않는다.
 // Text without spaces (Japanese, Chinese) is cut every maxLen characters counted in code points: a surrogate pair and a
-// tag (<i>, </i>, {\an8}) are never split, and tags take no room on the line.
+// tag (<i>, </i>, {\an8}) are never split, and tags take no room on the line. A line never starts with '-' (it would read
+// as a speaker turn) or a space: the line before takes that character.
 function splitUnspacedText(text, maxLen) {
   const lines = [];
   let line = '';
   let width = 0;
   for (const token of text.match(/<[^<>]*>|\{[^{}]*\}|[\s\S]/gu) || []) {
     const isTag = token.length > 1 && (token[0] === '<' || token[0] === '{');
-    if (!isTag && width >= maxLen) {
+    if (!isTag && width >= maxLen && !/^[-\s]$/.test(token)) {
       lines.push(line);
       line = '';
       width = 0;
@@ -525,8 +526,15 @@ function wrapTextToLines(text, maxLen) {
   const lines = [];
   if (/\s/.test(t)) {
     // 단어 경계 기준 줄바꿈 (라틴/혼합 텍스트)
-    let cur = '';
+    // A word starting with '-' stays with the word before it: a wrapped line starting with '-' would read as a second
+    // speaker (splitSpeakerTurns).
+    const words = [];
     for (const word of t.split(' ')) {
+      if (words.length && word.startsWith('-')) words[words.length - 1] += ` ${word}`;
+      else words.push(word);
+    }
+    let cur = '';
+    for (const word of words) {
       if (cur === '') {
         cur = word;
       } else if ((cur + ' ' + word).length <= maxLen) {
@@ -551,23 +559,26 @@ function wrapTextToLines(text, maxLen) {
 }
 
 // A cue with a '-' at the start of a later line is a dialogue: one turn per speaker, each '-' line with the lines that
-// follow it. Any other cue is a single turn. Each turn keeps its own line(s) in the subtitle.
+// follow it. Any other cue is a single turn. Each turn keeps its own line(s) in the subtitle. A '-' before a digit
+// (`-5 degrees`) is a minus sign, not a speaker.
 function splitSpeakerTurns(lines) {
   const turns = [];
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!turns.length || trimmed.startsWith('-')) turns.push(trimmed);
+    if (!turns.length || /^-(?!\s*\d)/.test(trimmed)) turns.push(trimmed);
     else turns[turns.length - 1] += `\n${trimmed}`;
   }
   return turns;
 }
 
 // Cues written without a blank line between them: each timecode line (with the cue number before it) starts a cue, as
-// translateSRTContent reads them.
+// translateSRTContent reads them. A text line with an arrow in it (`A --> B`) is not a timecode.
+const TIMECODE_LINE_RE = /^\s*(?:\d+:)?\d+:\d\d[,.]\d+\s*-->/;
 function splitCueLines(lines) {
   const cues = [[]];
   lines.forEach((line, k) => {
-    const startsCue = line.includes('-->') || (/^\s*\d+\s*$/.test(line) && !!lines[k + 1]?.includes('-->'));
+    const startsCue =
+      TIMECODE_LINE_RE.test(line) || (/^\s*\d+\s*$/.test(line) && TIMECODE_LINE_RE.test(lines[k + 1] || ''));
     const current = cues[cues.length - 1];
     if (startsCue && current.some((l) => l.includes('-->'))) cues.push([line]);
     else current.push(line);
@@ -1396,13 +1407,15 @@ function srtFromWhisperJson(jsonText, opts = {}) {
 
 // A subtitle file the user added: UTF-16 (LE or BE) when its byte-order mark says so, otherwise strict UTF-8 (a UTF-8
 // byte-order mark is kept, as reading with 'utf8' did). A legacy code page (CP949, Shift-JIS, Windows-1252) is not
-// guessed: SRT_ENCODING asks for the file to be saved as UTF-8 instead of sending U+FFFD text to the engine.
+// guessed: SRT_ENCODING asks for the file to be saved as UTF-8 instead of sending U+FFFD text to the engine. Neither is
+// UTF-16 without a byte-order mark, whose ASCII letters pass strict UTF-8 with a NUL byte after (or before) each one.
 function decodeSrtText(buffer) {
   if (buffer[0] === 0xff && buffer[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
   if (buffer[0] === 0xfe && buffer[1] === 0xff) {
     return new TextDecoder('utf-16le').decode(Buffer.from(buffer.subarray(0, buffer.length & ~1)).swap16());
   }
   try {
+    if (buffer.includes(0)) throw new Error('NUL byte');
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
   } catch (_error) {
     throw new Error('SRT_ENCODING: the subtitle file is not UTF-8 or UTF-16 text');

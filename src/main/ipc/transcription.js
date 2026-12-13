@@ -2,7 +2,13 @@ const path = require('path');
 const fs = require('fs');
 const C = require('../../shared/ipc-channels');
 const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('../services/srt-cleanup');
-const { batchPolicy, claimBatchOutput, outputDestination, writeFileAtomic } = require('../services/file-safety');
+const {
+  batchPolicy,
+  claimBatchOutput,
+  outputDestination,
+  releaseBatchOutputs,
+  writeFileAtomic,
+} = require('../services/file-safety');
 
 // The media the renderer's queue accepts (queue.js SUPPORTED_EXTENSIONS; a test keeps the two lists equal).
 const MEDIA_EXTENSIONS = new Set([
@@ -35,7 +41,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
     return job;
   });
   const extractFiles = async (event, payload = {}, stoppedWhileWaiting = false) => {
-    const { filePaths, filePath, model, language, device, cleanup, outputOptions, sessionId } = payload;
+    const { filePaths, filePath, model, language, device, cleanup, outputOptions, batchId, batchInputs } = payload;
     const filesToProcess = filePaths || (filePath ? [filePath] : []);
     if (!Array.isArray(filesToProcess) || !filesToProcess.every(isMediaPath))
       return { success: false, results: [], failures: [], error: 'Invalid media path' };
@@ -44,6 +50,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
       return { success: false, results: [], failures: [], error: 'Invalid speech model' };
     if (!filesToProcess.length) return { success: true, results: [] };
     if (stoppedWhileWaiting) return { success: false, results: [], failures: [], userStopped: true };
+    releaseBatchOutputs(batchId, batchInputs);
     transcription.configureExtraction(payload);
     transcription.resetStop();
     const send = (channel, message) => {
@@ -61,9 +68,9 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
       try {
         const destination = outputDestination(currentFile, outputOptions);
         // Another input of this batch with the same name already wrote this path: never over it.
-        destination.policy = batchPolicy(sessionId, currentFile, destination.path, destination.policy);
+        destination.policy = batchPolicy(batchId, currentFile, destination.path, destination.policy);
         if (destination.policy === 'skip' && fs.existsSync(destination.path)) {
-          claimBatchOutput(sessionId, currentFile, destination.path);
+          claimBatchOutput(batchId, currentFile, destination.path);
           results.push({ source: currentFile, skipped: true });
           continue;
         }
@@ -93,7 +100,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
         content = wrapCuesForDisplay(content) || content;
         if (transcription.isStopped()) throw new Error('Stopped by user');
         const saved = writeFileAtomic(destination.path, content, destination.policy);
-        claimBatchOutput(sessionId, currentFile, saved || destination.path);
+        claimBatchOutput(batchId, currentFile, saved || destination.path);
         results.push({ source: currentFile, srtPath: saved, skipped: !saved, language: transcriptLang });
         if (saved) send(C.OUTPUT_UPDATE, `Completed: ${path.basename(currentFile)}\n`);
       } catch (error) {

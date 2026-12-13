@@ -507,7 +507,10 @@ let _currentModelId = null; // a MODELS key
 let _loadedWithPack = null; // whether the CUDA pack was active when the loaded model was created
 // GPU 시도가 실패한 모델을 기억해 같은 실패를 줄마다 반복하지 않는다.
 // 자막은 줄 단위로 번역되고, 모델 로드는 모델당 수십 초가 걸린다.
+// Keyed by GPU mode and model ('vulkan|<model>', 'auto|<model>'): a Vulkan failure does not keep the automatic choice
+// (CUDA) on the CPU, nor the other way round.
 const _gpuUnusableModels = new Set();
+const gpuUnusableKey = (mode, modelId) => `${mode}|${modelId}`;
 let _downloadPromises = {}; // modelId → Promise
 let _loadPromise = null;
 let _translateMutex = Promise.resolve();
@@ -1039,8 +1042,8 @@ function prepareBundledCudaRuntime() {
 async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, signal = null) {
   // 이 모델로 GPU 시도가 이미 실패했다면 같은 실패를 다시 반복하지 않는다.
   // (자막은 줄 단위로 번역되므로 매 실패가 줄마다 누적된다)
-  const desiredMode =
-    device === 'cpu' || _gpuUnusableModels.has(modelId) ? 'cpu' : device === 'vulkan' ? 'vulkan' : 'auto';
+  const gpuMode = device === 'vulkan' ? 'vulkan' : 'auto';
+  const desiredMode = device === 'cpu' || _gpuUnusableModels.has(gpuUnusableKey(gpuMode, modelId)) ? 'cpu' : gpuMode;
   // A model loaded before the CUDA pack became active is on Vulkan/CPU for good: reload it for the next job.
   if (
     _model &&
@@ -1085,7 +1088,7 @@ async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, si
       console.warn(`[Local] GPU 로드 실패 → CPU로 폴백: ${error.message}`);
       notifyUser(`로컬 번역: GPU를 사용할 수 없어 CPU로 진행합니다 (${error.message})`);
       await disposeModel();
-      _gpuUnusableModels.add(modelId);
+      _gpuUnusableModels.add(gpuUnusableKey(mode, modelId));
       mode = 'cpu';
       try {
         _llama = await getLlama({ gpu: false, build: 'never' });
@@ -1233,7 +1236,7 @@ async function* translateLocalBatch(
             `[Local] GPU 부분 오프로드 상태에서 번역 시간 초과 → CPU로 폴백 (gpuLayers=${_model.gpuLayers})`
           );
           notifyUser(`로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다 (${fatal.reason.message})`);
-          _gpuUnusableModels.add(modelId);
+          _gpuUnusableModels.add(gpuUnusableKey(_currentGpuMode, modelId));
           // All native calls have settled before disposal. The same cues are redone on the CPU.
           await disposeModel();
           ready = false;
@@ -1526,7 +1529,7 @@ async function prepareLocal(device, modelId, signal, concurrency) {
             } else {
               console.warn(`[Local] GPU 컨텍스트 생성 실패 → CPU로 폴백: ${error.message}`);
               notifyUser(`로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다 (${error.message})`);
-              _gpuUnusableModels.add(modelId);
+              _gpuUnusableModels.add(gpuUnusableKey(_currentGpuMode, modelId));
               await disposeModel();
               await loadModelUnlocked('cpu', modelId, operationSignal);
               _contexts.push(await _model.createContext({ contextSize: 2048, createSignal: operationSignal }));

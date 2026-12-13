@@ -337,8 +337,8 @@ function retryQueueItem(index) {
   if (index >= 0 && index < fileQueue.length) {
     const file = fileQueue[index];
     if (file.status === 'stopped' || file.status === 'error') {
-      // Languages left by a failure or a stop are translated from the saved transcript, not transcribed again.
-      file.retryTranslation = !!((file.pendingLangs?.length || file.failedLangs?.length) && file.translationInput);
+      // Whether only the languages left are translated, from the saved transcript, is decided when the row is picked
+      // up (continueProcessing): a stopped result can still arrive after this click.
       file.status = 'pending';
       file.progress = 0;
       updateQueueDisplay();
@@ -359,9 +359,9 @@ function retryFailedAutomatically() {
   return retried;
 }
 
-// The source has no dialogue, so a retry would only transcribe it again and fail the same way.
+// The source has no dialogue (or the video no speech), so a retry would only transcribe it again and fail the same way.
 function hasNoDialogue(file) {
-  return String(file.lastError || '').startsWith('NO_DIALOGUE');
+  return /^(?:NO_DIALOGUE|NO_SPEECH)\b/.test(String(file.lastError || ''));
 }
 
 function removeFromQueue(index) {
