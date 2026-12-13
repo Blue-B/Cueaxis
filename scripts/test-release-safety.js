@@ -1209,7 +1209,7 @@ async function runAppUpdaterTests() {
     assert.ok(at('\nSet-SwapPhase', appExited) > appExited && at('\nSet-SwapPhase', appExited) < at('Rename-Item'));
     assert.match(
       body,
-      /function Complete-SwapPhase \{\n {2}try \{ Remove-Item -LiteralPath \$SwapFile[^\n]*\n {2}\$wanted = Test-RestartWanted\n {2}try \{ Remove-Item -LiteralPath \$RestartMarker/
+      /function Complete-SwapPhase \{\n {2}try \{ \[IO\.File\]::WriteAllText\(\$SwapFile, ''\) \} catch \{\}\n {2}try \{ Remove-Item -LiteralPath \$SwapFile[^\n]*\n {2}\$wanted = Test-RestartWanted\n {2}try \{ Remove-Item -LiteralPath \$RestartMarker/
     );
     assert.match(
       body,
@@ -1580,13 +1580,23 @@ function runUpdateSwapFileTests() {
       ['4242', 3 * 60 * 1000, 'older than two minutes'],
       ['4242', -10 * 60 * 1000, 'written in the future'],
       ['5151', 0, 'the helper is gone'],
-      ['not a pid', 0, 'no process id'],
-      ['', 0, 'empty'],
+      ['not a pid', 3 * 60 * 1000, 'old, no process id'],
     ]) {
       write(content, ageMs);
       assert.strictEqual(yieldToRunningSwap(appDir, { isAlive: alive }), false, why);
       assert.ok(!fs.existsSync(swapFile) && !fs.existsSync(marker), `${why}: removed, nothing asked`);
     }
+    // Fresh without a process id: the helper is rewriting its file, or emptied one it could not remove. Start normally
+    // and leave the helper's file alone.
+    for (const content of ['', 'not a pid']) {
+      write(content);
+      assert.strictEqual(yieldToRunningSwap(appDir, { isAlive: alive }), false);
+      assert.ok(fs.existsSync(swapFile) && !fs.existsSync(marker), 'kept, nothing asked');
+    }
+    // The version the helper itself starts never leaves for it, or no version would be running after the swap.
+    write('4242');
+    assert.strictEqual(yieldToRunningSwap(appDir, { isAlive: alive, parentPid: 4242 }), false);
+    assert.ok(!fs.existsSync(marker), 'started by the helper: nothing asked');
     // The helper ends its phase between the check and the request: it may not see the request, so start normally.
     write('4242');
     const ending = (pid) => fs.rmSync(swapFile) || alive(pid);

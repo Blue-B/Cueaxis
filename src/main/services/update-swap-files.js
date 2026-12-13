@@ -34,7 +34,7 @@ function isProcessAlive(pid) {
 // A launch while the helper swaps the app folder: true when this process should exit at once because the helper
 // will start the new version for it. A file older than two minutes, one from the future, or one whose helper is no
 // longer running is removed and ignored, so a leftover can never keep the app from starting.
-function yieldToRunningSwap(appDir, { now = Date.now(), isAlive = isProcessAlive } = {}) {
+function yieldToRunningSwap(appDir, { now = Date.now(), isAlive = isProcessAlive, parentPid = process.ppid } = {}) {
   const file = swapPhaseFile(appDir);
   let age;
   let pid;
@@ -45,12 +45,17 @@ function yieldToRunningSwap(appDir, { now = Date.now(), isAlive = isProcessAlive
     return false;
   }
   const fresh = age > -5000 && age < SWAP_PHASE_MAX_AGE_MS;
-  if (!fresh || !Number.isSafeInteger(pid) || pid <= 0 || !isAlive(pid)) {
+  // Fresh without a process id: the helper is rewriting the file at this instant, or it ended its phase and could not
+  // remove the file (it empties it first). Its file is left alone and this launch starts normally.
+  if (fresh && !(Number.isSafeInteger(pid) && pid > 0)) return false;
+  if (!fresh || !isAlive(pid)) {
     try {
       fs.rmSync(file, { force: true });
     } catch (_error) {}
     return false;
   }
+  // Started by the helper itself: this is the version it is waiting to see running, so it never leaves for it.
+  if (pid === parentPid) return false;
   if (!requestRestartAfterSwap(appDir)) return false;
   // The helper removes the swap file before its last look at the marker: still there means the marker is seen.
   // Gone means the helper may be past that look, so this launch starts normally (the new version is in place then).

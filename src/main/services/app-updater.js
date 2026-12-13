@@ -508,7 +508,9 @@ function Test-RestartWanted {
   return $script:RestartWanted
 }
 # Ends the swap phase before any version is started: the last look at the marker comes after the swap file is gone.
+# Emptied first: a file that cannot be removed (held by a sync or backup tool) then no longer names this helper.
 function Complete-SwapPhase {
+  try { [IO.File]::WriteAllText($SwapFile, '') } catch {}
   try { Remove-Item -LiteralPath $SwapFile -Force -ErrorAction SilentlyContinue } catch {}
   $wanted = Test-RestartWanted
   try { Remove-Item -LiteralPath $RestartMarker -Force -ErrorAction SilentlyContinue } catch {}
@@ -645,7 +647,9 @@ function applyUpdate(restart, spawnProcess = spawn, helperStarted = waitForHelpe
       const done = (started, reason) => {
         if (!started) {
           updater.applying = false;
-          fs.rmSync(restartMarkerFile(appDir), { force: true });
+          try {
+            fs.rmSync(restartMarkerFile(appDir), { force: true });
+          } catch (_error) {}
           console.warn('[Update] Swap helper did not start:', reason);
         }
         resolve(started);
