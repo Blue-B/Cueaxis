@@ -1885,10 +1885,14 @@ async function run() {
     }
     translator.supportsContextAware = () => false;
     for (const invalid of ['', '  ', null, undefined]) {
+      // No text for the only line: it keeps its source, so nothing was translated and nothing is saved.
       translator.translateBatch = async () => [invalid];
-      await assert.rejects(translator.translateSRTFile(input, output), /EMPTY_TRANSLATION/);
+      await assert.rejects(translator.translateSRTFile(input, output), /TRANSLATION_PASSTHROUGH/);
       assert.strictEqual(fs.readFileSync(output, 'utf8'), 'replacement');
     }
+    translator.translateBatch = async () => [];
+    await assert.rejects(translator.translateSRTFile(input, output), /EMPTY_TRANSLATION/);
+    assert.strictEqual(fs.readFileSync(output, 'utf8'), 'replacement');
     translator.translateBatch = async () => {
       translator.abort();
       return ['안녕하세요'];

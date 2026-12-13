@@ -2048,11 +2048,15 @@ ${lines}`;
     if (textsToTranslate.length && this._refusedLines === textsToTranslate.length) {
       throw new Error(`ENGINE_REJECTED: ${this.engineName(method)} (HTTP ${this._refusedStatus})`);
     }
-    if (
-      translatedTexts.length !== textsToTranslate.length ||
-      translatedTexts.some((text) => typeof text !== 'string' || !text.trim())
-    ) {
+    if (translatedTexts.length !== textsToTranslate.length) {
       throw new Error('EMPTY_TRANSLATION: Missing translated dialogue');
+    }
+    // An answer without text for a line: that line keeps its source text and is counted as untranslated, instead of
+    // throwing the whole file away. Too many such lines still fail below (TRANSLATION_PASSTHROUGH).
+    for (let k = 0; k < translatedTexts.length; k++) {
+      if (typeof translatedTexts[k] === 'string' && translatedTexts[k].trim()) continue;
+      translatedTexts[k] = textsToTranslate[k];
+      this.untranslatedLines++;
     }
     // 3단계: 결과 삽입. 화자 '-'는 한·중·일 자막 관례대로 붙이고, 그 밖의 언어는 '- '로 띄운다.
     const speakerDash = /^(ko|ja|zh)/i.test(targetLang || '') ? '-' : '- ';

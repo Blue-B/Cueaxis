@@ -547,6 +547,17 @@ async function runLocalBatchTests() {
     await api.unloadModel();
   }
   {
+    // An answer of only sound marks ('っ', 'ー') has no Korean rendering: the cue is reported as untranslated (it keeps
+    // its source text) instead of coming back as an empty translation, which failed the whole file.
+    const { api } = fixture({ answers: { ッ: 'っ', あ: 'ー', Ah: 'ッ' } });
+    const results = await collect(api, ['ッ', 'valid sentence', 'あ', 'Ah']);
+    assert.strictEqual(results[1].translation, translated('valid sentence'));
+    for (const index of [0, 2, 3]) {
+      assert.match(String(results[index].error?.message), /^LOCAL_UNTRANSLATED/, JSON.stringify(results[index]));
+    }
+    await api.unloadModel();
+  }
+  {
     // A cue that is only a Japanese interjection gets fixed Korean text without a prompt (the models gave 'よいしょ' → '요이쇼',
     // 'ふふふ' → '푸푸푸'); ambiguous words and cues with any real word stay with the model.
     const { api } = fixture();

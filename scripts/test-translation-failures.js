@@ -443,6 +443,25 @@ async function runUntranslatedLinesAreReported(dir) {
     assert.deepStrictEqual({ ...clean.untranslatedLines }, {});
     fs.rmSync(clean.outputs.ko);
   }
+  // An engine answer without text for a line (a report from 2.6.1: one line of 1,435 failed the whole file with
+  // EMPTY_TRANSLATION on every retry): that line keeps its source text and is counted; the file is saved.
+  for (const empty of ['', '  ', null, undefined]) {
+    const translator = quietTranslator({ batchTranslation: false });
+    translator.supportsContextAware = () => false;
+    translator.translateBatch = async (texts) =>
+      texts.map((text) => (text === 'Thanks' ? empty : `번역된 줄 ${text.length}`));
+    const result = await makeIpc(translator)({ filePath: input, method: 'local', targetLangs: ['ko'] });
+    assert.strictEqual(result.success, true, result.error);
+    assert.deepStrictEqual({ ...result.untranslatedLines }, { ko: 1 }, JSON.stringify(empty));
+    const saved = fs.readFileSync(result.outputs.ko, 'utf8');
+    assert.match(saved, /\nThanks\n/);
+    assert.strictEqual((saved.match(/번역된 줄/g) || []).length, cues.length - 1);
+    fs.rmSync(result.outputs.ko);
+    // A different number of lines is still an error: nothing says which line belongs where.
+    translator.translateBatch = async (texts) => texts.slice(1).map(() => '번역');
+    const short = await makeIpc(translator)({ filePath: input, method: 'local', targetLangs: ['ko'] });
+    assert.match(String(short.error), /EMPTY_TRANSLATION/);
+  }
   const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
   for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
     const logged = [];

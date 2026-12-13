@@ -1617,7 +1617,12 @@ async function translateWithSession(text, targetLang, session, signal) {
     // 세션은 정상이므로 dispose하지 않는다.
     throw new Error(`LOCAL_UNTRANSLATED: model returned untranslated text for "${text.substring(0, 40)}"`);
   }
-  return replaceResidue(response, targetLang, session, signal);
+  const translation = await replaceResidue(response, targetLang, session, signal);
+  // An answer of only sound marks ('っ', 'ー') leaves nothing once written in Hangul: that is no translation either.
+  if (!translation.trim()) {
+    throw new Error(`LOCAL_UNTRANSLATED: model returned no text for "${text.substring(0, 40)}"`);
+  }
+  return translation;
 }
 
 // One stalled prompt (a GPU slowdown) must not fail a long file:
