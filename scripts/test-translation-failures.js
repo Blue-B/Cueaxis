@@ -456,6 +456,40 @@ async function runUntranslatedLinesAreReported(dir) {
   console.log('[UntranslatedLines] lines kept in the source language are counted and reported (ok)');
 }
 
+// "Overwrite" with "Also save the original subtitles" off: the transcript moves to Movie.en.srt for the swap, over the
+// user's own file, and is removed at the end. The user's file is put back, never deleted.
+async function runRemovedTranscriptRestoresUserFile(dir) {
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async (texts, _method, lang) => texts.map(() => `text in ${lang}`);
+  const transcript = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n';
+  const own = '1\n00:00:01,000 --> 00:00:02,000\nMy own English subtitles\n';
+  const movie = path.join(dir, 'Movie.srt');
+  const english = path.join(dir, 'Movie.en.srt');
+  for (const existing of [own, null]) {
+    fs.writeFileSync(movie, transcript);
+    if (existing) fs.writeFileSync(english, existing);
+    const result = await makeIpc(translator)({
+      filePath: movie,
+      method: 'claude',
+      targetLangs: ['ko'],
+      playerPath: movie,
+      playerLang: 'ko',
+      transcriptLang: 'en',
+      removeOriginal: true,
+      outputOptions: { policy: 'overwrite' },
+    });
+    assert.strictEqual(result.success, true, result.error);
+    assert.strictEqual(result.originalRemoved, true);
+    assert.match(fs.readFileSync(movie, 'utf8'), /text in ko/);
+    if (existing) assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is put back');
+    else assert.strictEqual(fs.existsSync(english), false, 'a transcript the run moved there is removed');
+    fs.rmSync(movie);
+    fs.rmSync(english, { force: true });
+  }
+  console.log('[RemoveOriginal] a file the run did not create is put back, never deleted (ok)');
+}
+
 // processing.js and queue.js as the window runs them, with the other renderer scripts' helpers stubbed.
 function loadProcessingRenderer({ files, method, electronAPI, sleep = async () => {} }) {
   const strings = new Proxy({}, { get: (_target, key) => (key === 'langNames' ? {} : () => String(key)) });
@@ -940,6 +974,7 @@ module.exports = async function runTranslationFailureTests() {
     await runFailureReasonsReachTheUser(dir);
     await runUntranslatedLinesAreReported(dir);
     await runSrtEncodings(dir);
+    await runRemovedTranscriptRestoresUserFile(dir);
     await runStopKeepsTranslationProgress();
     await runPauseBetweenFilesChecksTheRun();
     await runQuotesAndLineBreaks(dir);

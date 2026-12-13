@@ -78,6 +78,7 @@ function registerTranslationHandlers(ipcMain, translator) {
     // Languages without a saved file: a retry after a stop or a fatal error translates these, not only failedLangs.
     const pendingLangs = () => langs.filter((lang) => !Object.hasOwn(outputs, lang));
     let transcriptPath = null; // where the transcript moved to, so a retry reads it from there
+    let replacedByTranscript = null; // the user's own file the moved transcript took the place of (overwrite policy)
     const send = (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
     };
@@ -178,6 +179,7 @@ function registerTranslationHandlers(ipcMain, translator) {
                 }
                 result = filePath;
                 transcriptPath = filePath = moved;
+                replacedByTranscript = previous;
               } else {
                 // Skip policy and the transcript's new name appeared meanwhile: keep name.srt, save as name.<lang>.srt.
                 result = writeFileAtomic(destination.path, fs.readFileSync(target), destination.policy);
@@ -220,7 +222,8 @@ function registerTranslationHandlers(ipcMain, translator) {
         );
       }
       // "Also save the original subtitles" off: the transcript this run wrote goes once every language is saved.
-      // Never on a failed or partial run, and never when the transcript is itself one of the saved files.
+      // Never on a failed or partial run, and never when the transcript is itself one of the saved files. Where the
+      // transcript took the place of a file the run did not create, that file is put back instead.
       let originalRemoved = false;
       if (
         removeOriginal === true &&
@@ -230,7 +233,8 @@ function registerTranslationHandlers(ipcMain, translator) {
         !outputPaths.some((saved) => samePath(saved, filePath))
       ) {
         try {
-          fs.rmSync(filePath, { force: true });
+          if (replacedByTranscript) writeFileAtomic(filePath, replacedByTranscript);
+          else fs.rmSync(filePath, { force: true });
           originalRemoved = true;
         } catch (error) {
           console.warn(`[Translate] Could not remove the original subtitles: ${error.message}`);
