@@ -373,6 +373,14 @@ function clearOutput() {
 // File selector (multi-select) (파일 선택 함수, 다중 선택 지원)**
 // 로그 메시지 간단 현지화 매핑(패턴→치환)
 const LOG_I18N = {
+  // Korean: main sends these local-translation lines in the formal style; the app's own lines end in ~요.
+  ko: [
+    { re: /^(로컬 번역: 번역하지 못한 줄은 원문 그대로) 둡니다/, to: '$1 둬요' },
+    { re: /^(로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로) 전환합니다/, to: '$1 바꿔요' },
+    { re: /^(로컬 번역: .+에서 하나씩 번역으로 다시) 시도합니다/, to: '$1 시도해요' },
+    { re: /^(로컬 번역: GPU를 사용할 수 없어 CPU로) 진행합니다/, to: '$1 진행해요' },
+    { re: /^(로컬 번역: GPU 메모리가 부족해 CPU로) 진행합니다/, to: '$1 진행해요' },
+  ],
   en: [
     { re: /^긴 무음을 건너는 (\d+)줄 확인 중…/, to: 'Long-silence check: checking $1 cues that span a long silence…' },
     {
