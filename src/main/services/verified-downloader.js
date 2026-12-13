@@ -17,10 +17,21 @@ function sha256File(filePath, signal = null) {
   });
 }
 
-function getDownloadUrls(url) {
-  const urls = [url];
-  if (url.startsWith('https://huggingface.co/')) {
-    urls.push(url.replace('https://huggingface.co/', 'https://hf-mirror.com/'));
+// A third-party Hugging Face repo can squash its history, which deletes the pinned commit while the same file stays on
+// `main` (Xylolabs/Hy-MT3-7B-GGUF did it twice in a week, issue #86). With a pinned SHA-256 the bytes are still checked,
+// so `main` is tried last; without one the pinned revision is the only check and nothing else is tried.
+const PINNED_HF_REVISION = /^(https:\/\/huggingface\.co\/[^/]+\/[^/]+\/resolve\/)[0-9a-f]{40}(\/.+)$/;
+
+function getDownloadUrls(url, sha256) {
+  const primary = [url];
+  const pinned = url.match(PINNED_HF_REVISION);
+  if (pinned && sha256) primary.push(`${pinned[1]}main${pinned[2]}`);
+  const urls = [];
+  for (const candidate of primary) {
+    urls.push(candidate);
+    if (candidate.startsWith('https://huggingface.co/')) {
+      urls.push(candidate.replace('https://huggingface.co/', 'https://hf-mirror.com/'));
+    }
   }
   return urls;
 }
@@ -74,7 +85,7 @@ async function downloadVerifiedFile({
   const tracker = { controller: null, writer: null, destPath: partialPath, cancelled: false };
   if (isCancelled()) throw new Error('cancelled');
   activeDownloads.add(tracker);
-  const urls = getDownloadUrls(url);
+  const urls = getDownloadUrls(url, sha256);
   // 공식 endpoint에도 재시도 기회를 준다. 한 번의 일시 장애로 바로 미러로 넘어가지 않도록
   // endpoint당 DOWNLOAD_RETRY_LIMIT번씩 배분한다.
   const totalAttempts = retryLimit ?? urls.length * DOWNLOAD_RETRY_LIMIT;
@@ -258,4 +269,4 @@ async function downloadVerifiedFile({
   }
 }
 
-module.exports = { downloadVerifiedFile, sha256File };
+module.exports = { downloadVerifiedFile, getDownloadUrls, sha256File };

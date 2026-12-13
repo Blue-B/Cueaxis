@@ -47,7 +47,7 @@ const {
   SYNC_ENGINE_EXTRACTION_PEAK_BYTES,
 } = require('../src/main/services/disk-space');
 const { isCompleteWavFile } = require('../src/main/services/file-safety');
-const { downloadVerifiedFile } = require('../src/main/services/verified-downloader');
+const { downloadVerifiedFile, getDownloadUrls } = require('../src/main/services/verified-downloader');
 const runAfterPack = require('./afterPack');
 const { PACK_WHISPER_FILES, PACK_LLAMA_PACKAGES } = require('../src/main/services/cuda-pack-layout');
 const runTranslationConfigTests = require('./test-translation-config');
@@ -1018,6 +1018,59 @@ async function runVerifiedDownloader() {
       sha256: sha256(exact),
     });
     assert.strictEqual(forbiddenUrls.length, 2, 'HTTP 403 must jump straight to the mirror');
+
+    // #86: a squashed repo deletes the pinned commit (404) while `main` still has the same bytes.
+    const rev = 'a'.repeat(40);
+    const squashedPath = path.join(dir, 'squashed.bin');
+    const squashedUrls = [];
+    await runDownload({
+      activeDownloads: new Set(),
+      axios: async (config) => {
+        squashedUrls.push(config.url);
+        return config.url.includes('/resolve/main/')
+          ? makeResponse(200, exact)
+          : makeResponse(404, Buffer.from('Entry not found'));
+      },
+      url: `https://huggingface.co/org/repo/resolve/${rev}/model.gguf`,
+      partialPath: squashedPath,
+      label: 'squashed',
+      expectedSize: exact.length,
+      sha256: sha256(exact),
+    });
+    assert.deepStrictEqual(
+      squashedUrls,
+      [
+        `https://huggingface.co/org/repo/resolve/${rev}/model.gguf`,
+        `https://hf-mirror.com/org/repo/resolve/${rev}/model.gguf`,
+        'https://huggingface.co/org/repo/resolve/main/model.gguf',
+      ],
+      'a deleted pinned revision must fall back to main only after the pinned URL and its mirror'
+    );
+    assert.deepStrictEqual(fs.readFileSync(squashedPath), exact, 'the main fallback must still verify the bytes');
+    await assert.rejects(
+      runDownload({
+        activeDownloads: new Set(),
+        axios: async (config) =>
+          config.url.includes('/resolve/main/')
+            ? makeResponse(200, Buffer.from('re-quantized'))
+            : makeResponse(404, Buffer.from('Entry not found')),
+        url: `https://huggingface.co/org/repo/resolve/${rev}/model.gguf`,
+        partialPath: path.join(dir, 'requantized.bin'),
+        label: 'requantized',
+        expectedSize: 're-quantized'.length,
+        sha256: sha256(exact),
+      }),
+      /SHA-256 verification failed/,
+      'different bytes on main must be rejected'
+    );
+    assert.deepStrictEqual(
+      getDownloadUrls(`https://huggingface.co/org/repo/resolve/${rev}/model.gguf`, null),
+      [
+        `https://huggingface.co/org/repo/resolve/${rev}/model.gguf`,
+        `https://hf-mirror.com/org/repo/resolve/${rev}/model.gguf`,
+      ],
+      'without a pinned hash the moving main branch must never be tried'
+    );
 
     const cancelPath = path.join(dir, 'cancel.bin');
     const cancelSet = new Set();

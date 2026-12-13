@@ -89,8 +89,9 @@ const MODELS = {
     id: 'mt3-7b-q4',
     // Tencent's own Q4_K_M is 5.15 GB, too tight for 6 GB cards; this imatrix Q4_K_M of the same weights is 4.6 GB.
     repo: 'Xylolabs/Hy-MT3-7B-GGUF',
-    // The repo squashed its history on 2026-12-07 (re-quantized files), which removed the earlier pinned revision.
-    revision: '6a005411b5d681b1b41a1cd960b681dde7b69393',
+    // The repo squashed its history again after 2026-12-07, which removed the earlier pinned revisions (issue #86);
+    // the files, sizes and SHA-256 are unchanged. The downloader falls back to `main` if this commit disappears too.
+    revision: 'd9df046d7a685680034a1d022b573090bf92d47d',
     file: 'Hy-MT3-7B-Q4_K_M.gguf',
     sizeBytes: 4_624_650_688, // Hugging Face LFS metadata
     sha256: 'c5087b43bfc6691a18e7087fb4bf415426bb3da4895c916a5981d9120f239738',
@@ -105,7 +106,7 @@ const MODELS = {
   'mt3-7b-q6': {
     id: 'mt3-7b-q6',
     repo: 'Xylolabs/Hy-MT3-7B-GGUF',
-    revision: '6a005411b5d681b1b41a1cd960b681dde7b69393',
+    revision: 'd9df046d7a685680034a1d022b573090bf92d47d',
     file: 'Hy-MT3-7B-Q6_K.gguf',
     sizeBytes: 6_164_484_544, // Hugging Face LFS metadata
     sha256: '8c07340598c6967c60acce441b2df53343af7643e09a9078e8bf165dacb35a32',

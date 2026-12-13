@@ -2,6 +2,12 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Hy-MT3 7B Q4 and Q6 download again (#86):** the third-party repository that hosts them rewrote its history once more, so the pinned revision returned HTTP 404; the files themselves did not change. The app now pins the new revision, and when a pinned Hugging Face revision disappears it downloads the same file from the repository's current version instead, still checking the pinned size and SHA-256.
+
 ## [2.6.0] - 2026-12-11
 
 Update with a new interface, local translation with Hy-MT3, local translation context, held or repeated vocal sounds, subtitle timing, speaker-change marks, and download integrity.
