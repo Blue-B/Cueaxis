@@ -1911,6 +1911,13 @@ async function run() {
     assert.strictEqual(renderer.retryFailedAutomatically(), false);
     assert.strictEqual(silent.status, 'error');
     assert.strictEqual(silent.autoRetryCount, undefined);
+    // No speech in a video (the extraction's NO_SPEECH) is the same: never transcribed again.
+    const noSpeech = { path: '/music.mp4', status: 'error', lastError: 'NO_SPEECH: no speech was found in this file' };
+    renderer.fileQueue.push(noSpeech);
+    assert.strictEqual(renderer.hasNoDialogue(noSpeech), true);
+    assert.strictEqual(renderer.retryFailedAutomatically(), false);
+    assert.strictEqual(noSpeech.status, 'error');
+    assert.strictEqual(noSpeech.autoRetryCount, undefined);
 
     logger.setElectronApp({ getPath: () => dir });
     logger.logError('translation', 'SRT file translation failed', new Error('ENOSPC private/path secret subtitle'));

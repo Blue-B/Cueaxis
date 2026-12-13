@@ -359,9 +359,9 @@ function retryFailedAutomatically() {
   return retried;
 }
 
-// The source has no dialogue, so a retry would only transcribe it again and fail the same way.
+// The source has no dialogue (or the video no speech), so a retry would only transcribe it again and fail the same way.
 function hasNoDialogue(file) {
-  return String(file.lastError || '').startsWith('NO_DIALOGUE');
+  return /^(?:NO_DIALOGUE|NO_SPEECH)\b/.test(String(file.lastError || ''));
 }
 
 function removeFromQueue(index) {
