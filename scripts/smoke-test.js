@@ -4449,6 +4449,44 @@ async function runSegmentedStopAndLanguage() {
   }
 }
 
+// Stop on a Sync install the job started, while the engine is being extracted (which cannot be aborted): the install
+// runs on, and a Start or a card "Get" that joins it gets the engine instead of a plain "cancelled".
+async function runSyncInstallJoinAfterStop() {
+  let release;
+  const extracting = new Promise((resolve) => (release = resolve));
+  const cancelledModelKeys = new Set();
+  const sandbox = sandboxMainFunction('ensureFasterWhisperAssets', {
+    syncAssetsPromise: null,
+    syncProgressListeners: new Set(),
+    downloadsCancelled: false,
+    cancelledModelKeys,
+    FASTER_WHISPER_MODEL: 'large-v2',
+    FASTER_WHISPER_ZIP_SIZE: 1,
+    SYNC_FILE_MANIFEST: { 'model.bin': { size: 1 } },
+    getFasterWhisperExePath: () => null,
+    getFasterWhisperRootDir: () => os.tmpdir(),
+    getFasterWhisperModelsDir: () => os.tmpdir(),
+    hasExpectedSize: () => false,
+    hasVerifiedFasterWhisperArchive: async () => true,
+    getReusablePartialSize: () => 0,
+    assertSyncInstallDiskSpace() {},
+    async ensureFasterWhisperEngine() {
+      await extracting;
+      if (cancelledModelKeys.has('sync')) throw new Error('cancelled'); // as after the real extraction
+      return 'faster-whisper-xxl.exe';
+    },
+    ensureFasterWhisperModel: async () => {},
+  });
+  const first = sandbox.run();
+  await new Promise((resolve) => setImmediate(resolve));
+  cancelledModelKeys.add('sync'); // Stop on the job that started the install
+  const joined = sandbox.run();
+  release();
+  assert.strictEqual(await joined, 'faster-whisper-xxl.exe', 'the requester that joined gets the engine');
+  assert.strictEqual(await first, 'faster-whisper-xxl.exe');
+  console.log('[SyncInstallJoinAfterStop] a requester joining a stopped Sync install is not cancelled (ok)');
+}
+
 async function runSplitHonoursStop() {
   // Stop during the split (the quiet-point probe is killed and returns the 30-minute mark) must end the split and
   // remove the segments already written, not hand the caller the whole file.
@@ -6086,6 +6124,7 @@ async function run() {
   await runSiblingWav();
   runSafeTempDirIsPrivate();
   await runSplitHonoursStop();
+  await runSyncInstallJoinAfterStop();
   runToolPathArgsAreAscii();
   await runOpenMediaFileAllowlist();
   await runUserPromptInContextBatches();

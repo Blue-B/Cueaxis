@@ -3053,6 +3053,10 @@ async function ensureFasterWhisperAssets(onProgress) {
       syncAssetsPromise = null;
       syncProgressListeners.clear();
     });
+  } else {
+    // A requester joins the running install: a Stop that cancelled it for its job earlier (the engine extraction runs
+    // on) no longer applies, so the install does not end as "cancelled" for this requester.
+    cancelledModelKeys.delete('sync');
   }
 
   try {
