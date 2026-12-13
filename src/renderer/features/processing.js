@@ -76,6 +76,18 @@ function allFailedMessage() {
   return d.allFilesFailed || getAllFailedMsg();
 }
 
+// The result of a translation stopped by Stop arrives after Stop moved the epoch on, so it is not applied. What it saved
+// still counts: its files, the languages left to do (all of the request's when it stopped before starting) and where
+// the transcript moved, so Retry translates only the rest, from the transcript, instead of starting over.
+function keepStoppedTranslation(file, result) {
+  file.outputs = { ...file.outputs, ...result.outputs };
+  file.outputPaths = [...new Set([...(file.outputPaths || []), ...(result.outputPaths || [])])];
+  if (result.transcriptPath) file.translationInput = result.transcriptPath;
+  file.pendingLangs = result.pendingLangs?.length
+    ? result.pendingLangs
+    : (file.translationOptions?.targetLangs || []).filter((lang) => !Object.hasOwn(result.outputs || {}, lang));
+}
+
 // transcript: the extraction result for a video run ({ srtPath, language }); absent for an SRT input.
 function translationRequest(file, input, method, language, speakerDashes, transcript = null) {
   const targetLangs = getSelectedTargetLangs();
@@ -326,6 +338,7 @@ async function continueProcessing() {
 
       // 중지 후 재시작된 세션이면 이 결과를 반영하지 않는다 (stale 콜백 방지).
       if (srtEpoch !== _processingEpoch) {
+        keepStoppedTranslation(file, translationResult);
         return;
       }
 
@@ -640,6 +653,7 @@ async function continueProcessing() {
 
           // 중지 후 재시작된 세션이면 이 결과를 반영하지 않는다 (stale 콜백 방지).
           if (myEpoch !== _processingEpoch) {
+            keepStoppedTranslation(file, translationResult);
             return;
           }
 
@@ -732,7 +746,10 @@ async function continueProcessing() {
 
   // 단일 파일 처리 완료 후 잠시 대기 (GPU 메모리 정리 시간 확보)
   addOutput(`${I18N[currentUiLang].cleaningMemory}\n`);
+  const pauseEpoch = _processingEpoch;
   await sleep(2000);
+  // Stopped (and maybe started again) during the pause: this loop belongs to the old run.
+  if (pauseEpoch !== _processingEpoch) return;
 
   // 번역 없이 자막 추출만 한 경우 즉시 완료 처리
   if (file.status === 'completed') {

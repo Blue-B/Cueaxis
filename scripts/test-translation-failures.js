@@ -456,6 +456,134 @@ async function runUntranslatedLinesAreReported(dir) {
   console.log('[UntranslatedLines] lines kept in the source language are counted and reported (ok)');
 }
 
+// processing.js and queue.js as the window runs them, with the other renderer scripts' helpers stubbed.
+function loadProcessingRenderer({ files, method, electronAPI, sleep = async () => {} }) {
+  const strings = new Proxy({}, { get: (_target, key) => (key === 'langNames' ? {} : () => String(key)) });
+  const context = vm.createContext({
+    console: { log() {}, error() {} },
+    document: {
+      getElementById: (id) => ({ value: { translationSelect: method, modelSelect: 'base' }[id] || 'auto' }),
+    },
+    localStorage: { getItem: () => null },
+    isProcessing: true,
+    shouldStop: false,
+    translationSessionActive: false,
+    currentProcessingIndex: -1,
+    _processingEpoch: 1,
+    _stoppedAt: 0,
+    lastProgress: 0,
+    fileQueue: files.map((file) => ({ path: file, status: 'pending' })),
+    currentUiLang: 'en',
+    I18N: { en: strings, ko: strings },
+    availableModels: { base: true },
+    MODEL_CATALOG: [],
+    window: { electronAPI: { stopCurrentProcess() {}, ...electronAPI } },
+    getSelectedTargetLangs: () => ['ko', 'en', 'ja'],
+    getOutputOptions: () => ({ policy: 'rename' }),
+    getCleanupOptions: () => ({}),
+    isSaveOriginalOn: () => true,
+    getTranslationLabel: () => method,
+    catalogDownloadInFlight: () => null,
+    sleep,
+  });
+  for (const file of ['queue.js', 'processing.js'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features', file), 'utf8'), context);
+  // Display and log helpers from other renderer scripts (queue.js defines its own display update).
+  for (const name of [
+    'updateQueueDisplay',
+    'updateUIMode',
+    'addOutput',
+    'setProgressTarget',
+    'resetProgress',
+    'startIndeterminate',
+    'stopIndeterminate',
+    'stopProgressAnimation',
+    'saveFileToHistory',
+    'updateModelSelect',
+    'showToast',
+    'playCompletionSound',
+  ])
+    context[name] = () => {};
+  return context;
+}
+
+// Stop during a multi-language translation: the stopped run's result comes back after Stop moved the epoch on. Its
+// saved languages, the languages still to do and the moved transcript stay on the file, so Retry translates only the
+// rest, from the transcript, instead of transcribing the video again or translating saved languages again.
+async function runStopKeepsTranslationProgress() {
+  for (const kind of ['video', 'srt']) {
+    const requests = [];
+    const context = loadProcessingRenderer({
+      files: [kind === 'video' ? '/v/movie.mp4' : '/v/movie.srt'],
+      method: 'claude',
+      electronAPI: {
+        extractSubtitles: async () => ({
+          success: true,
+          srtFile: '/v/movie.srt',
+          results: [{ srtPath: '/v/movie.srt', language: 'ja' }],
+        }),
+        translateSubtitle: async (request) => {
+          requests.push(request);
+          if (requests.length > 1) return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
+          // Stop pressed while Korean was saved (as movie.srt, the transcript moved to movie.ja.srt) and English ran.
+          context.stopProcessing();
+          return {
+            success: false,
+            userStopped: true,
+            error: 'Stopped by user',
+            outputs: { ko: '/v/movie.srt' },
+            outputPaths: ['/v/movie.srt'],
+            failedLangs: [],
+            pendingLangs: ['en', 'ja'],
+            transcriptPath: kind === 'video' ? '/v/movie.ja.srt' : null,
+          };
+        },
+      },
+    });
+    await context.continueProcessing();
+    const file = context.fileQueue[0];
+    assert.strictEqual(file.status, 'stopped', kind);
+    assert.deepStrictEqual(Array.from(file.pendingLangs), ['en', 'ja'], kind);
+    context.retryQueueItem(0);
+    assert.strictEqual(file.retryTranslation, true, `${kind}: Retry translates instead of starting over`);
+    context.isProcessing = true;
+    context.shouldStop = false;
+    await context.continueProcessing();
+    assert.strictEqual(requests.length, 2, kind);
+    assert.deepStrictEqual(Array.from(requests[1].targetLangs), ['en', 'ja'], `${kind}: only the unsaved languages`);
+    // The video's transcript moved to movie.ja.srt; movie.srt now holds the Korean translation.
+    assert.strictEqual(requests[1].filePath, kind === 'video' ? '/v/movie.ja.srt' : '/v/movie.srt', kind);
+  }
+  console.log('[StopKeepsProgress] Retry after Stop translates only unsaved languages from the transcript (ok)');
+}
+
+// Stop and Start again during the 2 s pause after a file without translation: the old loop wakes up in a new run and
+// must not go on next to it (it would process the next file twice and announce the end while that file still runs).
+async function runPauseBetweenFilesChecksTheRun() {
+  const extracted = [];
+  let context;
+  context = loadProcessingRenderer({
+    files: ['/v/one.mp4', '/v/two.mp4'],
+    method: 'none',
+    electronAPI: {
+      extractSubtitles: async ({ filePath }) => {
+        extracted.push(filePath);
+        return { success: true, srtFile: filePath.replace('.mp4', '.srt'), results: [] };
+      },
+    },
+    sleep: async () => {
+      if (extracted.length > 1) return;
+      context.stopProcessing();
+      context._processingEpoch++; // Start pressed again: startProcessing begins a new run
+      context.isProcessing = true;
+      context.shouldStop = false;
+    },
+  });
+  await context.continueProcessing();
+  assert.deepStrictEqual(extracted, ['/v/one.mp4'], 'the old loop stops after the pause');
+  console.log('[PauseBetweenFiles] the loop of a stopped run does not continue after its pause (ok)');
+}
+
 // An SRT the user added is read as UTF-16 when its byte-order mark says so, otherwise as strict UTF-8. A legacy code
 // page (CP949 here) is not guessed: the job stops with SRT_ENCODING instead of sending U+FFFD text to the engine.
 async function runSrtEncodings(dir) {
@@ -812,6 +940,8 @@ module.exports = async function runTranslationFailureTests() {
     await runFailureReasonsReachTheUser(dir);
     await runUntranslatedLinesAreReported(dir);
     await runSrtEncodings(dir);
+    await runStopKeepsTranslationProgress();
+    await runPauseBetweenFilesChecksTheRun();
     await runQuotesAndLineBreaks(dir);
     await runPromptsAndModelLists();
   } finally {
