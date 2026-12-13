@@ -4349,7 +4349,7 @@ async function runSegmentedStopAndLanguage() {
     const input = path.join(root, 'movie.mp4');
     const sibling = path.join(root, 'movie.wav');
     fs.writeFileSync(input, 'video'); // also stands in for the model file
-    const make = ({ device = 'cpu', reused = false, onSegment, firstCues = 6 }) => {
+    const make = ({ device = 'cpu', reused = false, onSegment, firstCues = 6, modelPath = input }) => {
       const log = [];
       const languages = [];
       let standardPath = false;
@@ -4372,7 +4372,7 @@ async function runSegmentedStopAndLanguage() {
         },
         isSyncEngineModel: () => false,
         isCohereModel: () => false,
-        getGgmlModelPath: () => input,
+        getGgmlModelPath: () => modelPath,
         longGapChecker: () => null,
         skippedSpeechChecker: () => null,
         missedSpeechChecker: () => null,
@@ -4427,6 +4427,11 @@ async function runSegmentedStopAndLanguage() {
     assert.ok(!stopped.log.some((line) => line.includes('trying standard method')), stopped.log.join(''));
     assert.strictEqual(fs.existsSync(sibling), false, 'the sibling WAV the app made is removed on Stop');
     assert.deepStrictEqual(segmentsLeft(), []);
+
+    // The model file was deleted while the app still listed it: the WAV made for the run goes too.
+    const noModel = make({ modelPath: path.join(root, 'missing-model.bin') });
+    await assert.rejects(noModel.run('auto'), /Model not found/);
+    assert.strictEqual(fs.existsSync(sibling), false, 'the sibling WAV the app made is removed without a model');
 
     const reused = make({ reused: true, onSegment: (n, state) => n === 1 && state.stop() });
     await assert.rejects(reused.run('auto'), /Stopped by user/);

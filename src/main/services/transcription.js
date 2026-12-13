@@ -3811,6 +3811,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             `Please download the GGML model file.`
         );
         missing.noFallback = true; // another device needs the same file
+        removeOwnWav();
         return reject(missing);
       }
 
