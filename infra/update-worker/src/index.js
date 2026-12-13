@@ -143,6 +143,14 @@ async function pingAllowed(request, env, day) {
 }
 
 async function handleUpdate(request, url, env, ctx) {
+  let release;
+  try {
+    release = await latestRelease(env);
+  } catch (_error) {
+    // The app then asks the GitHub API itself. The ping is not stored: the app keeps its counters and pings again at a
+    // later start, and that ping (INSERT OR IGNORE keeps the first row of the day) must carry them all.
+    return json({ error: 'release unavailable' }, 502);
+  }
   const params = Object.fromEntries(url.searchParams);
   const valid = UUID.test(params.id || '') && Object.entries(FIELD).every(([key, re]) => re.test(params[key] || ''));
   const day = new Date().toISOString().slice(0, 10);
@@ -154,12 +162,7 @@ async function handleUpdate(request, url, env, ctx) {
       .run();
     ctx.waitUntil(insert.catch(() => {}));
   }
-  try {
-    return json(await latestRelease(env));
-  } catch (_error) {
-    // The app then asks the GitHub API itself.
-    return json({ error: 'release unavailable' }, 502);
-  }
+  return json(release);
 }
 
 function sameToken(given, expected) {

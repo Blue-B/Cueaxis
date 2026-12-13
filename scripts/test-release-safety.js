@@ -480,6 +480,19 @@ async function runUpdateWorkerTests() {
     assert.strictEqual(rows.length, 4);
     githubOk = false;
     assert.strictEqual((await get(`/v1/update?${query}`)).status, 502, 'the app falls back to GitHub');
+    // After a 502 the app keeps its counters and pings again at a later start; that ping must be the one stored, since
+    // the app resets its counters once a ping goes through.
+    const retried = '7b241101-e2bb-4255-8caf-4136c566a966';
+    assert.strictEqual((await get(`/v1/update?v=2.6.0&lang=ko&id=${retried}&ok=3`)).status, 502);
+    githubOk = true;
+    assert.strictEqual((await get(`/v1/update?v=2.6.0&lang=ko&id=${retried}&ok=5`)).status, 200);
+    await Promise.all(waits);
+    assert.deepStrictEqual(
+      rows.filter((row) => row[0] === retried).map((row) => row[9]),
+      [5],
+      'a ping answered 502 is not stored'
+    );
+    githubOk = false;
     assert.strictEqual((await get('/v1/stats')).status, 401);
     assert.strictEqual((await get('/v1/stats', { authorization: 'Bearer wrong-token!' })).status, 401);
     const stats = await get('/v1/stats?from=2026-12-01&to=2026-12-31', { authorization: 'Bearer secret-token' });
