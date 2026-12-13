@@ -1188,6 +1188,39 @@ function getSafeTempDir() {
   return fallbackTemp;
 }
 
+// What the app itself writes into getSafeTempDir(): whisper_*.wav/.srt/.json, segment_*, input_* hard links and the
+// gapcheck_, missed_, fw_out_ and cohere_out_ folders.
+const OWN_TEMP_NAME = /^(whisper|segment|input|gapcheck|missed|fw_out|cohere_out)_/;
+const TEMP_SWEEP_AGE_MS = 24 * 60 * 60 * 1000;
+// Files being transcribed now (extractSingleFile): the sweep never runs during one.
+let extractionsRunning = 0;
+
+// At start: removes what a crash or forced exit left in the app's own temp folder (a hard link keeps a deleted video's
+// space in use). Only entries with the app's own names that are over a day old; never while a file is being
+// transcribed, never in os.tmpdir() itself (other programs' files) and never in a user folder. A hard link keeps the
+// video's old mtime, so the age counts from the newer of mtime and ctime (making the link changes ctime).
+async function sweepOldTempFiles(now = Date.now()) {
+  await prepareAsciiUserDataDir();
+  if (extractionsRunning) return 0;
+  const dir = getSafeTempDir();
+  if (path.resolve(dir) === path.resolve(os.tmpdir())) return 0;
+  let removed = 0;
+  for (const name of fs.readdirSync(dir)) {
+    if (!OWN_TEMP_NAME.test(name)) continue;
+    const full = path.join(dir, name);
+    try {
+      const stat = fs.lstatSync(full);
+      if (now - Math.max(stat.mtimeMs, stat.ctimeMs) < TEMP_SWEEP_AGE_MS) continue;
+      fs.rmSync(full, { recursive: true, force: true });
+      removed++;
+    } catch (error) {
+      console.warn(`[Temp] Could not remove ${name}: ${error.message}`);
+    }
+  }
+  if (removed) console.log(`[Temp] Removed ${removed} old temporary item(s) from ${dir}`);
+  return removed;
+}
+
 // 경로가 ASCII만 포함하는지 체크
 function isAsciiPath(filePath) {
   return /^[\x00-\x7F]*$/.test(filePath);
@@ -4332,6 +4365,15 @@ function isWhisperFallbackEligible(error) {
 }
 
 async function extractSingleFile(filePath, model, language, device, srtOutputOverride = null) {
+  extractionsRunning++;
+  try {
+    return await extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride);
+  } finally {
+    extractionsRunning--;
+  }
+}
+
+async function extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride) {
   await prepareAsciiUserDataDir();
   // Cohere picks GPU or CPU itself (Vulkan build, CPU fallback), like the sync engine.
   if (isCohereModel(model)) return extractSingleFileOnce(filePath, model, language, device, srtOutputOverride);
@@ -4719,6 +4761,7 @@ module.exports = {
   setMainWindow,
   srtOutputPathFor,
   stop,
+  sweepOldTempFiles,
   terminateCurrentProcess,
   translator,
 };

@@ -3995,6 +3995,64 @@ async function runNoSpeechWritesNoFile() {
   }
 }
 
+async function runSweepOldTempFiles() {
+  // Nothing removed what a crash or forced exit left in the app's temp folder (a hard link there keeps a deleted
+  // video's space in use). At start, entries with the app's own names that are over a day old go; other names, newer
+  // entries and anything during a job stay.
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalExecPath = process.execPath;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-temp-sweep-'));
+  try {
+    const app = { getPath: () => path.join(root, 'userData'), isPackaged: false };
+    require.cache[electronPath].exports = { app };
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    app.isPackaged = true; // the temp folder is then <app folder>/temp, inside this fixture
+    process.execPath = path.join(root, 'app', 'cueaxis');
+    const temp = path.join(root, 'app', 'temp');
+    fs.mkdirSync(path.join(temp, 'gapcheck_Ab12Cd'), { recursive: true });
+    fs.writeFileSync(path.join(temp, 'gapcheck_Ab12Cd', 'clip.wav'), 'clip');
+    for (const name of ['whisper_1700000000000.wav', 'segment_1700000000000_2.wav', 'notes.txt'])
+      fs.writeFileSync(path.join(temp, name), 'old');
+    const video = path.join(root, 'old-video.mp4');
+    fs.writeFileSync(video, 'video');
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(video, twoDaysAgo, twoDaysAgo);
+    fs.linkSync(video, path.join(temp, 'input_1700000000000.mp4')); // made now: its ctime is new, its mtime old
+    const names = () => fs.readdirSync(temp).sort();
+    const all = names();
+
+    // Nothing is a day old yet: all kept, the hard link included.
+    assert.strictEqual(await transcription.sweepOldTempFiles(), 0);
+    assert.deepStrictEqual(names(), all);
+
+    // During a job nothing is removed, however old.
+    const later = Date.now() + 2 * 24 * 60 * 60 * 1000;
+    const job = transcription
+      .extractSingleFile(path.join(root, 'missing', 'movie.mp4'), 'tiny', 'auto', 'cpu')
+      .catch(() => {});
+    assert.strictEqual(await transcription.sweepOldTempFiles(later), 0);
+    await job;
+    assert.deepStrictEqual(
+      names().filter((name) => !name.startsWith('whisper_') || all.includes(name)),
+      all
+    );
+
+    // Two days on: only the app's own names go; another file in the folder stays.
+    assert.strictEqual(await transcription.sweepOldTempFiles(later), 4);
+    assert.deepStrictEqual(names(), ['notes.txt']);
+    assert.strictEqual(fs.readFileSync(video, 'utf8'), 'video', 'removing the hard link keeps the video');
+    console.log('[SweepOldTempFiles] only own temp entries over a day old, never during a job (ok)');
+  } finally {
+    process.execPath = originalExecPath;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function runExtractWaitsForStoppedJob() {
   // Stop answers at once; a Start right after it must wait until the stopped job has settled before it changes the
   // settings and clears the stop flag. A Stop pressed during that wait cancels the waiting job.
@@ -6003,6 +6061,7 @@ async function run() {
   await runCancelCohereDuringEngineExtraction();
   await runJobKeepsInstallExtraction();
   await runNoSpeechWritesNoFile();
+  await runSweepOldTempFiles();
   await runExtractWaitsForStoppedJob();
   await runSegmentedStopAndLanguage();
   await runSiblingWav();

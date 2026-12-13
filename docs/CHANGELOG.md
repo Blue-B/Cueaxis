@@ -25,6 +25,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **No more one-millisecond subtitles:** a line found again by the second speech check that fell inside an existing subtitle was added as a subtitle lasting one millisecond at that subtitle's end. Such a line is now left out; recovered lines in real gaps are kept as before.
 - **CUDA falls back after Windows DLL errors:** when the CUDA build failed with a missing DLL (0xC0000135) or a missing DLL entry point (0xC0000139), the file failed instead of trying Vulkan and then the CPU, because the error text mentioned a download. The fallback no longer depends on the wording of the error.
 - **NVIDIA pack installs for every Windows user name:** with a user name in letters outside the Windows system language (for example a Korean name on English Windows), unpacking the NVIDIA acceleration pack failed at every start. It now unpacks with only plain-letter paths, as app updates already do.
+- **Old temporary files are cleaned up:** audio and work files the app leaves in its own temp folder after a crash or a forced exit were never removed, and a leftover link to a deleted video kept its disk space in use. At start, the app now removes its own temporary files that are more than a day old (never while a file is being transcribed, and never outside its temp folder).
 
 ## [2.6.1] - 2026-12-13
 
