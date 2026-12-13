@@ -1227,6 +1227,18 @@ async function runAppUpdaterTests() {
     assert.ok(!fs.existsSync(`${appDir}.old-2.5.2`) && !fs.existsSync(`${appDir}.update-2.5.2`));
     assert.ok(!fs.existsSync(`${appDir}.update-2.5.2.zip`));
     assert.ok(fs.existsSync(`${appDir}.update-2.7.0`) && fs.existsSync(`${appDir}.backup`) && fs.existsSync(appDir));
+    // A newer version whose install failed: a retryable failure keeps its ready folder, a final one removes it (about
+    // 1 GB) and keeps the marker, so that version is still not downloaded again.
+    fs.writeFileSync(`${appDir}.update-2.7.0.failed`, '\ufeffcould not rename the app folder\r\n');
+    await updater.cleanupLeftovers(appDir);
+    assert.ok(fs.existsSync(`${appDir}.update-2.7.0`), 'a retryable install failure keeps the ready folder');
+    fs.appendFileSync(`${appDir}.update-2.7.0.failed`, 'could not move the new version into place\r\n');
+    await updater.cleanupLeftovers(appDir);
+    assert.ok(!fs.existsSync(`${appDir}.update-2.7.0`), 'a final install failure removes the ready folder');
+    assert.ok(fs.existsSync(`${appDir}.update-2.7.0.failed`), 'the final failure marker is kept');
+    assert.strictEqual(offer().state, 'install-failed', 'the failed version is not downloaded again');
+    assert.strictEqual(updater._updater.timer, null);
+    fs.rmSync(`${appDir}.update-2.7.0.failed`);
 
     // A redirect off the allowed hosts is refused before it is followed.
     fs.rmSync(`${appDir}.update-2.7.0`, { recursive: true, force: true });

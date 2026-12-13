@@ -637,6 +637,8 @@ function applyUpdate(restart, spawnProcess = spawn, helperStarted = waitForHelpe
 
 // Removes the previous version's folder (left by the "at next exit" path) and update files for versions
 // that are not newer than this one. Only names this updater creates beside the app folder are touched.
+// A newer version whose install failed for good also loses its ready folder; its .failed marker stays, so offer()
+// keeps saying the install failed instead of downloading it again.
 async function cleanupLeftovers(appDir) {
   const parent = path.dirname(appDir);
   const base = path.basename(appDir);
@@ -649,7 +651,9 @@ async function cleanupLeftovers(appDir) {
   for (const name of names) {
     if (!name.startsWith(`${base}.`)) continue;
     const match = name.slice(base.length).match(/^\.(old|update)-(\d+\.\d+\.\d+)(\.zip|\.partial|\.failed)?$/);
-    if (!match || (match[1] === 'update' && compareVersions(match[2], CURRENT_VERSION) > 0)) continue;
+    const newerUpdate = match?.[1] === 'update' && compareVersions(match[2], CURRENT_VERSION) > 0;
+    const finalFailure = newerUpdate && !match[3] && readSwapFailure(updatePaths(appDir, match[2]))?.final;
+    if (!match || (newerUpdate && !finalFailure)) continue;
     try {
       await fs.promises.rm(path.join(parent, name), { recursive: true, force: true });
     } catch (error) {
