@@ -918,6 +918,7 @@ function _fileLine(file) {
 }
 
 let _lastScrolledActiveIndex = -1;
+let _sidebarFiles = []; // the files the in-progress list was built for, in order
 function renderSidebarLists() {
   renderRecent();
   const section = document.getElementById('sbProgress');
@@ -930,31 +931,60 @@ function renderSidebarLists() {
   const heading = document.getElementById('sbProgressTitle');
   const dd = I18N[currentUiLang] || I18N.ko;
   if (heading) heading.textContent = busy || !dd.sbFiles ? dd.sbInProgress : dd.sbFiles;
-  list.replaceChildren(
-    ...fileQueue.map((file, index) => {
-      const li = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `sb-file${index === selectedRunIndex ? ' active' : ''}`;
-      const text = document.createElement('span');
-      text.className = 'sb-file-text';
-      const name = document.createElement('span');
-      name.className = 'name';
-      name.textContent = _fileLabel(file);
-      const sub = document.createElement('span');
-      sub.className = 'sub';
-      sub.textContent = _runFileSteps(file);
-      text.append(name, sub);
-      button.append(text, _fileState(file));
+  const buttons = list.querySelectorAll('.sb-file');
+  if (
+    buttons.length === fileQueue.length &&
+    fileQueue.length === _sidebarFiles.length &&
+    fileQueue.every((file, index) => file === _sidebarFiles[index])
+  ) {
+    // The same files: update the rows in place. Rebuilding them at every progress tick dropped the keyboard focus
+    // and could lose a click.
+    const setText = (el, text) => {
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    fileQueue.forEach((file, index) => {
+      const button = buttons[index];
+      button.classList.toggle('active', index === selectedRunIndex);
+      setText(button.querySelector('.name'), _fileLabel(file));
+      setText(button.querySelector('.sub'), _runFileSteps(file));
+      const fresh = _fileState(file);
+      const state = button.querySelector('.sb-state');
+      if (state.className !== fresh.className) state.className = fresh.className;
+      setText(state, fresh.textContent);
       const line = _fileLine(file);
-      if (line) button.appendChild(line);
-      button.addEventListener('click', () => selectRunFile(index));
-      li.appendChild(button);
-      return li;
-    })
-  );
-  // The file being worked on stays in view as the run moves down a long list. Only when it changes: the list is
-  // rebuilt at every progress tick, and scrolling each time pulled the user back while reading further down.
+      const oldLine = button.querySelector('.sb-line');
+      if (line && oldLine) oldLine.style.width = line.style.width;
+      else if (line) button.appendChild(line);
+      else oldLine?.remove();
+    });
+  } else {
+    _sidebarFiles = [...fileQueue];
+    list.replaceChildren(
+      ...fileQueue.map((file, index) => {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `sb-file${index === selectedRunIndex ? ' active' : ''}`;
+        const text = document.createElement('span');
+        text.className = 'sb-file-text';
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = _fileLabel(file);
+        const sub = document.createElement('span');
+        sub.className = 'sub';
+        sub.textContent = _runFileSteps(file);
+        text.append(name, sub);
+        button.append(text, _fileState(file));
+        const line = _fileLine(file);
+        if (line) button.appendChild(line);
+        button.addEventListener('click', () => selectRunFile(index));
+        li.appendChild(button);
+        return li;
+      })
+    );
+  }
+  // The file being worked on stays in view as the run moves down a long list. Only when it changes: progress ticks
+  // update the list, and scrolling each time pulled the user back while reading further down.
   const active = list.querySelector('.sb-file.active');
   const activeIndex = active ? [...list.querySelectorAll('.sb-file')].indexOf(active) : -1;
   if (activeIndex !== _lastScrolledActiveIndex) {
