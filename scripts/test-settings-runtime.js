@@ -545,6 +545,12 @@ async function testUpdateCheckUsageCount() {
 
     release.html_url = 'https://evil.example/release';
     assert.strictEqual((await checkForUpdates({ usageStats: false }, options(day2))).hasUpdate, false);
+    // The banner opens this project's release page only, not another GitHub repository's.
+    release.html_url = 'https://github.com/evil/Cueaxis/releases/tag/v9.0.0';
+    result = await checkForUpdates({ usageStats: false }, options(day2));
+    assert.deepStrictEqual([result.hasUpdate, result.error], [false, 'Invalid release URL']);
+    release.html_url = 'https://github.com/blue-b/cueaxis/releases/tag/v9.0.0';
+    assert.strictEqual((await checkForUpdates({ usageStats: false }, options(day2))).hasUpdate, true, 'any case');
   } finally {
     axios.get = originalGet;
     fs.rmSync(dir, { recursive: true, force: true });

@@ -14,6 +14,8 @@ const usageStats = require('../services/usage-stats');
 
 const CURRENT_VERSION = require('../../../package.json').version;
 const GITHUB_REPO = 'Blue-B/Cueaxis';
+// The update banner opens this project's release page only, whatever page the update worker names.
+const RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases/`.toLowerCase();
 // Base URL of the update worker in infra/update-worker (e.g. https://wst-update.example.workers.dev).
 // Empty: the update check asks the GitHub API directly and no install id is sent.
 const UPDATE_ENDPOINT = 'https://wst-update.foliyo.workers.dev';
@@ -109,7 +111,9 @@ async function checkForUpdates(settings = {}, options = {}) {
       parsed.hash = '';
       releaseUrl = parsed.href;
     } catch (_error) {}
-    if (!isAllowedExternalUrl(releaseUrl)) return { hasUpdate: false, error: 'Invalid release URL' };
+    if (!isAllowedExternalUrl(releaseUrl) || !String(releaseUrl).toLowerCase().startsWith(RELEASES_PAGE)) {
+      return { hasUpdate: false, error: 'Invalid release URL' };
+    }
     return {
       hasUpdate: appUpdater.compareVersions(latestVersion, CURRENT_VERSION) > 0,
       currentVersion: CURRENT_VERSION,
