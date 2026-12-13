@@ -753,10 +753,12 @@ async function _finishWizard() {
   _closeSheet(true);
   _wiz = null;
   if (typeof renderModels === 'function') renderModels();
-  // No translation model was downloaded: the next step is choosing an online engine.
-  if (online && typeof showEngineSetupHint === 'function') showEngineSetupHint();
   // The guided tour follows the setup once.
-  if (typeof startFirstTour === 'function') startFirstTour();
+  const tour = () => typeof startFirstTour === 'function' && startFirstTour();
+  // No translation model was downloaded: the next step is choosing an online engine and entering its key in
+  // Settings > Translation, so the tour waits until Settings closes.
+  if (online && typeof showEngineSetupHint === 'function') showEngineSetupHint(tour);
+  else tour();
 }
 
 // Closes the setup without answering it (test hook only: users cannot skip it).

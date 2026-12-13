@@ -1198,8 +1198,9 @@ function initSaveOriginal() {
 }
 
 // After a setup with the online-translator pick: Settings > Translation with a line asking for an engine (and a key).
-// The line goes away once an engine is chosen.
-function showEngineSetupHint() {
+// The line goes away once an engine is chosen. afterClose runs once when Settings closes (the first guided tour).
+let _afterSettingsClose = null;
+function showEngineSetupHint(afterClose = null) {
   const hint = document.getElementById('engineSetupHint');
   const select = document.getElementById('translationSelect');
   if (!hint || !select) return;
@@ -1209,6 +1210,7 @@ function showEngineSetupHint() {
     hint.hidden = true;
     select.removeEventListener('change', hideOnEngine);
   });
+  _afterSettingsClose = afterClose;
   showSettingsView('translation');
 }
 
@@ -1262,6 +1264,9 @@ function requestHideSettingsView(then) {
     _settingsApiDirty = false;
     hideSettingsView();
     then?.();
+    const after = _afterSettingsClose;
+    _afterSettingsClose = null;
+    after?.();
   };
   if (!_settingsApiDirty) {
     close();
