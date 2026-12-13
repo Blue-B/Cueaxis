@@ -1237,6 +1237,8 @@ function setProviderSettingsLoading(loading) {
     .forEach((element) => {
       element.disabled = loading;
     });
+  // Save stays off until something changes, also once loading has ended.
+  if (!loading) refreshSaveButton();
 }
 
 function showSettingsLoadError(error, loadToken, _modal, retryLoad) {

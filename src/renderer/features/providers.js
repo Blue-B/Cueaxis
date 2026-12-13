@@ -52,6 +52,7 @@ function initProviderSettings() {
           textarea.value = res.defaults.prompts.translationPrompt;
           _settingsApiDirty = true;
           _settingsEditRevision++;
+          refreshSaveButton(); // the click's own refresh ran before this answer arrived
         }
       } catch (error) {
         console.error('[resetPrompt] Failed:', error);
