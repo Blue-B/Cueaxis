@@ -249,6 +249,7 @@ async function continueProcessing() {
           currentProcessingIndex = -1;
           updateQueueDisplay();
           updateUIMode();
+          setWorkspaceMode('compose'); // back to the list, where Create starts the job again
           return;
         }
       }
@@ -405,6 +406,7 @@ async function continueProcessing() {
       currentProcessingIndex = -1;
       updateQueueDisplay();
       updateUIMode();
+      setWorkspaceMode('compose'); // back to the list, where Create starts the job again
       return;
     }
   }
