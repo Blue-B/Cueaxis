@@ -164,6 +164,18 @@ async function run() {
   }));
   if (chosen.speech !== 'whisper-base' || chosen.translation !== 'hy-mt-mt3-7b-q4' || !chosen.chosen)
     fail(`Model choice not kept: ${JSON.stringify(chosen)}`);
+  // Back from a chooser forgets a level that was not confirmed: the dial opens on the confirmed pick again.
+  await w.locator('#wizPicks .wiz-row[data-item="translation"]').click();
+  await w.waitForFunction(() => document.querySelectorAll('#wizChoose .model-family').length === 4);
+  await w.locator('#wizChoose .quant-stop[data-family="balanced"][data-index="1"]').click();
+  await w.locator('#wizBack').click();
+  await w.locator('#wizPicks .wiz-row[data-item="translation"]').click();
+  await w.waitForFunction(() => document.querySelectorAll('#wizChoose .model-family').length === 4);
+  const reopened = await w.evaluate(
+    () => document.querySelector('#wizChoose .model-family[aria-checked="true"]')?.dataset.cardId
+  );
+  if (reopened !== 'hy-mt-mt3-7b-q4') fail(`The chooser reopened on a level that was not confirmed: ${reopened}`);
+  await w.locator('#wizBack').click();
   // Cloud-only users: "I'll use an online translator" keeps the translation row but downloads no translation model.
   await w.locator('#wizPicks .wiz-row[data-item="translation"]').click();
   await w.waitForFunction(() => document.querySelectorAll('#wizChoose .model-family').length === 4);
@@ -402,6 +414,41 @@ async function run() {
     ok(
       `Guided tour: starts after the setup, ${total} steps with n/N, arrows / buttons / Esc, resize, skips hidden areas, saved, again from Settings, one-time offer`
     );
+  }
+
+  // "Use an online translator" in the setup: Settings > Translation stays open with the key hint and editable keys;
+  // the tour starts once Settings closes.
+  {
+    const online = await w.evaluate(async () => {
+      localStorage.removeItem('tourDone');
+      _wiz = { picks: { speech: 'whisper-base', translation: WIZ_ONLINE }, run: 0 };
+      await _finishWizard();
+      for (let i = 0; i < 40 && document.getElementById('deeplApiKey').disabled; i++)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const open = {
+        view: currentView(),
+        category: _settingsCategory,
+        hint: !document.getElementById('engineSetupHint').hidden,
+        key: !document.getElementById('deeplApiKey').disabled,
+        tour: isTourOpen(),
+      };
+      requestHideSettingsView();
+      const closed = { view: currentView(), tour: isTourOpen() };
+      endTour();
+      localStorage.setItem('tourDone', '1');
+      document.getElementById('engineSetupHint').hidden = true;
+      return { open, closed };
+    });
+    if (
+      online.open.view !== 'settings' ||
+      online.open.category !== 'translation' ||
+      !online.open.hint ||
+      !online.open.key ||
+      online.open.tour ||
+      !online.closed.tour
+    )
+      fail(`Online translator setup did not wait in Settings for a key: ${JSON.stringify(online)}`);
+    ok('Setup with an online translator: Settings > Translation stays open for the key, the tour follows on close');
   }
 
   // The language switch next to Settings changes the interface language.
@@ -1431,7 +1478,7 @@ async function run() {
         path: 'C:\\Users\\tester\\Videos\\Secret Movie.mp4',
         status: 'error',
         lastError: 'Audio conversion failed (code: 1) C:\\Users\\tester\\Videos\\Secret Movie.mp4',
-        runInfo: { speech: 'tiny', method: 'none', device: 'cpu' },
+        runInfo: { model: 'tiny', method: 'none', device: 'cpu' },
       };
       window.__E2E_HOOK__.setFileQueue([file]);
       openReportSheet(file);
@@ -2027,6 +2074,378 @@ async function run() {
     { timeout: 20000 }
   );
   ok('Failed SRT with a late error event → marked failed, next file processed');
+  await w.evaluate(() => {
+    clearQueue();
+    setWorkspaceMode('compose');
+  });
+
+  // Settings search finds the API key section and the About card, and says "no results" when the only match is in a
+  // hidden section; Save stays off after loading and turns on after "Reset to default prompt".
+  {
+    const settings = await w.evaluate(async () => {
+      applyI18n('en');
+      showSettingsView('translation');
+      for (let i = 0; i < 40 && document.getElementById('deeplApiKey').disabled; i++)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const saveAfterLoad = document.getElementById('saveSettingsBtn').disabled;
+      document.getElementById('resetPromptBtn').click();
+      for (let i = 0; i < 40 && !_settingsApiDirty; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+      const saveAfterReset = document.getElementById('saveSettingsBtn').disabled;
+      const localGroup = document.getElementById('localModelGroup');
+      const localDisplay = localGroup.style.display;
+      localGroup.style.display = 'none'; // translation is not local
+      const search = (q) => {
+        filterSettings(q);
+        return {
+          sections: [...document.querySelectorAll('.set-page:not([hidden]) .set-section:not([hidden])')]
+            .filter((section) => getComputedStyle(section).display !== 'none')
+            .map((section) => section.querySelector('.set-heading')?.id || section.closest('.set-page').dataset.cat),
+          empty: !document.getElementById('settingsEmpty').hidden,
+        };
+      };
+      const found = { deepl: search('DeepL'), prompt: search('prompt'), version: search('version') };
+      const offline = search('offline');
+      filterSettings('');
+      localGroup.style.display = localDisplay;
+      _settingsApiDirty = false;
+      requestHideSettingsView();
+      return { saveAfterLoad, saveAfterReset, found, offline };
+    });
+    if (!settings.saveAfterLoad || settings.saveAfterReset)
+      fail(`Save button state wrong after loading or resetting the prompt: ${JSON.stringify(settings)}`);
+    if (
+      !settings.found.deepl.sections.includes('apiSectionTitle') ||
+      !settings.found.prompt.sections.includes('apiSectionTitle') ||
+      !settings.found.version.sections.includes('about') ||
+      Object.values(settings.found).some((result) => result.empty)
+    )
+      fail(`Settings search misses the API keys or the About card: ${JSON.stringify(settings.found)}`);
+    if (settings.offline.sections.length || !settings.offline.empty)
+      fail(`A match only in a hidden section left a blank pane: ${JSON.stringify(settings.offline)}`);
+    ok('Settings: search finds API keys and About, "no results" for hidden matches; Save follows real changes');
+  }
+
+  // Words: neutral "Match system", no "(experimental)" next to its chip, localized search labels, toasts announced.
+  {
+    const words = await w.evaluate(() => {
+      showToast('x');
+      const result = {
+        appearance: document.querySelector('[data-appearance="system"] span').textContent,
+        help: I18N.en.setAppearanceHelp,
+        dashes: document.getElementById('speakerDashesLabel').textContent,
+        searchLabels: ['historySearch', 'settingsSearch'].map((id) => document.getElementById(id).ariaLabel),
+        toast: document.querySelector('.toast-notification')?.getAttribute('role'),
+        locales: ['ko', 'en', 'ja', 'zh', 'pl'].map((lang) => [
+          I18N[lang].appearanceSystem,
+          I18N[lang].setAppearanceHelp,
+          I18N[lang].speakerDashesLabel,
+        ]),
+      };
+      document.querySelector('.toast-notification')?.remove();
+      // "A new version is available" in the darker coral every other coral text uses (contrast in the light theme).
+      const note = document.getElementById('latestVersionNote');
+      const noteClass = note.className;
+      note.className = 'about-note is-newer';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--accent-text)';
+      note.after(probe);
+      result.newerColour = getComputedStyle(note).color === getComputedStyle(probe).color;
+      probe.remove();
+      note.className = noteClass;
+      result.customHint = I18N.en.customProvidersHint;
+      return result;
+    });
+    if (
+      words.appearance !== 'Match system' ||
+      words.dashes.includes('experimental') ||
+      words.searchLabels.join() !== 'Search,Search settings' ||
+      words.toast !== 'status' ||
+      !words.newerColour ||
+      !/key/.test(words.customHint) ||
+      words.locales.some((texts) => /Windows|\(|（/.test(texts.join(' ')))
+    )
+      fail(`Wording or labels wrong: ${JSON.stringify(words)}`);
+    ok(
+      'Labels: "Match system" in five locales, no "(experimental)" twice, localized search labels, toast role, About coral, custom provider key hint'
+    );
+  }
+
+  // History: the search stays applied after a redraw; a skipped job has its own glyph and a localized title.
+  {
+    const history = await w.evaluate(() => {
+      const saved = loadHistory();
+      saveHistoryList([
+        { name: 'alpha.mp4', path: 'C:/a/alpha.mp4', status: 'skipped', ts: 2 },
+        { name: 'beta.mp4', path: 'C:/a/beta.mp4', status: 'failed', ts: 1 },
+      ]);
+      setView('history');
+      const search = document.getElementById('historySearch');
+      search.value = 'alpha';
+      search.dispatchEvent(new Event('input'));
+      setView('models');
+      setView('history');
+      const rows = document.querySelectorAll('#historyList .history-item').length;
+      const glyph = document.querySelector('#historyList .history-item-status');
+      const result = { rows, className: glyph?.className, title: glyph?.title, expected: I18N.en.qSkipped };
+      search.value = '';
+      saveHistoryList(saved);
+      setView('workspace');
+      return result;
+    });
+    if (history.rows !== 1 || history.className !== 'history-item-status skipped' || history.title !== history.expected)
+      fail(`History search or skipped glyph wrong: ${JSON.stringify(history)}`);
+    ok('History: search kept across page switches; a skipped job is neither a success nor a failure');
+  }
+
+  // Keyboard: the arrow keys move through the language menu; "Add more files" is a button.
+  {
+    await w.locator('#sbLangBtn').click();
+    const first = await w.evaluate(() => document.activeElement?.dataset.lang);
+    await w.keyboard.press('ArrowDown');
+    const second = await w.evaluate(() => document.activeElement?.dataset.lang);
+    await w.keyboard.press('ArrowUp');
+    const back = await w.evaluate(() => document.activeElement?.dataset.lang);
+    await w.keyboard.press('Escape');
+    if (first !== 'en' || second !== 'ja' || back !== 'en')
+      fail(`Arrow keys do not move through the language menu: ${first} ${second} ${back}`);
+    await w.evaluate(() => {
+      window.__E2E_HOOK__.setFileQueue([{ path: 'C:/fake/one.mp4', name: 'one.mp4', size: 1, type: 'video' }]);
+      window.__E2E_HOOK__.updateQueueDisplayImmediate();
+      window.__selectFile = selectFile;
+      window.__picks = 0;
+      selectFile = () => window.__picks++;
+    });
+    await w.locator('.drop-more').focus();
+    await w.keyboard.press('Enter');
+    const more = await w.evaluate(() => {
+      selectFile = window.__selectFile;
+      const result = { tag: document.activeElement?.tagName, picks: window.__picks };
+      window.__E2E_HOOK__.setFileQueue([]);
+      window.__E2E_HOOK__.updateQueueDisplayImmediate();
+      return result;
+    });
+    if (more.tag !== 'BUTTON' || more.picks !== 1)
+      fail(`"Add more files" is not keyboard reachable: ${JSON.stringify(more)}`);
+    ok('Keyboard: arrows in the language menu, "Add more files" focusable and opens the file picker');
+  }
+
+  // The sidebar's in-progress rows update in place: a focused row keeps the focus through progress ticks.
+  {
+    const sidebar = await w.evaluate(() => {
+      window.__E2E_HOOK__.setFileQueue([
+        { path: 'C:/fake/a.mp4', name: 'a.mp4', size: 1, type: 'video', status: 'processing', progress: 10 },
+        { path: 'C:/fake/b.mp4', name: 'b.mp4', size: 1, type: 'video', status: 'pending', progress: 0 },
+      ]);
+      setWorkspaceMode('progress');
+      const row = document.querySelectorAll('#progressFileList .sb-file')[1];
+      row.focus();
+      fileQueue[0].progress = 20;
+      renderSidebarLists();
+      const result = {
+        kept: document.activeElement === row,
+        percent: document.querySelector('#progressFileList .sb-state.busy')?.textContent,
+        line: document.querySelector('#progressFileList .sb-line')?.style.width,
+      };
+      fileQueue[0].status = 'completed';
+      renderSidebarLists();
+      result.done = !!document.querySelector('#progressFileList .sb-state.done');
+      result.noLine = !document.querySelector('#progressFileList .sb-line');
+      window.__E2E_HOOK__.setFileQueue([]);
+      setWorkspaceMode('compose');
+      return result;
+    });
+    if (!sidebar.kept || sidebar.percent !== '20%' || sidebar.line !== '20%' || !sidebar.done || !sidebar.noLine)
+      fail(`Sidebar rows not updated in place: ${JSON.stringify(sidebar)}`);
+    ok('Sidebar in-progress list: updated in place, focus kept through progress ticks');
+  }
+
+  // Declining a model download returns to the file list; a failed model download leaves its reason on the file.
+  {
+    const jobs = await w.evaluate(async () => {
+      const ask = askModelDownload;
+      const savedModels = availableModels;
+      const translation = document.getElementById('translationSelect');
+      const method = translation.value;
+      const until = async (check) => {
+        for (let i = 0; i < 50 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+        return check();
+      };
+      translation.value = 'none';
+      document.getElementById('modelSelect').value = 'base';
+      availableModels = { ...savedModels, base: false };
+      askModelDownload = async () => false;
+      window.__E2E_HOOK__.setFileQueue([
+        { path: 'C:/fake/declined.mp4', name: 'declined.mp4', size: 1, type: 'video', status: 'pending' },
+      ]);
+      window.__E2E_HOOK__.updateQueueDisplayImmediate();
+      document.getElementById('runBtn').click();
+      await until(() => !isProcessing && document.getElementById('viewWorkspace').dataset.mode === 'compose');
+      const declined = { mode: document.getElementById('viewWorkspace').dataset.mode, status: fileQueue[0].status };
+      // The model was downloading elsewhere and that download fails (offline).
+      _downloadingModels.add('whisper-base');
+      _catalogDownloads.set(
+        'whisper-base',
+        Promise.resolve({ success: false, error: 'getaddrinfo ENOTFOUND huggingface.co' })
+      );
+      window.__E2E_HOOK__.setFileQueue([
+        { path: 'C:/fake/offline.mp4', name: 'offline.mp4', size: 1, type: 'video', status: 'pending' },
+      ]);
+      document.getElementById('runBtn').click();
+      await until(() => !isProcessing && fileQueue[0].status === 'error');
+      _catalogDownloads.delete('whisper-base');
+      _downloadingModels.delete('whisper-base');
+      selectRunFile(0);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const failed = {
+        error: fileQueue[0].lastError,
+        report: !document.getElementById('runReportBtn').hidden,
+        reason: !!document.querySelector('.doc-error'),
+      };
+      askModelDownload = ask;
+      availableModels = savedModels;
+      translation.value = method;
+      clearQueue();
+      setWorkspaceMode('compose');
+      return { declined, failed };
+    });
+    if (jobs.declined.mode !== 'compose' || jobs.declined.status !== 'pending')
+      fail(`Declining the download did not return to the file list: ${JSON.stringify(jobs.declined)}`);
+    if (!/ENOTFOUND/.test(jobs.failed.error || '') || !jobs.failed.report || !jobs.failed.reason)
+      fail(`A failed model download left no reason on the file: ${JSON.stringify(jobs.failed)}`);
+    ok('Jobs: declining the model download returns to the list; a failed download shows its reason and Report');
+  }
+
+  // A language switch rewords the batch summary, the "This file" values and the output policy help; Korean local
+  // translation log lines read in the app's polite style.
+  {
+    const words = await w.evaluate(async () => {
+      applyI18n('ko');
+      window.__E2E_HOOK__.setFileQueue([
+        {
+          path: 'C:/fake/one.mp4',
+          name: 'one.mp4',
+          status: 'completed',
+          progress: 100,
+          runInfo: { method: 'none', targets: [], language: 'ja', model: 'base', device: 'CPU' },
+        },
+        { path: 'C:/fake/two.mp4', name: 'two.mp4', status: 'error', lastError: 'Audio conversion failed (code: 1)' },
+      ]);
+      isProcessing = false;
+      selectedRunIndex = 0;
+      setWorkspaceMode('progress');
+      announceBatchEnd();
+      applyI18n('en');
+      const title = document.getElementById('runFileName').textContent;
+      const counts = document.getElementById('runPair').textContent;
+      selectRunFile(0);
+      const spoken = document.getElementById('runKv').textContent;
+      document.getElementById('outputPolicy').value = 'skip';
+      applyI18n('ko');
+      applyI18n('en');
+      const policy = document.getElementById('outputPolicyHelp').textContent;
+      document.getElementById('outputPolicy').value = getOutputOptions().policy;
+      window.__E2E_HOOK__.setFileQueue([]);
+      setWorkspaceMode('compose');
+      applyI18n('ko');
+      clearOutput();
+      addOutput('로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다 (out of memory)\n');
+      addOutput('로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도합니다\n');
+      const log = [...document.querySelectorAll('#output > *')].map((row) => row.textContent).join('\n');
+      clearOutput();
+      const en = I18N.en;
+      return {
+        title,
+        counts,
+        spoken,
+        policy,
+        log,
+        expected: {
+          title: en.allDoneWithErrors,
+          counts: en.batchSummaryCounts(1, 1, 0),
+          spoken: en.langNames.ja,
+          policy: en.outputPolicyHelp.skip,
+        },
+      };
+    });
+    if (
+      words.title !== words.expected.title ||
+      words.counts !== words.expected.counts ||
+      !words.spoken.includes(words.expected.spoken) ||
+      words.policy !== words.expected.policy
+    )
+      fail(`Language switch left old words: ${JSON.stringify(words)}`);
+    if (
+      /니다/.test(words.log) ||
+      !words.log.includes('CPU로 진행해요 (out of memory)') ||
+      !words.log.includes('다시 시도해요')
+    )
+      fail(`Korean local translation log lines not in the polite style: ${words.log}`);
+    ok('Language switch rewords the batch summary, "This file" and the output policy help; Korean log lines polite');
+  }
+
+  // The key test says why a provider failed: wrong key (401), model not found (404), no connection; other errors
+  // keep their HTTP status.
+  {
+    const http = require('http');
+    const server = http.createServer((req, res) => {
+      const status = req.url.startsWith('/key/') ? 401 : req.url.startsWith('/model/') ? 404 : 500;
+      req.resume();
+      res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"error":{"message":"test"}}');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const closed = http.createServer();
+    await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const closedPort = closed.address().port;
+    await new Promise((resolve) => closed.close(resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const keyTest = await w.evaluate(
+      async ({ base, closedPort }) => {
+        applyI18n('en');
+        showSettingsView('translation');
+        for (let i = 0; i < 40 && document.getElementById('deeplApiKey').disabled; i++)
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        const fields = {
+          deeplApiKey: '',
+          openaiApiKey: 'sk-test',
+          openaiBaseUrl: `${base}/key/v1`,
+          openaiModel: 'gpt-test',
+          geminiApiKey: 'g-test',
+          geminiBaseUrl: `${base}/server/v1beta`,
+          geminiModel: 'gemini-test',
+          claudeApiKey: 'c-test',
+          claudeBaseUrl: `${base}/model/v1`,
+          claudeModel: 'claude-test',
+        };
+        const saved = Object.fromEntries(Object.keys(fields).map((id) => [id, document.getElementById(id).value]));
+        for (const [id, value] of Object.entries(fields)) document.getElementById(id).value = value;
+        await testApiKeys();
+        const text = document.getElementById('apiKeyStatus').textContent;
+        const offline = await window.electronAPI.validateApiKeys({
+          openai: 'sk-test',
+          openaiModel: 'gpt-test',
+          openaiBaseUrl: `http://127.0.0.1:${closedPort}/v1`,
+        });
+        for (const [id, value] of Object.entries(saved)) document.getElementById(id).value = value;
+        _settingsApiDirty = false;
+        requestHideSettingsView();
+        applyI18n('ko');
+        const cause = I18N.en.apiTestCause;
+        return { text, offline: offline.results?.failures?.openai, cause };
+      },
+      { base, closedPort }
+    );
+    server.close();
+    const lines = keyTest.text.split('\n');
+    const line = (name) => lines.find((l) => l.includes(name)) || '';
+    if (
+      !line('OpenAI').includes(keyTest.cause.key) ||
+      !line('Claude').includes(keyTest.cause.model) ||
+      !line('Gemini').includes('HTTP 500') ||
+      keyTest.offline?.cause !== 'network'
+    )
+      fail(`Key test does not say why: ${JSON.stringify(keyTest)}`);
+    ok('Key test: wrong key, model not found, HTTP status for other errors, no connection');
+  }
 
   // Text size: Settings > General sets the root scale, saves it and applies it before the first paint after a reload.
   {
