@@ -529,6 +529,18 @@ function wrapTextToLines(text, maxLen) {
   return lines;
 }
 
+// A cue with a '-' at the start of a later line is a dialogue: one turn per speaker, each '-' line with the lines that
+// follow it. Any other cue is a single turn. Each turn keeps its own line(s) in the subtitle.
+function splitSpeakerTurns(lines) {
+  const turns = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!turns.length || trimmed.startsWith('-')) turns.push(trimmed);
+    else turns[turns.length - 1] += `\n${trimmed}`;
+  }
+  return turns;
+}
+
 /**
  * @param {string} srtText  raw SRT file content
  * @param {{maxLineLen?: number}} [opts]  maxLineLen 기본 42자(자막 표준)
@@ -554,15 +566,9 @@ function wrapCuesForDisplay(srtText, opts = {}) {
     }
     sawAnyCue = true;
     const head = lines.slice(0, tsIdx + 1); // 번호 + 타임스탬프 줄
-    const joined = lines
-      .slice(tsIdx + 1)
-      .join(' ')
-      .trim();
-    if (!joined) {
-      out.push(head.join('\n'));
-      continue;
-    }
-    out.push(head.concat(wrapTextToLines(joined, maxLineLen)).join('\n'));
+    // Each speaker of a dialogue cue is wrapped on its own lines; other cues are joined and wrapped as one.
+    const text = splitSpeakerTurns(lines.slice(tsIdx + 1)).flatMap((turn) => wrapTextToLines(turn, maxLineLen));
+    out.push(head.concat(text).join('\n'));
   }
 
   // 단 하나의 큐도 파싱 못 했으면 절대 원본을 망가뜨리지 않는다.
@@ -1356,6 +1362,7 @@ function srtFromWhisperJson(jsonText, opts = {}) {
 module.exports = {
   applySrtCleanup,
   isSdhOnlyText,
+  splitSpeakerTurns,
   stripVocalizations,
   wrapCuesForDisplay,
   removeCjkInnerSpaces,

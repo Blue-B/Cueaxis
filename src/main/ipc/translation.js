@@ -57,7 +57,6 @@ function registerTranslationHandlers(ipcMain, translator) {
       device,
       localModelId,
       localProcessingMode,
-      speakerDashes,
       sessionId,
       outputOptions,
       playerPath,
@@ -99,7 +98,6 @@ function registerTranslationHandlers(ipcMain, translator) {
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
       translator.localProcessingMode = localProcessingMode === 'auto' ? 'auto' : 'sequential';
-      translator.speakerDashes = speakerDashes === true;
       send({ stage: 'starting' });
       for (let index = 0; index < langs.length; index++) {
         const lang = langs[index];

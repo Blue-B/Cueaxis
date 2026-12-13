@@ -3,7 +3,7 @@ const deepl = require('deepl-node');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('./srt-cleanup');
+const { applySrtCleanup, removeTrailingPeriods, splitSpeakerTurns, wrapCuesForDisplay } = require('./srt-cleanup');
 const MyMemoryTranslator = require('./mymemory-translator');
 const { getOfflineErrorCode, networkOfflineError, isConnectionBlip } = MyMemoryTranslator;
 const localTranslator = require('./local-translator');
@@ -1905,22 +1905,22 @@ ${lines}`;
         j++;
       }
 
-      // 뒷줄도 '-'로 시작하는 큐(한 큐에 두 화자)는 종전대로 설정을 켰을 때만 첫 '-'를 뗀다.
-      const speaker =
-        this.speakerDashes || !/\n-/.test(subtitleText)
-          ? splitSpeakerDash(subtitleText)
-          : { dash: false, text: subtitleText };
-      // 숫자만 있는 자막과 비대사 부분은 기존처럼 번역하지 않고 유지한다.
-      if (/^[\d\s]+$/.test(speaker.text) || this.isNonDialogue(speaker.text)) {
-        translatedLines.push(subtitleText);
-        console.log('[Non-Dialogue] Skipping translation');
-      } else {
-        if (speaker.dash) speakerStarts.add(textsToTranslate.length);
-        // 번역 대상에 추가. 화면 줄바꿈(한 큐 안 여러 줄)은 하나의 발화이므로
-        // 공백으로 합쳐 완결 문장으로 번역기에 전달(파편 번역 방지). 출력은 다시 줄바꿈됨.
-        textsToTranslate.push(speaker.text.replace(/\s*\n\s*/g, ' '));
-        textIndices.push(translatedLines.length);
-        translatedLines.push(null); // 나중에 채울 자리 예약
+      // A cue with a '-' on a later line holds two speakers: each speaker's line is translated on its own and stays
+      // on its own line, so the dialogue keeps one line per speaker.
+      for (const turn of splitSpeakerTurns(subtitleText.split('\n'))) {
+        const speaker = splitSpeakerDash(turn);
+        // 숫자만 있는 자막과 비대사 부분은 기존처럼 번역하지 않고 유지한다.
+        if (/^[\d\s]+$/.test(speaker.text) || this.isNonDialogue(speaker.text)) {
+          translatedLines.push(turn);
+          console.log('[Non-Dialogue] Skipping translation');
+        } else {
+          if (speaker.dash) speakerStarts.add(textsToTranslate.length);
+          // 번역 대상에 추가. 화면 줄바꿈(한 큐 안 여러 줄)은 하나의 발화이므로
+          // 공백으로 합쳐 완결 문장으로 번역기에 전달(파편 번역 방지). 출력은 다시 줄바꿈됨.
+          textsToTranslate.push(speaker.text.replace(/\s*\n\s*/g, ' '));
+          textIndices.push(translatedLines.length);
+          translatedLines.push(null); // 나중에 채울 자리 예약
+        }
       }
 
       i = j;

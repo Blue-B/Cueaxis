@@ -10,6 +10,7 @@ const vm = require('vm');
 const { spawn } = require('child_process');
 const speaker = require('../src/main/services/speaker-diarization');
 const EnhancedSubtitleTranslator = require('../src/main/services/translator');
+const { wrapCuesForDisplay } = require('../src/main/services/srt-cleanup');
 
 const srt = (cues) =>
   cues
@@ -108,24 +109,40 @@ async function runTranslationRoundTrip() {
       assert.deepStrictEqual(texts, ['저기', '-네', '그래요', '-♪']);
     }
     // A wrapped cue is one utterance: its '-' is set aside too. A cue with a '-' on a later line (two speakers in
-    // one cue) keeps what each setting did before: off sends it whole, on sets the first '-' aside.
+    // one cue) is translated one speaker at a time and keeps one line per speaker, with either setting.
     const multi = srt([
       [0, 1, '-長い\n文です'],
       [1, 2, '-はい\n-いいえ'],
+      [2, 3, 'どこ？\n-ここ'],
     ]);
     translator.translateBatch = async (texts) => {
       seen = { texts };
       return texts.map(
-        (t) => ({ '長い 文です': '긴 문장', '-はい -いいえ': '-네 -아니요', 'はい -いいえ': '네 -아니요' })[t]
+        (t) => ({ '長い 文です': '긴 문장', はい: '네', いいえ: '아니요', 'どこ？': '어디?', ここ: '여기' })[t]
       );
     };
     const out = await translator.translateSRTContent(multi, 'local', 'ko');
-    assert.deepStrictEqual(seen.texts, ['長い 文です', speakerDashes ? 'はい -いいえ' : '-はい -いいえ']);
+    assert.deepStrictEqual(seen.texts, ['長い 文です', 'はい', 'いいえ', 'どこ？', 'ここ']);
     assert.deepStrictEqual(
-      out.split('\n\n').map((block) => block.split('\n')[2]),
-      ['-긴 문장', '-네 -아니요']
+      out.split('\n\n').map((block) => block.split('\n').slice(2).join('\n')),
+      ['-긴 문장', '-네\n-아니요', '어디?\n-여기\n']
+    );
+    // The saved file is wrapped for display: the two speakers stay on their own lines.
+    assert.deepStrictEqual(
+      wrapCuesForDisplay(out)
+        .split('\n\n')
+        .map((block) => block.split('\n').slice(2).join('\n')),
+      ['-긴 문장', '-네\n-아니요', '어디?\n-여기\n']
     );
   }
+  // Display wrapping keeps one line per speaker; a long speaker line wraps within its turn, other cues join as before.
+  const cue = (text) => `1\n00:00:01,000 --> 00:00:02,000\n${text}\n`;
+  assert.strictEqual(wrapCuesForDisplay(cue('-안녕\n-응')), cue('-안녕\n-응'));
+  assert.strictEqual(wrapCuesForDisplay(cue('Hello\nthere')), cue('Hello there'));
+  assert.strictEqual(
+    wrapCuesForDisplay(cue('- Where were you all night long, and why\ndid you not call?\n- Out.')),
+    cue('- Where were you all night long, and why\ndid you not call?\n- Out.')
+  );
   // Latin-script targets get '- ' (subtitle convention); Korean/Japanese/Chinese keep '-' with no space.
   for (const [lang, expected] of [
     ['en', '- yes'],
