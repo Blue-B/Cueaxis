@@ -3993,7 +3993,59 @@ async function runSiblingWav() {
         fs.chmodSync(folder, 0o755);
       }
     }
+
+    // A dangling symlink interview.wav (pointing where a planted file would be created): ffmpeg never writes through
+    // it; the WAV goes to temp and the link's target is never created.
+    if (process.platform !== 'win32') {
+      const target = path.join(root, 'outside', 'authorized_keys');
+      fs.mkdirSync(path.dirname(target));
+      fs.symlinkSync(target, sibling);
+      result = await convertToWav(input);
+      assert.strictEqual(path.dirname(result.wavPath), temp);
+      assert.strictEqual(result.usingSafeTemp, true);
+      assert.strictEqual(fs.existsSync(target), false, 'the link target must not be created');
+      assert.ok(fs.lstatSync(sibling).isSymbolicLink(), 'the link itself is left alone');
+      fs.rmSync(result.wavPath);
+      fs.rmSync(sibling);
+    }
     console.log('[SiblingWav] a WAV next to the video is never used or touched; read-only folders use temp (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Linux/macOS fallback when the app folder cannot hold temp: never the shared, predictable /tmp/Cueaxis/temp. It is
+// this user's userData/temp (0700 when created) or, when that path is not ASCII, one private mkdtemp folder per process.
+function runSafeTempDirIsPrivate() {
+  if (process.platform === 'win32') return;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-safe-temp-'));
+  try {
+    const tmp = path.join(root, 'tmp');
+    fs.mkdirSync(tmp);
+    const make = (userData) =>
+      sandboxMainFunction('getSafeTempDir', {
+        app: { isPackaged: false, getPath: () => userData },
+        os: { tmpdir: () => tmp },
+        process: { platform: 'linux' },
+        SOURCE_ROOT: path.join(root, '다운로드', 'cueaxis'), // a non-ASCII app folder
+        processTempDir: null,
+        isAsciiPath: (p) => /^[\x00-\x7F]*$/.test(p),
+        getAsciiUserDataDir: () => assert.fail('Windows only'),
+      }).run;
+
+    const asciiUserData = path.join(root, 'config', 'Cueaxis');
+    const dir = make(asciiUserData)();
+    assert.strictEqual(dir, path.join(asciiUserData, 'temp'));
+    assert.strictEqual(fs.statSync(dir).mode & 0o777, 0o700);
+
+    const getPrivate = make(path.join(root, '설정', 'Cueaxis'));
+    const first = getPrivate();
+    assert.strictEqual(path.dirname(first), tmp);
+    assert.match(path.basename(first), /^Cueaxis-.{6}$/);
+    assert.strictEqual(fs.statSync(first).mode & 0o777, 0o700);
+    assert.strictEqual(getPrivate(), first, 'one private folder per process');
+    assert.ok(!fs.existsSync(path.join(tmp, 'Cueaxis', 'temp')), 'never the shared /tmp/Cueaxis/temp');
+    console.log('[SafeTempDir] Linux/macOS temp fallback is private to the user or the process (ok)');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -5733,6 +5785,7 @@ async function run() {
   await runExtractWaitsForStoppedJob();
   await runSegmentedStopAndLanguage();
   await runSiblingWav();
+  runSafeTempDirIsPrivate();
   await runSplitHonoursStop();
   runToolPathArgsAreAscii();
   await runOpenMediaFileAllowlist();

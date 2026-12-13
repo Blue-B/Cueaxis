@@ -1134,6 +1134,7 @@ function forceMemoryCleanup(_device, isFileTransition = false) {
 }
 
 // ===== Update Checker (업데이트 알림) =====
+let processTempDir = null; // Linux/macOS: the private temp folder of this process when userData is not ASCII
 function getSafeTempDir() {
   // 1순위: 앱 실행 경로 내 temp (대부분 영어 경로)
   const basePath = app.isPackaged ? path.dirname(process.execPath) : SOURCE_ROOT;
@@ -1149,8 +1150,24 @@ function getSafeTempDir() {
     }
   }
 
+  // Linux/macOS: never the shared /tmp/Cueaxis/temp, where another local user can create the folder first, read the
+  // audio and plant links. This user's userData/temp when ASCII, else one private (0700) folder per process.
+  if (process.platform !== 'win32') {
+    const userDataTemp = path.join(app.getPath('userData'), 'temp');
+    if (isAsciiPath(userDataTemp)) {
+      try {
+        fs.mkdirSync(userDataTemp, { recursive: true, mode: 0o700 });
+        return userDataTemp;
+      } catch (e) {
+        console.warn('[Temp] Failed to create userData temp dir, using a private one:', e.message);
+      }
+    }
+    processTempDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'Cueaxis-'));
+    return processTempDir;
+  }
+
   // 2순위: 사용자별 ASCII 경로(Windows) 또는 OS temp
-  const asciiUserData = process.platform === 'win32' ? getAsciiUserDataDir() : null;
+  const asciiUserData = getAsciiUserDataDir();
   let fallbackTemp = asciiUserData ? path.join(asciiUserData, 'temp') : path.join(os.tmpdir(), 'Cueaxis', 'temp');
   try {
     fs.mkdirSync(fallbackTemp, { recursive: true });

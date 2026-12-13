@@ -18,6 +18,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Your own `.wav` next to a video is left alone:** a file such as `interview.wav` next to `interview.mp4` (for example a separate recorder track) was transcribed instead of the video's audio, so the subtitles could belong to different audio. The app now always takes the audio from the video, and a `.wav` it did not create is never used, overwritten or deleted.
 - **Videos in read-only folders:** a video in a folder the app cannot write to failed even with a separate output folder set, because the app put its temporary audio file next to the video. It now uses its own temp folder then.
 - **Stop while the NVIDIA acceleration pack installs:** a job started while the pack was being installed first waits for the installation to pause; Stop pressed during that wait was lost, and the job ran anyway once the wait ended. Stop now cancels it.
+- **Temporary audio stays private on Linux and macOS:** when the app's own folder could not hold temporary files, the audio went to a shared `/tmp/Cueaxis/temp` that other users of the computer could read and tamper with. It now goes to a folder only your account can open.
 
 ## [2.6.1] - 2026-12-13
 
