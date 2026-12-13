@@ -1,6 +1,39 @@
 const axios = require('axios');
 const { setTimeout: delay } = require('timers/promises');
 
+// MyMemory rejects a query over 500 bytes (UTF-8): about 170 CJK characters.
+const MYMEMORY_MAX_QUERY_BYTES = 500;
+
+// Connection errors that mean the service cannot be reached at all (offline, DNS, firewall). They have no HTTP
+// response and retrying each subtitle line only adds minutes per line, so callers stop at once.
+const OFFLINE_ERROR_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ERR_NETWORK',
+]);
+
+// The offline code of an error (axios, or deepl-node's ConnectionError that keeps the axios error in .error), or null.
+function getOfflineErrorCode(error) {
+  for (let current = error, depth = 0; current && typeof current === 'object' && depth < 3; depth++) {
+    if (current.response) return null;
+    if (OFFLINE_ERROR_CODES.has(current.code)) return current.code;
+    // A reset before the TLS handshake finished: the connection was never made (a proxy or firewall dropping it).
+    if (current.code === 'ECONNRESET' && /before secure TLS connection/i.test(String(current.message))) {
+      return current.code;
+    }
+    current = current.error || current.cause;
+  }
+  return null;
+}
+
+function networkOfflineError(error, service = 'The translation service') {
+  const code = getOfflineErrorCode(error) || 'no connection';
+  return new Error(`NETWORK_OFFLINE: ${service} could not be reached (${code})`, { cause: error });
+}
+
 // Free translation via MyMemory API (≈50K chars/day/IP)
 class MyMemoryTranslator {
   constructor() {
@@ -24,6 +57,13 @@ class MyMemoryTranslator {
 
   async translate(text, sourceLang = 'auto', targetLang = 'ko', signal = undefined) {
     let attempts = 0;
+    // Checked before the call: MyMemory answers an over-long query with a 403 that would read as a used-up quota.
+    const bytes = Buffer.byteLength(String(text ?? ''), 'utf8');
+    if (bytes > MYMEMORY_MAX_QUERY_BYTES) {
+      throw new Error(
+        `MyMemory query is too long (${bytes} bytes, limit ${MYMEMORY_MAX_QUERY_BYTES}) (permanent, not retried)`
+      );
+    }
 
     while (attempts < this.maxRetries) {
       signal?.throwIfAborted();
@@ -58,7 +98,8 @@ class MyMemoryTranslator {
             'NO QUERY SPECIFIED',
             'INVALID LANGUAGE PAIR',
           ];
-          if (PERMANENT_ERROR_PHRASES.includes(upper)) {
+          // The length limit can come with responseStatus 403 too: it is an input error, not the quota.
+          if (PERMANENT_ERROR_PHRASES.includes(upper) || upper.startsWith('QUERY LENGTH LIMIT EXCEEDED')) {
             throw new Error(
               `MyMemory returned an error message instead of a translation (permanent, not retried): ${translatedText
                 .trim()
@@ -119,6 +160,7 @@ class MyMemoryTranslator {
         if (String(error?.message || '').includes('permanent, not retried')) {
           throw error;
         }
+        if (getOfflineErrorCode(error)) throw networkOfflineError(error, 'MyMemory');
         console.log(`[MyMemory] Failed: ${error.message}, retrying...`);
         this.emailIndex++;
         attempts++;
@@ -174,3 +216,5 @@ class MyMemoryTranslator {
 }
 
 module.exports = MyMemoryTranslator;
+module.exports.getOfflineErrorCode = getOfflineErrorCode;
+module.exports.networkOfflineError = networkOfflineError;

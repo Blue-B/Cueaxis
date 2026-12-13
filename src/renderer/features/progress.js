@@ -329,7 +329,11 @@ if (window?.electronAPI) {
             // 대기 중인 파일이 더 있는지 확인
             const remainingFiles = fileQueue.filter(
               (f) =>
-                f.status !== 'completed' && f.status !== 'error' && f.status !== 'stopped' && f.status !== 'translating'
+                f.status !== 'completed' &&
+                f.status !== 'error' &&
+                f.status !== 'stopped' &&
+                f.status !== 'skipped' &&
+                f.status !== 'translating'
             ).length;
 
             if (remainingFiles > 0 && !shouldStop) {

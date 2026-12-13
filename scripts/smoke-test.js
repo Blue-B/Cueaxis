@@ -4361,9 +4361,8 @@ async function runSerial429Propagation() {
 }
 
 async function runSerialRetry429Propagation() {
-  // F3-1: 직렬 retry 루프 안에서 폴백 서비스가 429를 던지면 재시도를 포기하고
-  // API_QUOTA_EXCEEDED로 전파해야 한다 (원문 유지로 삼키지 않는다).
-  // 첫 시도는 할당량과 무관한 오류로 실패 → retry 1회차(폴백)에서 429 발생.
+  // F3-1: a transient failure keeps the line's original text, and a later 429 still stops the serial path with
+  // API_QUOTA_EXCEEDED (never swallowed).
   const translator = new EnhancedSubtitleTranslator();
   translator.apiKeys.batchTranslation = false; // 직렬 경로 강제
   let calls = 0;
@@ -4404,21 +4403,24 @@ async function runSrtFileNoOutputOn429() {
 }
 
 async function runQuotaClassification() {
-  // F2: 403은 쿼터가 아니다 (인증/권한 오류 → 다음 서비스로 폴백돼야 한다).
-  // translateAuto에서 403을 쿼터로 오판하면 API_QUOTA_EXCEEDED로 하드 스톱되므로,
-  // 403은 계속 진행해 최종 폴백(원문 유지)까지 가야 한다.
+  // F2: 403은 쿼터가 아니다. The chosen engine's 403 is a rejected key (AUTH_FAILED), never a quota stop and never
+  // handed to another service.
   const translator = new EnhancedSubtitleTranslator();
-  translator.apiKeys = { preferredService: 'deepl' }; // deepl 없음 → 첫 서비스 실패 후 폴백
+  translator.apiKeys = { preferredService: 'deepl', deepl: 'test-key' };
+  let myMemoryCalls = 0;
   translator.translateWithMyMemory = async () => {
-    throw new Error('MyMemory returned status 403');
+    myMemoryCalls++;
+    return 'mymemory';
   };
   translator.translateWithDeepL = async () => {
-    throw new Error('DeepL status 403');
+    throw new Error('Authorization failure, check auth_key');
   };
-  // 403은 쿼터가 아니므로 원문 유지로 끝나야 한다 (API_QUOTA_EXCEEDED 아님)
-  const result = await translator.translateAuto('hello', 'deepl', 'ko', 'en');
-  assert.strictEqual(result, 'hello', '403 must not hard-stop as quota; fall through to passthrough');
-  console.log('[QuotaClass] 403 is not treated as quota (ok)');
+  await assert.rejects(
+    () => translator.translateAuto('hello', 'deepl', 'ko', 'en'),
+    (error) => /^AUTH_FAILED: DeepL/.test(error.message) && !/API_QUOTA_EXCEEDED/.test(error.message)
+  );
+  assert.strictEqual(myMemoryCalls, 0, 'a rejected DeepL key must not fall back to MyMemory');
+  console.log('[QuotaClass] 403 is an auth failure, not quota (ok)');
 }
 
 async function runFinalFallbackSourceLang() {
@@ -4433,7 +4435,8 @@ async function runFinalFallbackSourceLang() {
       return 'final translation';
     };
 
-    const result = await translator.translateAuto('hello', 'deepl', 'es', sourceLang);
+    // Only a call without a chosen method falls back (an explicit engine never does).
+    const result = await translator.translateAuto('hello', null, 'es', sourceLang);
     assert.strictEqual(result, 'final translation');
     assert.deepStrictEqual(calls, [
       ['hello', 'es', expectedSourceLang],
@@ -4466,7 +4469,7 @@ async function runFinalFallbackQuotaPropagation() {
     throw new Error('MyMemory daily quota exceeded (status 429). Try again tomorrow'); // 최종 폴백: 쿼터
   };
   await assert.rejects(
-    () => translator.translateAuto('hello', 'deepl', 'ko', 'en'),
+    () => translator.translateAuto('hello', null, 'ko', 'en'),
     /daily quota exceeded/,
     'final fallback must propagate quota instead of returning original text'
   );
@@ -4510,7 +4513,8 @@ async function runLoopLevelQuotaContinue() {
     deepLCalled = true;
     return 'DeepL translation';
   };
-  const result = await translator.translateAuto('hello', 'mymemory', 'ko');
+  // Without a chosen method the services are tried in turn.
+  const result = await translator.translateAuto('hello', null, 'ko');
   assert.strictEqual(deepLCalled, true, 'DeepL must be attempted after MyMemory quota');
   assert.strictEqual(result, 'DeepL translation', 'successful later service wins over quota');
 
@@ -4528,7 +4532,7 @@ async function runLoopLevelQuotaContinue() {
     throw new Error('DeepL too many requests');
   };
   await assert.rejects(
-    () => translatorAllQuota.translateAuto('hello', 'mymemory', 'ko'),
+    () => translatorAllQuota.translateAuto('hello', null, 'ko'),
     /API_QUOTA_EXCEEDED/,
     'quota must propagate when all services are exhausted'
   );
@@ -4550,9 +4554,11 @@ async function runDeepLUnsupportedTargetSkip() {
     return 'nope';
   };
   translator.translateWithMyMemory = async () => 'mymemory-fallback';
-  // deepl이 null 랭귀지로 호출되는지 여부만 검증: translateAuto가 deepl 대신
-  // 폴백(mymemory)으로 가는지 확인한다.
-  const result = await translator.translateAuto('hello', 'deepl', 'fa');
+  // DeepL chosen: the unsupported target fails clearly instead of going to another service.
+  await assert.rejects(() => translator.translateAuto('hello', 'deepl', 'fa'), /does not support the target language/);
+  assert.strictEqual(deepLCalled, false, 'DeepL must not be called for unsupported target fa');
+  // No method chosen: the next service handles fa.
+  const result = await translator.translateAuto('hello', null, 'fa');
   assert.strictEqual(deepLCalled, false, 'DeepL must not be called for unsupported target fa');
   assert.strictEqual(result, 'mymemory-fallback', 'fallback service handles fa');
   assert.strictEqual(translator.mapToDeepLLang('fa'), null, 'fa must map to null');
@@ -4883,35 +4889,38 @@ async function runParallelLastWindowAbort() {
 }
 
 async function runParallelRetryDedupe() {
-  // HIGH-2: 병렬 재시도가 translateAuto(전체 폴백 체인)를 재호출하지 않고
-  // 폴백 서비스만 직접 호출한다 — translateAuto 호출은 텍스트당 1회여야 한다.
+  // HIGH-2: translateAuto runs once per line (it already retried the chosen engine), and a failed line keeps its
+  // original text instead of going to MyMemory or OpenAI.
   const translator = new EnhancedSubtitleTranslator();
-  translator.apiKeys = { preferredService: 'mymemory', batchTranslation: true, maxConcurrent: 2 };
+  translator.apiKeys = { preferredService: 'mymemory', batchTranslation: true, maxConcurrent: 2, openai: 'sk-test' };
   let autoCalls = 0;
   translator.translateAuto = async () => {
     autoCalls++;
     throw new Error('ECONNRESET blip');
   };
-  translator.translateWithMyMemory = async () => 'fallback-ok';
+  let otherCalls = 0;
+  translator.translateWithMyMemory = async () => {
+    otherCalls++;
+    return 'fallback';
+  };
+  translator.translateWithLLM = translator.translateWithMyMemory;
   const results = await translator.translateBatch(['a', 'b'], 'deepl', 'ko', 'en');
-  assert.deepStrictEqual(results, ['fallback-ok', 'fallback-ok']);
-  assert.strictEqual(autoCalls, 2, 'parallel retry must not re-run the whole translateAuto chain');
+  assert.deepStrictEqual(results, ['a', 'b']);
+  assert.strictEqual(autoCalls, 2, 'parallel path must not re-run translateAuto');
+  assert.strictEqual(otherCalls, 0, 'parallel path must not hand a line to another engine');
 
-  // 폴백 서비스의 쿼터는 전파된다 (원문 유지로 삼키지 않음).
+  // The chosen engine's quota is propagated (never swallowed as original text).
   const quotaT = new EnhancedSubtitleTranslator();
   quotaT.apiKeys = { preferredService: 'mymemory', batchTranslation: true, maxConcurrent: 2 };
   quotaT.translateAuto = async () => {
-    throw new Error('ECONNRESET blip');
-  };
-  quotaT.translateWithMyMemory = async () => {
-    throw new Error('MyMemory daily quota exceeded (status 429)');
+    throw new Error('DeepL quota for this billing period has been exceeded');
   };
   await assert.rejects(
     () => quotaT.translateBatch(['a', 'b'], 'deepl', 'ko', 'en'),
     /API_QUOTA_EXCEEDED/,
-    'quota from parallel fallback must propagate'
+    'quota from the chosen engine must propagate'
   );
-  console.log('[ParallelRetry] parallel retry dedupes chain, propagates quota (ok)');
+  console.log('[ParallelRetry] no engine swap, quota propagates (ok)');
 }
 
 async function runThrottleTiers() {
@@ -5033,6 +5042,7 @@ async function run() {
   await runPostinstallRedirectDrain();
   await runTranslationConfigTests();
   await require('./test-release-safety')();
+  await require('./test-translation-failures')();
   windowLifecycleTests.runWindowLifecycleTests();
   await require('./test-ipc-window')();
   await runLateChildProcessTests();

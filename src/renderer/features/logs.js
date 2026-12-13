@@ -954,6 +954,10 @@ function getLocalizedError(errorMessage) {
     return lang.errorModelIntegrity || errorMessage;
   }
   if (errorMessage.includes('NO_DIALOGUE')) return lang.errorNoDialogue || errorMessage;
+  // The translation engine the user chose rejected its key, or could not be reached at all.
+  const authFailed = String(errorMessage).match(/AUTH_FAILED: ([^()\n]+?)\s*(?:[()]|$)/m);
+  if (authFailed && lang.errorTranslationAuth) return lang.errorTranslationAuth.replace('{provider}', authFailed[1]);
+  if (errorMessage.includes('NETWORK_OFFLINE') && lang.errorTranslationNetwork) return lang.errorTranslationNetwork;
   const unsupported = String(errorMessage).match(/LOCAL_UNSUPPORTED_LANGUAGE: ([\w, -]+)/);
   if (unsupported && lang.errorLocalUnsupportedLanguage) {
     const names = unsupported[1]
