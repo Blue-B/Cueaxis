@@ -3660,6 +3660,69 @@ async function runCancelOneModelDownload() {
   }
 }
 
+async function runSharedModelDownload() {
+  // A job downloading a Whisper model and Get on the Models page for the same model wrote one .partial from two streams
+  // (both then failed the hash check). They now share one download. The user asked for it too, so Stop on the job only
+  // ends the job's wait, whichever of the two started it.
+  const axios = require('axios');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalAdapter = axios.defaults.adapter;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-shared-download-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    let requests = 0;
+    axios.defaults.adapter = async (config) => {
+      requests++;
+      const data = new PassThrough();
+      config.signal?.addEventListener('abort', () => data.destroy(new Error('canceled')), { once: true });
+      setImmediate(() => data.write(Buffer.alloc(1024)));
+      return { status: 200, statusText: 'OK', headers: {}, config, data };
+    };
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitForRequest = async () => {
+      const deadline = Date.now() + 5000;
+      while (!requests && Date.now() < deadline) await sleep(10);
+      assert.strictEqual(requests, 1, 'the download must be running');
+    };
+    let pageResult = null;
+
+    // The job starts it, then Get on the Models page: one download, and Stop leaves it running.
+    const forJob = transcription.downloadModel('tiny', 'job');
+    await waitForRequest();
+    const fromPage = transcription.downloadModel('tiny').then((result) => (pageResult = result));
+    await sleep(50);
+    assert.strictEqual(requests, 1, 'Get must join the running download, not start a second stream');
+    transcription.stop();
+    assert.deepStrictEqual(await forJob, { success: false, error: 'cancelled' });
+    await sleep(50);
+    assert.strictEqual(pageResult, null, 'Stop must leave a download the user asked for running');
+
+    // A job that needs it while it runs joins it too; Stop again ends only the job's wait.
+    transcription.resetStop();
+    const joiningJob = transcription.downloadModel('tiny', 'job');
+    await sleep(50);
+    assert.strictEqual(requests, 1, 'the job must join the running download');
+    transcription.stop();
+    assert.deepStrictEqual(await joiningJob, { success: false, error: 'cancelled' });
+    await sleep(50);
+    assert.strictEqual(pageResult, null);
+    transcription.resetStop();
+    assert.strictEqual(transcription.cancelModelDownload('tiny'), true);
+    await fromPage;
+    assert.deepStrictEqual(pageResult, { success: false, error: 'cancelled' });
+    console.log('[SharedModelDownload] job and Models page share one download; Stop keeps the one you asked for (ok)');
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function runCancelOneModelOutsideNetwork() {
   // A card's Cancel also stops the phases with no network transfer: the hash check of a same-size file, and the gap
   // between two steps. The next step (the download) must not start. Another card's Cancel leaves the flow alone.
@@ -5839,6 +5902,7 @@ async function run() {
   await runModelDownloadAbort();
   await runGgmlInstalledCheckHashes();
   await runCancelOneModelDownload();
+  await runSharedModelDownload();
   await runCancelOneModelOutsideNetwork();
   await runCancelCohereDuringEngineExtraction();
   await runJobKeepsInstallExtraction();

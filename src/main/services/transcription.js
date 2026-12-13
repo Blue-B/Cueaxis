@@ -514,6 +514,12 @@ const cancelledModelKeys = new Set();
 // Models page keeps going, and a job waiting for it only stops waiting (stopWaiters).
 const jobDownloadKeys = new Set();
 const stopWaiters = new Set();
+// Model keys the user also asked for on the Models page (Get, the Sync card). Stop never cancels these, even when a
+// job started the download.
+const userDownloadKeys = new Set();
+// Speech model downloads in flight, one per model: a job and the Models page asking for the same model share it
+// instead of writing the same .partial twice.
+const modelDownloadPromises = new Map();
 
 // Hugging Face LFS metadata is pinned so chunked/proxy responses can be checked
 // without trusting Content-Length. `large` is the upstream large-v1 filename.
@@ -699,7 +705,8 @@ function cancelModelDownload(modelKey) {
 
 function cancelJobDownloads() {
   let cancelled = false;
-  for (const modelKey of jobDownloadKeys) cancelled = cancelModelDownload(modelKey) || cancelled;
+  for (const modelKey of jobDownloadKeys)
+    if (!userDownloadKeys.has(modelKey)) cancelled = cancelModelDownload(modelKey) || cancelled;
   if (cancelled) sendToRenderer('output-update', 'Model download cancelled\n');
   for (const waiter of stopWaiters) waiter();
 }
@@ -4472,14 +4479,37 @@ async function checkModelStatus() {
 }
 
 // owner 'job': the download a file in the queue needs (processing.js), which Stop cancels. Without it the download
-// was started on the Models page and only its card's Cancel stops it.
+// was started on the Models page and only its card's Cancel stops it. A second request for a model already
+// downloading joins that download. Stop cancels it only when the job started it and the user did not ask for it too;
+// otherwise Stop only ends the job's wait.
 async function downloadModel(modelName, owner) {
-  if (owner !== 'job') return downloadModelFiles(modelName);
-  jobDownloadKeys.add(modelName);
+  let download = modelDownloadPromises.get(modelName);
+  const joined = !!download;
+  if (!download) {
+    download = downloadModelFiles(modelName).finally(() => modelDownloadPromises.delete(modelName));
+    modelDownloadPromises.set(modelName, download);
+  }
+  if (owner !== 'job') {
+    userDownloadKeys.add(modelName);
+    try {
+      return await download;
+    } finally {
+      userDownloadKeys.delete(modelName);
+    }
+  }
+  if (!joined) jobDownloadKeys.add(modelName);
+  let onStop;
+  const stopped = new Promise((resolve) => {
+    onStop = () => {
+      if (joined || userDownloadKeys.has(modelName)) resolve({ success: false, error: 'cancelled' });
+    };
+    stopWaiters.add(onStop);
+  });
   try {
-    return await downloadModelFiles(modelName);
+    return await Promise.race([download, stopped]);
   } finally {
-    jobDownloadKeys.delete(modelName);
+    stopWaiters.delete(onStop);
+    if (!joined) jobDownloadKeys.delete(modelName);
   }
 }
 
@@ -4543,6 +4573,7 @@ async function downloadSyncEngine() {
       percent: Math.max(0, Math.min(100, Math.round(percent))),
       ...(stage && { stage }),
     });
+  userDownloadKeys.add('sync');
   try {
     await ensureFasterWhisperAssets(emit);
     return { success: true };
@@ -4554,6 +4585,8 @@ async function downloadSyncEngine() {
     return cancelled
       ? { success: false, error: 'cancelled', userStopped: true }
       : { success: false, error: String(error?.message || error) };
+  } finally {
+    userDownloadKeys.delete('sync');
   }
 }
 
