@@ -151,7 +151,9 @@ function createWindow(app, transcription, checkForUpdates) {
     console.error('[render-process-gone]', JSON.stringify(details));
     errLogger.logError('main:render-process-gone', reason, details);
     if (reason === 'clean-exit' || reason === 'killed') return;
-    transcription.terminateCurrentProcess();
+    // A full stop, not only a kill: a killed engine looks like a crash and would rerun on the next device (or the
+    // single-pass method) hidden from the reloaded window.
+    transcription.stop();
     const now = Date.now();
     rendererReloadTimes = rendererReloadTimes.filter((time) => now - time < 30000);
     rendererReloadTimes.push(now);

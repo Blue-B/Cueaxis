@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('./srt-cleanup');
 const MyMemoryTranslator = require('./mymemory-translator');
+const { getOfflineErrorCode, networkOfflineError, isConnectionBlip } = MyMemoryTranslator;
 const localTranslator = require('./local-translator');
 const { splitSpeakerDash } = require('./speaker-diarization');
 const errLogger = require('./error-logger');
@@ -81,7 +82,7 @@ function openAiReasoning(model) {
 const DEFAULT_SYSTEM_PROMPT = `You are a professional subtitle translator specializing in natural, contextual translation to {{targetLang}}.
 
 CRITICAL RULES:
-1. ALWAYS translate to {{targetLang}} - never use English or other languages
+1. ALWAYS translate to {{targetLang}} - never answer in the source language or any other language
 2. PRESERVE proper names, character names, and place names as-is (don't translate names like "John", "Tokyo", "NASA")
 3. Use natural, conversational {{targetLang}} that native speakers would actually say
 4. Consider the context and tone of the scene
@@ -122,6 +123,21 @@ function renderPrompt(template, vars) {
   return String(template).replace(/\{\{(\w+)\}\}/g, (match, key) => (key in vars ? vars[key] : match));
 }
 
+// In a system prompt the subtitle text itself is not known yet: {{text}} points at the user message instead of being
+// sent to the model literally.
+const SYSTEM_TEXT_PLACEHOLDER = 'the subtitle text in the user message';
+
+// The user's own translation prompt (Settings, or a custom provider's prompt). Most jobs translate in context-aware
+// batches whose system prompt asks for JSON, so the user's prompt is added there as style instructions instead of
+// only reaching the one-line fallback.
+function withUserPrompt(system, userPrompt, targetLang) {
+  const extra = String(userPrompt || '').trim();
+  // The default one-line prompt asks for plain text, which conflicts with the JSON format: it adds nothing here.
+  if (!extra || extra === DEFAULT_SYSTEM_PROMPT.trim()) return system;
+  const rendered = renderPrompt(extra, { targetLang, text: SYSTEM_TEXT_PLACEHOLDER });
+  return `${system}\n\nThe user's translation instructions (follow them, but keep the JSON format above):\n${rendered}`;
+}
+
 // baseUrl 끝 슬래시를 정리해 `${baseUrl}/chat/completions` 조합이 항상 맞게 한다.
 function normalizeBaseUrl(url, fallback) {
   const value = String(url || '').trim() || fallback;
@@ -157,6 +173,98 @@ function isQuotaError(message) {
   if (/\bquota\b|daily limit|too many requests|rate limit/.test(lower)) return true;
   if (lower.includes('resource_exhausted') || lower.includes('api_quota_exceeded')) return true;
   return false;
+}
+
+// A quota that is used up (for the day, the month or the account), as opposed to a per-minute rate limit: waiting a
+// few seconds does not help.
+function isHardQuota(error) {
+  if (error?.response?.status === 456) return true; // DeepL: quota for this billing period
+  const text = `${String(error?.message || error || '')} ${JSON.stringify(error?.response?.data ?? '')}`;
+  return /insufficient_quota|exceeded your current quota|billing period|credit balance|PerDay|per day|daily (?:quota|limit)/i.test(
+    text
+  );
+}
+
+// A rate limit that clears within seconds or a minute (HTTP 429, "too many requests"): wait and try the same engine again.
+function isRateLimited(error) {
+  if (isHardQuota(error)) return false;
+  if (error?.response?.status === 429) return true;
+  return /\b429\b|too many requests|rate limit/i.test(String(error?.message || error || ''));
+}
+
+const MAX_RATE_LIMIT_WAITS = 4;
+// How long to wait before the next try: the server's Retry-After when it sends one, otherwise 2, 4, 8, 16 s.
+function rateLimitWaitMs(error, wait) {
+  const header = error?.response?.headers?.['retry-after'];
+  const seconds = Number(header);
+  if (header !== undefined && header !== '' && Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, 60000);
+  }
+  const at = Date.parse(header);
+  if (!Number.isNaN(at)) return Math.min(Math.max(at - Date.now(), 0), 60000);
+  return Math.min(2000 * 2 ** wait, 30000);
+}
+
+// Errors that fail every remaining line and target language the same way (a rejected key, no connection, a used-up
+// quota, a local model that cannot load or keeps timing out): the job stops with them instead of repeating them.
+const FATAL_TRANSLATION_ERROR_RE =
+  /\b(?:AUTH_FAILED|NETWORK_OFFLINE|LOCAL_TIMEOUT|LOCAL_MODEL_LOAD|LOCAL_MODEL_INTEGRITY)\b|(?:API key|model|base URL) is not configured|does not support the target language|Unknown model id|Not enough disk space/;
+
+// The error to stop with when `error` is fatal (a quota error gets the API_QUOTA_EXCEEDED code), otherwise null.
+function fatalTranslationError(error) {
+  const message = String(error?.message || error || '');
+  // The local engine quotes the subtitle line in these messages; "Flight 429" or "the quota" there is not an API error.
+  if (/^LOCAL_(?:UNTRANSLATED|TEXT_TOO_LONG)\b/.test(message)) return null;
+  if (isQuotaError(message)) {
+    return message.includes('API_QUOTA_EXCEEDED')
+      ? error
+      : new Error(`API_QUOTA_EXCEEDED: ${message}`, { cause: error });
+  }
+  if (FATAL_TRANSLATION_ERROR_RE.test(message)) return error;
+  if (getOfflineErrorCode(error)) return networkOfflineError(error);
+  return null;
+}
+
+function isFatalTranslationError(error) {
+  return fatalTranslationError(error) !== null;
+}
+
+// The provider refused the key: 401/403, Gemini's 400 API_KEY_INVALID, or deepl-node's AuthorizationError. A 403 for
+// one flagged line (moderation) or for the region is not about the key: only that line fails.
+function isKeyRejected(error) {
+  const status = error?.response?.status;
+  const body = JSON.stringify(error?.response?.data ?? '');
+  return (
+    status === 401 ||
+    (status === 403 && !/moderation|flagged|unsupported_country|region|territory/i.test(body)) ||
+    (status === 400 && /API_KEY_INVALID|API key not valid/i.test(JSON.stringify(error.response?.data || ''))) ||
+    /Authorization failure/i.test(String(error?.message || ''))
+  );
+}
+
+// A failure of the engine the user chose, with a code the app explains: AUTH_FAILED when the key is rejected,
+// NETWORK_OFFLINE, API_QUOTA_EXCEEDED. Other errors stay as they are.
+function engineFailure(error, engine, hasApiKey = true) {
+  // translateWithRetry's NETWORK_OFFLINE keeps the connection error as its cause: named again with the engine here.
+  if (getOfflineErrorCode(error)) return networkOfflineError(error, engine);
+  const message = String(error?.message || error || '');
+  if (/^(?:AUTH_FAILED|NETWORK_OFFLINE|API_QUOTA_EXCEEDED)\b/.test(message)) return error;
+  const status = error?.response?.status;
+  if (hasApiKey && isKeyRejected(error)) {
+    return new Error(`AUTH_FAILED: ${engine}${status ? ` (HTTP ${status})` : ''}`, { cause: error });
+  }
+  return fatalTranslationError(error) || error;
+}
+
+// Removes one pair of quotes or brackets only when it wraps the whole text: 彼は「はい」 and the boys' keep theirs.
+const WRAPPING_QUOTE_PAIRS = { '"': '"', "'": "'", '「': '」', '『': '』', '\u201C': '\u201D', '\u2018': '\u2019' };
+function stripWrappingQuotes(text) {
+  const value = String(text ?? '').trim();
+  const close = WRAPPING_QUOTE_PAIRS[value[0]];
+  if (close && value.length > 1 && value.endsWith(close) && !value.slice(1, -1).includes(close)) {
+    return value.slice(1, -1).trim();
+  }
+  return value;
 }
 
 // 공식 OpenAI와 OpenAI 호환 서버는 받는 파라미터가 달라서 호스트로 갈라준다.
@@ -567,13 +675,18 @@ class EnhancedSubtitleTranslator {
   // Translation with retry (재시도 로직)
   async translateWithRetry(translateFn, text, maxRetries = this.maxRetries) {
     let lastError;
+    let waitMs = null; // set by a rate limit: how long to wait before the next try
+    let rateLimitWaits = 0;
+    let blipRetried = false;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
       try {
-        if (attempt > 0) {
-          await this.sleep(1000 * Math.pow(2, attempt)); // exponential backoff (지수 백오프)
+        if (waitMs !== null || attempt > 0) {
+          await this.sleep(waitMs ?? 1000 * Math.pow(2, attempt)); // exponential backoff (지수 백오프)
+          this.throwIfAborted();
         }
+        waitMs = null;
         const result = await translateFn(text);
         this.throwIfAborted();
         return result;
@@ -582,6 +695,21 @@ class EnhancedSubtitleTranslator {
         if (String(error?.message || error).includes('ABORTED')) throw error;
         lastError = error;
         this.logError(`Translation attempt ${attempt + 1}/${maxRetries} failed`, error);
+        // No connection at all: retrying every line with backoff would take minutes per line. A one-off DNS
+        // "try again" or TLS reset gets one more try first.
+        if (getOfflineErrorCode(error)) {
+          if (!isConnectionBlip(error) || blipRetried) throw networkOfflineError(error);
+          blipRetried = true;
+          continue;
+        }
+        // A per-minute rate limit clears by itself: wait (Retry-After when sent) and try the same engine again.
+        // These waits do not count as attempts; a used-up quota is not a rate limit and stops below.
+        if (isRateLimited(error) && rateLimitWaits < MAX_RATE_LIMIT_WAITS) {
+          waitMs = rateLimitWaitMs(error, rateLimitWaits++);
+          console.warn(`[Rate limit] waiting ${Math.round(waitMs / 1000)} s before trying again`);
+          attempt--;
+          continue;
+        }
 
         // Do not retry on permanent errors (영구적 오류는 재시도 안함)
         // LOW-1: isQuotaError와 판정을 통일한다 — 소문자 'daily limit'/'rate
@@ -591,6 +719,7 @@ class EnhancedSubtitleTranslator {
         if (
           error.message.includes('401') ||
           error.message.includes('403') ||
+          isKeyRejected(error) ||
           isQuotaError(error.message) ||
           // MyMemory 영구 오류(입력/설정 오류)도 즉시 전파
           error.message.includes('permanent, not retried')
@@ -602,6 +731,31 @@ class EnhancedSubtitleTranslator {
     }
 
     throw lastError;
+  }
+
+  // One request of a batch, tried again after a per-minute rate limit (429) or a one-off connection blip. Anything
+  // else, and a rate limit that outlasts the waits, is passed on.
+  async requestWithRateLimitRetry(request) {
+    let waits = 0;
+    let blipRetried = false;
+    for (;;) {
+      try {
+        return await request();
+      } catch (error) {
+        this.throwIfAborted();
+        if (isConnectionBlip(error) && !blipRetried) {
+          blipRetried = true;
+          await this.sleep(1000);
+          this.throwIfAborted();
+          continue;
+        }
+        if (!isRateLimited(error) || waits >= MAX_RATE_LIMIT_WAITS) throw error;
+        const ms = rateLimitWaitMs(error, waits++);
+        console.warn(`[Rate limit] waiting ${Math.round(ms / 1000)} s before trying the batch again`);
+        await this.sleep(ms);
+        this.throwIfAborted();
+      }
+    }
   }
 
   // Improved DeepL translation (개선된 DeepL 번역)
@@ -638,8 +792,7 @@ class EnhancedSubtitleTranslator {
       );
       let translation = result.text;
 
-      // 따옴표 제거 (앞뒤로 있는 따옴표들 제거)
-      translation = translation.replace(/^["'"'「」『』]+|["'"'「」『』]+$/g, '');
+      translation = stripWrappingQuotes(translation);
 
       const duration = Date.now() - startTime;
 
@@ -757,16 +910,38 @@ class EnhancedSubtitleTranslator {
     };
     const headers = authHeaders[provider.format] || authHeaders.openai;
 
-    const response = await axios.get(`${provider.baseUrl}/models`, { headers, timeout: 15000 });
-
     // OpenAI · Anthropic 은 {data:[{id}]}, Gemini 는 {models:[{name:'models/<id>'}]} 로 돌려준다.
-    const raw = [response.data?.data, response.data?.models].find(Array.isArray) || [];
+    // Gemini (pageSize/pageToken, 50 per page by default) and Anthropic (limit/after_id, 20 by default) page their lists.
+    const raw = [];
+    let params =
+      provider.format === 'gemini' ? { pageSize: 1000 } : provider.format === 'anthropic' ? { limit: 1000 } : {};
+    for (let page = 0; page < 20 && params; page++) {
+      const response = await axios.get(`${provider.baseUrl}/models`, { headers, params, timeout: 15000 });
+      const data = response.data || {};
+      raw.push(...([data.data, data.models].find(Array.isArray) || []));
+      if (provider.format === 'gemini' && data.nextPageToken && data.nextPageToken !== params.pageToken) {
+        params = { pageSize: 1000, pageToken: data.nextPageToken };
+      } else if (provider.format === 'anthropic' && data.has_more && data.last_id && data.last_id !== params.after_id) {
+        params = { limit: 1000, after_id: data.last_id };
+      } else {
+        params = null;
+      }
+    }
 
     const modelId = (entry) => {
       if (typeof entry === 'string') return entry;
       return String(entry?.id || entry?.name || '').replace(/^models\//, '');
     };
     const compatible = raw.filter((entry) => {
+      // The official OpenAI list also has embedding, speech, image and moderation models: keep the chat models.
+      // OpenAI-compatible servers name their models freely, so their lists stay whole.
+      if (provider.format === 'openai' && isOfficialOpenAI(provider.baseUrl)) {
+        const id = modelId(entry).toLowerCase();
+        return (
+          /^(?:ft:)?(?:gpt|o\d|chatgpt)/.test(id) &&
+          !/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe|image|instruct/.test(id)
+        );
+      }
       if (provider.format !== 'gemini') return true;
       const id = modelId(entry).toLowerCase();
       return (
@@ -895,7 +1070,10 @@ class EnhancedSubtitleTranslator {
     await this.throttleRequest(provider.format);
 
     const startTime = Date.now();
-    const system = renderPrompt(provider.prompt || DEFAULT_SYSTEM_PROMPT, { targetLang });
+    const system = renderPrompt(provider.prompt || DEFAULT_SYSTEM_PROMPT, {
+      targetLang,
+      text: SYSTEM_TEXT_PLACEHOLDER,
+    });
     const user = renderPrompt(DEFAULT_USER_PROMPT, { targetLang, text });
     // 소스 언어가 명시되면 자동 감지 대신 그 언어를 전달한다.
     const userPrompt =
@@ -963,8 +1141,7 @@ class EnhancedSubtitleTranslator {
       let result = await this.myMemoryTranslator.translate(text, sourceLang, targetLang, this._requestAbort?.signal);
       this.throwIfAborted();
 
-      // 따옴표 제거 (앞뒤로 있는 따옴표들 제거)
-      result = result.replace(/^["'"'「」『』]+|["'"'「」『』]+$/g, '');
+      result = stripWrappingQuotes(result);
 
       // 결과 캐시
       this.setCachedTranslation(text, 'mymemory', targetLang, result, sourceLang);
@@ -1016,13 +1193,17 @@ class EnhancedSubtitleTranslator {
     ];
 
     const uniqueMethods = methods.filter((m, i, a) => a.findIndex((x) => x.name === m.name) === i);
+    // The engine the user chose is the only one used: its failure is reported, never handed to another service
+    // (which would also send the subtitles to a service the user did not pick). Only a call without a method falls back.
+    const explicit = !!method;
+    const candidates = explicit ? uniqueMethods.slice(0, 1) : uniqueMethods;
 
     // 쿼터는 서비스별 독립이라 한 서비스(예: MyMemory)의 쿼터가 다른 서비스(DeepL/LLM)
     // 시도를 막으면 안 된다. 루프는 계속 돌고, 마지막 쿼터 에러를 기억해두었다가
     // 전 서비스가 실패한 경우에만 최종 폴백 전에 전파한다. 다른 서비스가 성공하면
     // 그 결과가 우선 반환되므로 쿼터는 자연히 무시된다.
     let lastQuotaError = null;
-    for (const m of uniqueMethods) {
+    for (const m of candidates) {
       try {
         switch (m.name) {
           case 'mymemory':
@@ -1037,6 +1218,13 @@ class EnhancedSubtitleTranslator {
                 text
               );
             }
+            if (explicit) {
+              throw new Error(
+                m.lang
+                  ? 'DeepL API key is not configured.'
+                  : `DeepL does not support the target language: ${targetLanguage}`
+              );
+            }
             break;
           default: {
             // chatgpt · gemini · claude · custom:<id> 는 모두 같은 LLM 경로를 탄다.
@@ -1044,12 +1232,18 @@ class EnhancedSubtitleTranslator {
             if (provider && provider.apiKey && provider.model && provider.baseUrl) {
               return await this.translateWithRetry((t) => this.translateWithLLM(t, m.lang, provider, sourceLang), text);
             }
+            if (explicit) {
+              if (!provider) throw new Error(`Unknown translation method: ${m.name}`);
+              const missing = !provider.apiKey ? 'API key' : !provider.model ? 'model' : 'base URL';
+              throw new Error(`${provider.label} ${missing} is not configured.`);
+            }
             break;
           }
         }
       } catch (err) {
         this.throwIfAborted();
         console.error(`[${m.name} Translation Failed] ${err.message}`);
+        if (explicit) throw engineFailure(err, this.engineName(m.name), m.name !== 'mymemory');
 
         // 429/쿼터 초과면 즉시 중단하지 않고 다음 서비스로 넘어간다 (F2).
         const is429Error = isQuotaError(err.message);
@@ -1091,6 +1285,12 @@ class EnhancedSubtitleTranslator {
       // 정말 모든 방법이 실패한 경우에만 원문 반환
       return text;
     }
+  }
+
+  // The engine's name in AUTH_FAILED / NETWORK_OFFLINE messages: the user sees it next to "check the key".
+  engineName(method) {
+    const names = { mymemory: 'MyMemory', deepl: 'DeepL', chatgpt: 'OpenAI', gemini: 'Gemini', claude: 'Claude' };
+    return names[method] || this.resolveProvider(method)?.label || String(method);
   }
 
   mapToDeepLLang(targetLang) {
@@ -1177,13 +1377,15 @@ class EnhancedSubtitleTranslator {
     return parseContextAwareJsonText(content);
   }
 
-  buildContextAwarePrompt(batch, targetLang, context) {
+  buildContextAwarePrompt(batch, targetLang, context, sourceLang = null) {
     const lines = batch.map((text, index) => `#${index + 1}\n<subtitle>${text}</subtitle>`).join('\n\n');
     const previousSummary = context.summary || 'None yet.';
     const glossary =
       context.glossary && Object.keys(context.glossary).length > 0 ? JSON.stringify(context.glossary, null, 2) : '{}';
 
-    return `Translate the following subtitle lines to ${targetLang}.
+    // The source language the user chose (not auto) is named, as the one-line path does.
+    const source = sourceLang && sourceLang !== 'auto' ? ` from ${this.mapToHumanLang(sourceLang)}` : '';
+    return `Translate the following subtitle lines${source} to ${targetLang}.
 
 Rules:
 - Return STRICT JSON only. No markdown, no explanation.
@@ -1227,22 +1429,22 @@ ${lines}`;
   }
 
   sanitizeTranslationText(text) {
-    return String(text || '')
-      .trim()
-      .replace(/^["'"'「」『』]+|["'"'「」『』]+$/g, '');
+    return stripWrappingQuotes(text || '');
   }
 
-  async translateContextAwareChunk(batch, method, targetLang, context) {
+  async translateContextAwareChunk(batch, method, targetLang, context, sourceLang = null) {
     const provider = this.resolveProvider(method);
     if (!provider) {
       throw new Error(`Context-aware translation is not supported for method: ${method}`);
     }
 
     const humanTargetLang = this.mapToHumanLang(targetLang || 'ko');
-    const prompt = this.buildContextAwarePrompt(batch, humanTargetLang, context);
-    const system = renderPrompt(provider.contextPrompt || DEFAULT_CONTEXT_SYSTEM_PROMPT, {
-      targetLang: humanTargetLang,
-    });
+    const prompt = this.buildContextAwarePrompt(batch, humanTargetLang, context, sourceLang);
+    const system = withUserPrompt(
+      renderPrompt(provider.contextPrompt || DEFAULT_CONTEXT_SYSTEM_PROMPT, { targetLang: humanTargetLang }),
+      provider.prompt,
+      humanTargetLang
+    );
 
     const { content } = await this.callLLM(provider, {
       system,
@@ -1286,7 +1488,9 @@ ${lines}`;
         // (getCachedTranslation(ctx:1)은 여기서 호출하지 않음 — 회귀 방지)
         // MED-4: 컨텍스트 배치도 선택된 공급자 티어의 스로틀 간격을 따른다.
         await this.throttleRequest(this.resolveProvider(selectedMethod)?.format || 'llm');
-        const parsed = await this.translateContextAwareChunk(batch, selectedMethod, targetLang, context);
+        const parsed = await this.requestWithRateLimitRetry(() =>
+          this.translateContextAwareChunk(batch, selectedMethod, targetLang, context, _sourceLang)
+        );
         const translations = Array.isArray(parsed.translations) ? parsed.translations : [];
 
         if (translations.length !== batch.length) {
@@ -1319,6 +1523,9 @@ ${lines}`;
       } catch (error) {
         this.throwIfAborted();
         console.error(`[Context-Aware Failed] batch ${Math.floor(start / batchSize) + 1}: ${error.message}`);
+        // A rejected key, no connection or a used-up quota fails every line too: stop instead of retrying per line.
+        const failure = engineFailure(error, this.engineName(selectedMethod));
+        if (isFatalTranslationError(failure)) throw failure;
         console.log('[Context-Aware Fallback] Falling back to per-line translation for this batch');
 
         for (const text of batch) {
@@ -1327,11 +1534,8 @@ ${lines}`;
             results.push(fallback);
           } catch (fallbackErr) {
             this.throwIfAborted();
-            // 429/할당량 초과는 폴백을 계속해도 의미가 없으므로 즉시 중지한다.
-            // (isQuotaError로 통일 — 다른 재시도 경로와 같은 판정을 쓴다)
-            if (isQuotaError(fallbackErr)) {
-              throw fallbackErr;
-            }
+            const fatal = fatalTranslationError(fallbackErr);
+            if (fatal) throw fatal;
             results.push(text); // 폴백 실패 시 원문 유지 (기존 passthrough 안전망과 동일)
           }
         }
@@ -1412,14 +1616,10 @@ ${lines}`;
               `[Batch Failed] ${i + 1}/${texts.length}: "${texts[i].substring(0, 40)}..." - ${error.message}`
             );
 
-            // 429/할당량 초과는 폴백을 계속해도 의미가 없으므로 즉시 중지한다.
-            // (병렬 경로와 동일 판정 — 직렬 경로도 같은 규칙으로 동작하게 한다)
-            if (isQuotaError(error)) {
-              throw new Error('API_QUOTA_EXCEEDED: ' + String(error?.message || error));
-            }
+            // A rejected key, no connection or a used-up quota fails every other line too: stop now.
+            const fatal = fatalTranslationError(error);
+            if (fatal) throw fatal;
 
-            // 실패한 텍스트에 대해 더 적극적인 재시도 (2회)
-            let retryResult = texts[i]; // 기본값은 원문
             // 로컬(오프라인)을 고른 경우 온라인 API(mymemory/chatgpt)로 폴백하지 않는다.
             // 사용자 의도(오프라인)와 프라이버시를 존중하고, 잘못된 API 키/할당량 에러도 안 뜨게 한다.
             // 원문 유지 → translateSRTContent의 passthrough 안전망이 명확한 에러로 처리한다.
@@ -1445,70 +1645,10 @@ ${lines}`;
               localTranslator.notifyUser(
                 `로컬 번역: 번역하지 못한 줄은 원문 그대로 둡니다 (${i + 1}/${texts.length} "${texts[i].substring(0, 40)}")`
               );
-            } else {
-              // 재시도는 translateAuto(전체 폴백 체인: 선호+mymemory+deepl+LLM)를
-              // 재호출하지 않는다 — 실패한 줄에 대해 구체적 폴백 서비스만 1회 직접
-              // 호출한다. translateAuto를 재호출하면 이미 실패한 유료 서비스
-              // (DeepL/LLM)까지 다시 호출돼 과청구가 난다 (P1).
-              const retryCandidates = [];
-              if (preferredMethod !== 'mymemory') retryCandidates.push('mymemory');
-              if (preferredMethod !== 'chatgpt' && this.resolveProvider('chatgpt')?.apiKey) {
-                retryCandidates.push('chatgpt');
-              }
-              // 이미 파이프라인이 전 서비스를 다 돌았거나 재시도 후보가 없으면
-              // 재시도 없이 원문 유지로 넘어간다.
-              for (const fallbackMethod of retryCandidates) {
-                // 사용자가 중지한 뒤에는 유료 API를 다시 호출하지 않는다 (F4).
-                if (this._aborted) {
-                  retryResult = texts[i];
-                  break;
-                }
-                try {
-                  console.log(`[Retry] ${i + 1}/${texts.length}: ${fallbackMethod}...`);
-                  await new Promise((resolve) => setTimeout(resolve, 1000)); // 1초 지연
-                  if (this._aborted) {
-                    retryResult = texts[i];
-                    break;
-                  }
-                  if (fallbackMethod === 'mymemory') {
-                    retryResult = await this.translateWithRetry((t) => {
-                      if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
-                      return this.translateWithMyMemory(
-                        t,
-                        targetLang === 'KO' ? 'ko' : targetLang.toLowerCase(),
-                        _sourceLang || 'auto'
-                      );
-                    }, texts[i]);
-                  } else {
-                    const provider = this.resolveProvider('chatgpt');
-                    retryResult = await this.translateWithRetry((t) => {
-                      if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
-                      return this.translateWithLLM(
-                        t,
-                        this.mapToHumanLang ? this.mapToHumanLang(targetLang) : targetLang,
-                        provider,
-                        _sourceLang
-                      );
-                    }, texts[i]);
-                  }
-                  console.log(`[Retry Success] ${i + 1}/${texts.length}`);
-                  break; // 성공하면 재시도 중단
-                } catch (retryError) {
-                  console.error(`[Retry Failed] ${i + 1}/${texts.length}: ${retryError.message}`);
-                  // 폴백 서비스(MyMemory/chatgpt)도 429를 던지면 재시도를 계속해도 의미 없다.
-                  if (isQuotaError(retryError)) {
-                    throw new Error('API_QUOTA_EXCEEDED: ' + String(retryError?.message || retryError));
-                  }
-                  if (String(retryError?.message || '').includes('ABORTED')) {
-                    retryResult = texts[i];
-                    break;
-                  }
-                  retryResult = texts[i]; // 마지막 실패 시 원문 유지
-                }
-              }
             }
-
-            results.push(retryResult);
+            // Online engines are not swapped either: translateAuto already retried the chosen engine, and the line
+            // keeps its original text (translateSRTContent fails the file when too many lines stay untranslated).
+            results.push(texts[i]);
           }
         }
         if (localResults && !(await localResults.next()).done) {
@@ -1534,7 +1674,7 @@ ${lines}`;
 
     const results = [];
     const maxConcurrent = this.apiKeys.maxConcurrent;
-    let shouldStop = false; // 429 에러 시 중지 플래그
+    let shouldStop = false; // set by a fatal error (quota, rejected key, no connection)
 
     // 동시 처리 제한
     for (let i = 0; i < batches.length; i += maxConcurrent) {
@@ -1596,72 +1736,16 @@ ${lines}`;
           } catch (error) {
             console.error(`[Parallel Failed] ${currentIndex}/${texts.length}: ${error.message}`);
 
-            // 429 에러 (할당량 초과) 체크 - 심각한 에러이므로 즉시 중지
-            // (isQuotaError로 통일: daily limit/rate limit/api_quota_exceeded/resource_exhausted 포함)
-            const is429Error = isQuotaError(error?.message || error);
-
-            if (is429Error) {
-              console.error(`[Rate Limit] API quota exceeded - stopping translation`);
-              shouldStop = true; // 중지 플래그 설정
-              // 429 에러를 상위로 전파하여 번역 중지
-              throw new Error('API_QUOTA_EXCEEDED: ' + error.message);
+            // A rejected key, no connection or a used-up quota fails every other line too: stop every batch now.
+            const fatal = fatalTranslationError(error);
+            if (fatal) {
+              console.error(`[Translation] Stopping: ${fatal.message}`);
+              shouldStop = true;
+              throw fatal;
             }
-
-            // 다른 실패한 텍스트에 대해 재시도 (1회): HIGH-2 — translateAuto
-            // (전체 폴백 체인)를 재호출하지 않고, 직렬 경로와 동일하게 폴백
-            // 서비스(mymemory → chatgpt)만 직접 호출한다. translateAuto를
-            // 재호출하면 이미 실패한 유료 서비스(DeepL/LLM)까지 다시 호출돼
-            // 과청구가 난다 (P1).
-            let retryResult = text; // 기본값은 원문
-            const retryCandidates = [];
-            if (preferredMethod !== 'mymemory') retryCandidates.push('mymemory');
-            if (preferredMethod !== 'chatgpt' && this.resolveProvider('chatgpt')?.apiKey) {
-              retryCandidates.push('chatgpt');
-            }
-            for (const fallbackMethod of retryCandidates) {
-              // 사용자가 중지한 뒤에는 API를 다시 호출하지 않는다 (F4).
-              if (this._aborted) break;
-              try {
-                console.log(`[Parallel Retry] ${currentIndex}/${texts.length}: ${fallbackMethod}...`);
-                await new Promise((resolve) => setTimeout(resolve, 1000)); // 1초 대기
-                if (this._aborted) break;
-                if (fallbackMethod === 'mymemory') {
-                  retryResult = await this.translateWithRetry((t) => {
-                    if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
-                    return this.translateWithMyMemory(
-                      t,
-                      targetLang === 'KO' ? 'ko' : targetLang.toLowerCase(),
-                      _sourceLang || 'auto'
-                    );
-                  }, text);
-                } else {
-                  const provider = this.resolveProvider('chatgpt');
-                  retryResult = await this.translateWithRetry((t) => {
-                    if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
-                    return this.translateWithLLM(
-                      t,
-                      this.mapToHumanLang ? this.mapToHumanLang(targetLang) : targetLang,
-                      provider,
-                      _sourceLang
-                    );
-                  }, text);
-                }
-                console.log(`[Parallel Retry Success] ${currentIndex}/${texts.length}`);
-                break; // 성공하면 재시도 중단
-              } catch (retryError) {
-                console.error(
-                  `[Parallel Retry Failed] ${currentIndex}/${texts.length}: ${retryError.message} - keeping original`
-                );
-                // 폴백 서비스(MyMemory/chatgpt)도 429를 던지면 재시도를 계속해도 의미 없다.
-                if (isQuotaError(retryError)) {
-                  throw new Error('API_QUOTA_EXCEEDED: ' + String(retryError?.message || retryError));
-                }
-                if (String(retryError?.message || '').includes('ABORTED')) break;
-                retryResult = text; // 마지막 실패 시 원문 유지
-              }
-            }
-
-            batchResults.push(retryResult);
+            // The engine is not swapped: translateAuto already retried the chosen engine, so the line keeps its
+            // original text (translateSRTContent fails the file when too many lines stay untranslated).
+            batchResults.push(text);
           }
         }
         return batchResults;
@@ -1871,9 +1955,9 @@ ${lines}`;
     const speakerDash = /^(ko|ja|zh)/i.test(targetLang || '') ? '-' : '- ';
     for (let k = 0; k < translatedTexts.length; k++) {
       const index = textIndices[k];
-      translatedLines[index] = speakerStarts.has(k)
-        ? `${speakerDash}${splitSpeakerDash(translatedTexts[k]).text}`
-        : translatedTexts[k];
+      // One line per cue, as the source was sent: a blank line inside a cue would end the SRT block early.
+      const text = translatedTexts[k].trim().replace(/\s*\n\s*/g, ' ');
+      translatedLines[index] = speakerStarts.has(k) ? `${speakerDash}${splitSpeakerDash(text).text}` : text;
     }
     // The batches reported their progress as they came back: one closing event, not one per line all at once.
     if (progressCallback && textsToTranslate.length) {
@@ -2110,3 +2194,4 @@ module.exports.PROVIDER_MODEL_PRESETS = PROVIDER_MODEL_PRESETS;
 module.exports.migrateModelId = migrateModelId;
 module.exports.openAiReasoning = openAiReasoning;
 module.exports.PROVIDER_FORMATS = PROVIDER_FORMATS;
+module.exports.isFatalTranslationError = isFatalTranslationError;

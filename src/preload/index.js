@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return ipcRenderer.invoke('download-model', modelName);
   },
   // Whisper GGML 다운로드 취소
-  whisperModelCancel: () => ipcRenderer.invoke('whisper-model-cancel'),
+  whisperModelCancel: (modelKey) => ipcRenderer.invoke('whisper-model-cancel', modelKey),
 
   // Whisper 모델 삭제
   deleteWhisperModel: (modelName) => {
@@ -59,6 +59,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openFolder: (folderPath) => {
     return ipcRenderer.invoke('open-folder', folderPath);
   },
+
+  // A subtitle or media file from History, in its default app (only those file types)
+  openMediaFile: (filePath) => ipcRenderer.invoke('open-media-file', filePath),
 
   // 만들어진 .srt 자막 파일의 텍스트 (처리 화면의 자막 문서가 읽는다)
   readSrtText: (filePath) => {

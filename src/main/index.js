@@ -6,6 +6,7 @@ const SOURCE_ROOT = path.resolve(__dirname, '../..');
 let mainWindow = null;
 let cleaningUp = false;
 let quitRequested = false;
+let relaunchAfterQuit = false;
 
 try {
   app.setName('Cueaxis');
@@ -35,6 +36,35 @@ try {
   require('./services/data-folder').migrateModelFolders(app.getPath('userData'));
 } catch (error) {
   console.warn('[Portable] Failed to redirect userData:', error.message);
+}
+
+// One app per data folder (the lock is kept in userData). A second copy would download the same update and model files
+// over the first one's, and while it runs the update cannot rename the app folder. Opening it again shows the window.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+}
+app.on('second-instance', () => {
+  // Opened again while this one is closing (its clean-up can take some seconds): start once more after quitting,
+  // instead of the new copy giving way to one that is about to go.
+  if (cleaningUp || quitRequested || !mainWindow || mainWindow.isDestroyed()) {
+    relaunchAfterQuit = true;
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
+// Started from Explorer, the working directory is the app folder, and every program the app starts without its own
+// (a browser opened for a link, for example) inherits it. Windows cannot rename a folder that is in use as a working
+// directory, so an update could not swap the app folder while such a program stays open. Nothing here uses the cwd.
+if (process.platform === 'win32' && app.isPackaged) {
+  try {
+    // System32: always there and not writable by the user, unlike %TEMP% (a working directory is in the DLL search).
+    process.chdir(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'));
+  } catch (error) {
+    console.warn('[App] Could not leave the app folder as working directory:', error.message);
+  }
 }
 
 // Portable userData must be selected before loading services: translator and model
@@ -155,7 +185,10 @@ app.whenReady().then(async () => {
   }
   // 로컬 번역(CUDA)이 처음 초기화되기 전에 저장된 GPU 지정을 적용한다.
   try {
-    transcription.applyGpuSelection(transcription.translator.loadApiKeys()?.selectedDevice);
+    // The translator was built when this module loaded, before `ready`; on Windows safeStorage cannot decrypt until
+    // then, so it held the defaults (statistics and update download on, no API keys). Read the saved settings again.
+    transcription.translator.apiKeys = transcription.translator.loadApiKeys();
+    transcription.applyGpuSelection(transcription.translator.apiKeys?.selectedDevice);
   } catch (error) {
     console.warn('[GPU] Failed to apply saved GPU selection:', error.message);
   }
@@ -166,7 +199,9 @@ app.whenReady().then(async () => {
   transcription.warmGpuInfo().then(() => cudaPackInstance().start());
   openMainWindow();
   if (process.platform === 'win32' && app.isPackaged) {
-    appUpdater.cleanupLeftovers(path.dirname(process.execPath)).catch(() => {});
+    // The swap helper decides 10 s after starting this version whether to roll back to the old folder; removing that
+    // folder before then would leave nothing to roll back to.
+    setTimeout(() => appUpdater.cleanupLeftovers(path.dirname(process.execPath)).catch(() => {}), 60_000).unref?.();
   }
 });
 
@@ -196,6 +231,8 @@ app.on('before-quit', (event) => {
   ]).finally(() => {
     cleaningUp = false;
     quitRequested = true;
+    // An update swap restarts the app itself; otherwise a launch during clean-up gets its window now.
+    if (relaunchAfterQuit && !appUpdater.isApplying?.()) app.relaunch();
     app.quit();
   });
 });

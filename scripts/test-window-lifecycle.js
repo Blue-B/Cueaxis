@@ -17,6 +17,9 @@ function runWindowLifecycleTests() {
     }
     loadFile() {}
     setMenuBarVisibility() {}
+    isDestroyed() {
+      return false;
+    }
   }
 
   const filename = path.join(__dirname, '../src/main/window.js');
@@ -36,7 +39,11 @@ function runWindowLifecycleTests() {
 
   let serviceWindow = null;
   let cleanupCalls = 0;
+  let stopCalls = 0;
   const transcription = {
+    stop() {
+      stopCalls++;
+    },
     setMainWindow(window) {
       serviceWindow = window;
     },
@@ -55,6 +62,15 @@ function runWindowLifecycleTests() {
   reopened.emit('closed');
   assert.strictEqual(cleanupCalls, 2);
   console.log('[WindowLifecycle] close clears service reference; reopen binds the new window (ok)');
+
+  // A renderer crash stops the job (stop flag set), so the killed engine is not rerun on the next device unseen.
+  const crashed = create();
+  crashed.webContents.reload = () => {};
+  crashed.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+  assert.strictEqual(stopCalls, 1, 'a renderer crash must stop the transcription job');
+  crashed.webContents.emit('render-process-gone', {}, { reason: 'clean-exit' });
+  assert.strictEqual(stopCalls, 1, 'a clean exit stops nothing');
+  console.log('[WindowLifecycle] renderer crash stops the running job (ok)');
 
   const { isTrustedIpcSender } = testModule.exports;
   const { pathToFileURL } = require('url');

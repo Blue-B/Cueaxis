@@ -3,6 +3,8 @@
 function applyTranslationResult(file, result) {
   if (typeof clearDownloadPhase === 'function' && (file.dlText || _downloadPhase)) clearDownloadPhase(file);
   file.failedLangs = result.failedLangs || [];
+  // A retry translates every language without a saved file (a stop or a fatal error leaves some never started).
+  file.pendingLangs = result.pendingLangs || file.failedLangs;
   file.partial = file.failedLangs.length > 0 && Object.keys({ ...file.outputs, ...result.outputs }).length > 0;
   file.outputs = { ...file.outputs, ...result.outputs };
   file.outputPaths = [...new Set([...(file.outputPaths || []), ...(result.outputPaths || [])])];
@@ -34,6 +36,22 @@ function failureLogText(raw) {
   return text === d.errorGenericFriendly ? `${text} (${detail})` : text;
 }
 
+// Some target languages failed: which ones, how many succeeded, and each language's own reason.
+function logPartialTranslation(result) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const failed = result.failedLangs || [];
+  // Every language that has its file, including ones skipped because the file was already there.
+  const done = Object.keys(result.outputs || {}).length || result.outputPaths?.length || 0;
+  const counts = (d.translationLangsSucceeded || '({done}/{total})')
+    .replace('{done}', done)
+    .replace('{total}', failed.length + done);
+  addOutput(`${d.translationFailed}${failed.join(', ')} ${counts}\n`);
+  for (const lang of failed) {
+    const reason = result.errors?.[lang];
+    if (reason) addOutput(`${(d.langNames || I18N.ko.langNames)[lang] || lang}: ${getLocalizedError(reason)}\n`);
+  }
+}
+
 // Every file of the batch failed: one failed file says its own reason; failures in translation say what to check for the
 // translation engine; otherwise a plain "none of the files could be made".
 function allFailedMessage() {
@@ -59,7 +77,7 @@ function translationRequest(file, input, method, language, speakerDashes, transc
     file.retryTranslation && file.translationOptions
       ? {
           ...file.translationOptions,
-          targetLangs: [...file.failedLangs],
+          targetLangs: [...(file.pendingLangs?.length ? file.pendingLangs : file.failedLangs)],
           // The "also save the original" choice as it is now, not as it was on the first try.
           removeOriginal: !!file.translationOptions.playerPath && !isSaveOriginalOn(),
         }
@@ -70,8 +88,13 @@ function translationRequest(file, input, method, language, speakerDashes, transc
           // Only a transcript this run wrote can be removed; an SRT the user added is never touched.
           removeOriginal: !!transcript && !isSaveOriginalOn(),
           sourceLang: language === 'auto' ? null : language,
+          // The language the subtitles are in: a target equal to it is saved as a copy instead of translated.
+          spokenLang: transcript?.language || (language === 'auto' ? null : language),
           device: document.getElementById('deviceSelect')?.value || 'auto',
-          localModelId: typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null,
+          // The model fixed when the file started (its download was agreed to then), not the one selected now.
+          localModelId:
+            file.localModelAtStart ||
+            (typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null),
           localProcessingMode: document.getElementById('localProcessingSelect')?.value || 'sequential',
           speakerDashes,
           outputOptions: getOutputOptions(),
@@ -186,11 +209,15 @@ async function continueProcessing() {
     'none';
   // 화자 '-' 설정도 시작 시점 값을 추출과 번역에 똑같이 쓴다(도중에 토글을 바꿔도 한 작업 안에서는 일관).
   const speakerDashesAtStart = localStorage.getItem('speakerDashes') === 'true';
+  // The local model is fixed at the start too: the download question below is about this model.
+  file.localModelAtStart =
+    (file.retryTranslation && file.translationOptions?.localModelId) ||
+    (typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null);
 
   // A local model that is not installed downloads when translation starts: say so first (one-time download, its
   // size, and a warning when this PC is below the recommended memory), once per model and session.
   if (methodAtStart === 'local' && window.electronAPI?.localModelFit) {
-    const localId = (file.retryTranslation && file.translationOptions?.localModelId) || getSelectedLocalModelId();
+    const localId = file.localModelAtStart;
     if (!_localFitAccepted.has(localId)) {
       const fitEpoch = _processingEpoch;
       const status = await window.electronAPI.localModelStatus(localId).catch(() => null);
@@ -270,7 +297,11 @@ async function continueProcessing() {
       // 번역 방식에 따른 안내 메시지
       const translationInfo = getTranslationLabel(methodAtStart);
 
-      const targetLangs = file.retryTranslation ? file.failedLangs : getSelectedTargetLangs();
+      const targetLangs = file.retryTranslation
+        ? file.pendingLangs?.length
+          ? file.pendingLangs
+          : file.failedLangs
+        : getSelectedTargetLangs();
       // 시작 로그에 타깃 언어 표시 — 기본값(한국어)을 모르고 돌렸다가 끝나고 알아차리는 일 방지. 다중 선택 시 쉼표로 나열.
       const targetLangNames = targetLangs
         .map((lc) => (I18N[currentUiLang].langNames || I18N.ko.langNames)[lc] || lc)
@@ -288,15 +319,7 @@ async function continueProcessing() {
 
       if (translationResult.success) {
         // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
-        if (translationResult.failedLangs?.length) {
-          addOutput(
-            `${I18N[currentUiLang].translationFailed}${translationResult.failedLangs.join(', ')} (${translationResult.outputPaths?.length ?? 0}/${translationResult.failedLangs.length + (translationResult.outputPaths?.length ?? 0)} languages succeeded)\n`
-          );
-          if (translationResult.unsupportedLangs?.length)
-            addOutput(
-              `${getLocalizedError(`LOCAL_UNSUPPORTED_LANGUAGE: ${translationResult.unsupportedLangs.join(', ')}`)}\n`
-            );
-        }
+        if (translationResult.failedLangs?.length) logPartialTranslation(translationResult);
         // 성공: 파일 상태만 갱신. 완료 토스트/사운드/allTasksComplete는
         // translation-progress 'completed' 이벤트 핸들러가 단독 처리 (중복 방지)
         applyTranslationResult(file, translationResult);
@@ -408,6 +431,7 @@ async function continueProcessing() {
           (stage && dlD.downloadStage[stage]) || dlD.dlSpeechModel(Math.round(percent), dlSize)
         );
       });
+      const dlEpoch = _processingEpoch;
       let dlResult;
       try {
         dlResult = inFlight
@@ -417,6 +441,8 @@ async function continueProcessing() {
         if (typeof stopListening === 'function') stopListening();
         clearDownloadPhase(file);
       }
+      // Stopped and started again while the download ran: this result belongs to the old run.
+      if (dlEpoch !== _processingEpoch) return;
       if (dlResult?.success) addOutput(`${dlD.dlDone(model)}\n`);
       // 다운로드 취소/실패 시 모델을 설치된 것으로 표시하지 않는다 (F1).
       // 취소(cancelled)면 사용자가 중지한 것이므로 이 파일은 멈추고 배치를 종료한다.
@@ -547,7 +573,7 @@ async function continueProcessing() {
       // 추출 실패 시 진행률 바 되돌림 (더 이상 처리할 파일이 없으면)
       stopIndeterminate();
       const remaining = fileQueue.filter(
-        (f) => f.status !== 'completed' && f.status !== 'error' && f.status !== 'stopped'
+        (f) => f.status !== 'completed' && f.status !== 'error' && f.status !== 'stopped' && f.status !== 'skipped'
       ).length;
       if (remaining === 0) stopProgressAnimation(); // the end of the batch shows the failure (allFailedMessage)
       updateQueueDisplay();
@@ -608,15 +634,7 @@ async function continueProcessing() {
 
           if (translationResult.success) {
             // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
-            if (translationResult.failedLangs?.length) {
-              addOutput(
-                `${I18N[currentUiLang].translationFailed}${translationResult.failedLangs.join(', ')} (${translationResult.outputPaths?.length ?? 0}/${translationResult.failedLangs.length + (translationResult.outputPaths?.length ?? 0)} languages succeeded)\n`
-              );
-              if (translationResult.unsupportedLangs?.length)
-                addOutput(
-                  `${getLocalizedError(`LOCAL_UNSUPPORTED_LANGUAGE: ${translationResult.unsupportedLangs.join(', ')}`)}\n`
-                );
-            }
+            if (translationResult.failedLangs?.length) logPartialTranslation(translationResult);
             // 성공한 언어의 실제 저장 파일 이름만 완료 문구에 포함 (실패 언어가 '번역 완료'에 끼지 않게)
             const savedNames = Object.values(translationResult.outputs || {}).map((p) => p.split(/[\\/]/).pop());
             if (savedNames.length > 0) {
@@ -709,7 +727,7 @@ async function continueProcessing() {
 
   // 자동 처리: 다음 파일 확인 및 처리 (재귀 호출)
   const remainingFiles = fileQueue.filter(
-    (f) => f.status !== 'completed' && f.status !== 'error' && f.status !== 'stopped'
+    (f) => f.status !== 'completed' && f.status !== 'error' && f.status !== 'stopped' && f.status !== 'skipped'
   ).length;
 
   if (remainingFiles > 0 && !shouldStop) {

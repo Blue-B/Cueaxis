@@ -269,24 +269,24 @@ function handleDrop(e) {
 
 async function selectFile() {
   try {
+    const d = I18N[currentUiLang] || I18N.ko;
     const result = await window.electronAPI.showOpenDialog({
       properties: ['openFile', 'multiSelections'], // allow multi-selection (다중 선택 허용)
       filters: [
         {
-          name: 'Video, Audio & Subtitle Files',
+          name: d.fileFilterMedia || 'Video, audio and subtitle files',
           extensions: [...SUPPORTED_EXTENSIONS, '.srt'].map((ext) => ext.slice(1)),
         },
-        { name: 'Video Files', extensions: VIDEO_EXTENSIONS.map((ext) => ext.slice(1)) },
-        { name: 'Audio Files', extensions: AUDIO_EXTENSIONS.map((ext) => ext.slice(1)) },
-        { name: 'Subtitle Files (SRT)', extensions: ['srt'] },
-        { name: 'All Files', extensions: ['*'] },
+        { name: d.fileFilterVideo || 'Video files', extensions: VIDEO_EXTENSIONS.map((ext) => ext.slice(1)) },
+        { name: d.fileFilterAudio || 'Audio files', extensions: AUDIO_EXTENSIONS.map((ext) => ext.slice(1)) },
+        { name: d.fileFilterSubtitle || 'Subtitle files (SRT)', extensions: ['srt'] },
+        { name: d.fileFilterAll || 'All files', extensions: ['*'] },
       ],
     });
 
     if (!result.canceled && result.filePaths.length > 0) {
-      addToQueueBatch(result.filePaths);
-
-      addOutput(`${I18N[currentUiLang].filesAddedToQueue(result.filePaths.length)}\n`);
+      const added = addToQueueBatch(result.filePaths);
+      if (added > 0) addOutput(`${I18N[currentUiLang].filesAddedToQueue(added)}\n`);
     }
   } catch (error) {
     console.error('File select error:', error);
@@ -301,7 +301,7 @@ function addToQueue(filePath) {
   // deduplicate files (중복 파일 체크)
   if (fileQueue.some((file) => file.path === filePath)) {
     notice(I18N[currentUiLang].alreadyInQueue(filePath.split(/[\\/]/).pop()));
-    return;
+    return false;
   }
 
   fileQueue.push({
@@ -315,18 +315,22 @@ function addToQueue(filePath) {
     updateQueueDisplay();
     updateUIMode(); // SRT/동영상 모드 전환
   }
+  return true;
 }
 
 // 여러 파일을 한 번에 추가할 때 사용 (DOM 갱신 1회로 압축)
+// Returns how many files were really added (files already in the queue are skipped with a notice).
 function addToQueueBatch(filePaths) {
+  let added = 0;
   _addBatchActive = true;
   try {
-    for (const p of filePaths) addToQueue(p);
+    for (const p of filePaths) if (addToQueue(p)) added++;
   } finally {
     _addBatchActive = false;
   }
   updateQueueDisplay();
   updateUIMode();
+  return added;
 }
 
 function retryQueueItem(index) {

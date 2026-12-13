@@ -78,6 +78,7 @@ module.exports = {
     updateDownloading: (version, percent) => `v${version} 업데이트 받는 중… ${percent}%`,
     updatePaused: (version) => `v${version} 받기를 작업이 끝날 때까지 멈췄어요`,
     updateReady: (version) => `v${version} 업데이트가 준비됐어요`,
+    updateInstallFailed: (version) => `v${version}을 자동으로 설치하지 못했어요. 받기를 눌러 직접 받아 주세요`,
     updateNoSpace: (version, gb) =>
       `v${version}을 자동으로 받을 디스크 공간이 부족해요 (앱 폴더가 있는 드라이브에 ${gb}GB 필요)`,
     cudaPackStatus: (state, percent, gb, reason) =>
@@ -183,6 +184,7 @@ module.exports = {
     updateDownloading: (version, percent) => `Downloading v${version}… ${percent}%`,
     updatePaused: (version) => `v${version} download paused until the current job finishes`,
     updateReady: (version) => `v${version} is ready to install`,
+    updateInstallFailed: (version) => `Could not install v${version} automatically. Click Download to get it by hand`,
     updateNoSpace: (version, gb) =>
       `Not enough disk space to download v${version} automatically (${gb} GB needed on the app folder's drive)`,
     cudaPackStatus: (state, percent, gb, reason) =>
@@ -284,6 +286,8 @@ module.exports = {
     updateDownloading: (version, percent) => `v${version} をダウンロード中… ${percent}%`,
     updatePaused: (version) => `作業が終わるまで v${version} のダウンロードを一時停止しています`,
     updateReady: (version) => `v${version} をインストールする準備ができました`,
+    updateInstallFailed: (version) =>
+      `v${version} を自動でインストールできませんでした。ダウンロードから手動で入手してください`,
     updateNoSpace: (version, gb) =>
       `v${version} を自動でダウンロードするディスク容量が足りません (アプリのフォルダーがあるドライブに ${gb}GB 必要)`,
     cudaPackStatus: (state, percent, gb, reason) =>
@@ -384,6 +388,7 @@ module.exports = {
     updateDownloading: (version, percent) => `正在下载 v${version}… ${percent}%`,
     updatePaused: (version) => `v${version} 的下载已暂停，当前任务结束后继续`,
     updateReady: (version) => `v${version} 已准备好安装`,
+    updateInstallFailed: (version) => `无法自动安装 v${version}。请点击下载手动获取`,
     updateNoSpace: (version, gb) => `磁盘空间不足，无法自动下载 v${version}（应用文件夹所在的驱动器需要 ${gb}GB）`,
     cudaPackStatus: (state, percent, gb, reason) =>
       state === 'waiting'
@@ -491,6 +496,8 @@ module.exports = {
     updateDownloading: (version, percent) => `Pobieranie v${version}… ${percent}%`,
     updatePaused: (version) => `Pobieranie v${version} wstrzymane do końca bieżącego zadania`,
     updateReady: (version) => `v${version} jest gotowa do instalacji`,
+    updateInstallFailed: (version) =>
+      `Nie udało się automatycznie zainstalować v${version}. Kliknij Pobierz, aby pobrać ręcznie`,
     updateNoSpace: (version, gb) =>
       `Za mało miejsca na dysku, aby automatycznie pobrać v${version} (potrzeba ${gb} GB na dysku z folderem aplikacji)`,
     cudaPackStatus: (state, percent, gb, reason) =>

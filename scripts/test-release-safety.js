@@ -1120,20 +1120,42 @@ async function runAppUpdaterTests() {
       spawned.push({ file, args, options });
       return { on: (event, handler) => event === 'exit' && setImmediate(() => handler(exitCode)) };
     };
-    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(1)), false, 'helper launch failure is reported');
-    assert.strictEqual(updater._updater.applying, false, 'a failed launch can be retried');
-    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0)), true);
+    const helperRan = async () => true;
     assert.strictEqual(
-      await updater.applyUpdate(false, fakeSpawn(0)),
+      await updater.applyUpdate(true, fakeSpawn(1), helperRan),
+      false,
+      'helper launch failure is reported'
+    );
+    assert.strictEqual(updater._updater.applying, false, 'a failed launch can be retried');
+    // Started, but stopped before it ran (security software): no quit, the update can be tried again.
+    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0), async () => false), false);
+    assert.strictEqual(updater._updater.applying, false);
+    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0), helperRan), true);
+    assert.strictEqual(
+      await updater.applyUpdate(false, fakeSpawn(0), helperRan),
       false,
       'exit path does not start a second helper'
     );
-    assert.strictEqual(spawned.length, 2);
-    const { args, options } = spawned[1];
+    assert.strictEqual(spawned.length, 3);
+    const { args, options } = spawned[2];
     assert.ok(!options.detached && options.windowsHide && options.stdio === 'ignore');
+    // Started from Explorer the app's working directory is its own folder, which Windows then refuses to rename.
+    assert.strictEqual(options.cwd, os.tmpdir(), 'the short-lived powershell must not run in the app folder');
     const command = args[args.indexOf('-Command') + 1];
-    assert.match(command, /^Start-Process -FilePath '.*powershell\.exe' -WindowStyle Hidden -ArgumentList '/);
-    const scriptPath = command.match(/-File "([^"]+)"/)[1];
+    assert.match(
+      command,
+      /^Start-Process -FilePath '.*powershell\.exe' -WorkingDirectory '.+' -WindowStyle Hidden -ArgumentList '/
+    );
+    assert.ok(command.includes(`-WorkingDirectory ${updater.psLiteral(os.tmpdir())}`), 'the helper starts in temp');
+    // No -File: a Group Policy execution policy can block script files. A short encoded command reads the script.
+    assert.doesNotMatch(command, /-File /);
+    const encoded = command.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)[1];
+    const bootstrap = Buffer.from(encoded, 'base64').toString('utf16le');
+    assert.match(
+      bootstrap,
+      /^\$ScriptPath = '.+'; & \(\[scriptblock\]::Create\(\[IO\.File\]::ReadAllText\(\$ScriptPath\)\)\)$/
+    );
+    const scriptPath = bootstrap.match(/^\$ScriptPath = '((?:[^']|'')+)'/)[1].replace(/''/g, "'");
     const script = fs.readFileSync(scriptPath, 'utf8');
     assert.ok(script.startsWith('\ufeff'), 'PowerShell 5.1 needs a BOM');
     const quoted = (value) => `'${value.replace(/'/g, "''")}'`;
@@ -1143,6 +1165,14 @@ async function runAppUpdaterTests() {
     assert.ok(script.includes(`$AppPid = ${process.pid}`) && script.includes("$Restart = '1'"));
     assert.strictEqual(quoted("it's"), "'it''s'");
     assert.match(script, /\[IO\.Directory\]::Delete/);
+    assert.match(script, /\[IO\.Directory\]::SetCurrentDirectory\(\[IO\.Path\]::GetTempPath\(\)\)/);
+    assert.doesNotMatch(script, /\$PSCommandPath/, 'a script block has no $PSCommandPath');
+    assert.doesNotMatch(
+      script,
+      /Start-Process -FilePath \$Exe/,
+      'Start-Process reads [ ] in the app path as wildcards'
+    );
+    assert.match(script, /Get-AppProcess/, 'waits for programs still running from the app folder');
     assert.doesNotMatch(
       script,
       /Remove-Item -LiteralPath \$OldDir -Recurse/,
@@ -1151,10 +1181,20 @@ async function runAppUpdaterTests() {
     fs.rmSync(scriptPath, { force: true });
     updater._updater.applying = false;
 
-    // A failed swap marker stops re-downloading that version.
-    fs.writeFileSync(`${appDir}.update-2.7.0.failed`, 'the new version did not start');
-    assert.strictEqual(offer().state, 'available');
+    // A final swap failure stops re-downloading that version and says the install failed.
+    fs.writeFileSync(`${appDir}.update-2.7.0.failed`, '\ufeffthe new version did not start\r\n');
+    assert.strictEqual(offer().state, 'install-failed');
     assert.strictEqual(updater._updater.timer, null);
+    // A lock on the app folder is tried again at a later exit, up to three attempts in all.
+    fs.writeFileSync(`${appDir}.update-2.7.0.failed`, '\ufeffcould not rename the app folder\r\n');
+    assert.strictEqual(offer().state, 'ready', 'one lock failure keeps the update ready');
+    fs.appendFileSync(
+      `${appDir}.update-2.7.0.failed`,
+      'another Cueaxis process is still running from the app folder\r\n'
+    );
+    assert.strictEqual(offer().state, 'ready', 'two lock failures keep the update ready');
+    fs.appendFileSync(`${appDir}.update-2.7.0.failed`, 'could not rename the app folder\r\n');
+    assert.strictEqual(offer().state, 'install-failed', 'the third failure is final');
 
     // Turning the setting off cancels and never swaps.
     fs.rmSync(`${appDir}.update-2.7.0.failed`);

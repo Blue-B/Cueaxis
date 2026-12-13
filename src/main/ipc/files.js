@@ -15,6 +15,8 @@ const ALLOWED_EXTERNAL_HOSTS = new Set([
   'aistudio.google.com',
   'deepl.com',
   'www.deepl.com',
+  // The Claude key help text links to the Anthropic console.
+  'console.anthropic.com',
 ]);
 
 function isAllowedExternalUrl(rawUrl) {
@@ -75,6 +77,48 @@ async function openPathSafely(targetPath) {
   }
 }
 
+// History opens its subtitle or source media file in the default app. Only these types: anything else (an .exe, a
+// shortcut, a script) would run instead of open.
+const OPENABLE_FILE_EXTENSIONS = new Set([
+  ...['.srt', '.vtt', '.ass', '.ssa'],
+  ...['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.ts', '.mts', '.m2ts', '.mpg', '.mpeg', '.3gp'],
+  ...['.mp3', '.m4a', '.aac', '.opus', '.ogg', '.flac', '.wav', '.ac3', '.eac3', '.mka', '.wma'],
+]);
+
+const isOpenableName = (filePath) => OPENABLE_FILE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+
+async function openMediaFile(filePath) {
+  // Absolute paths only, and no alternate data stream ('a.exe:x.srt') or device path ('\\?\', '\\.\').
+  if (
+    !isSafeLocalPath(filePath) ||
+    !path.isAbsolute(filePath) ||
+    /^[\\/]{2}[?.][\\/]/.test(filePath) ||
+    (process.platform === 'win32' && filePath.indexOf(':', 2) !== -1) ||
+    !isOpenableName(filePath)
+  ) {
+    return { success: false, error: 'not allowed' };
+  }
+  try {
+    if (!(await fs.promises.stat(filePath)).isFile()) return { success: false, error: 'not a file' };
+    // A link or a short 8.3 name that ends in .mp4 could point at a program: check the name it resolves to as well.
+    let resolved = null;
+    try {
+      resolved = await fs.promises.realpath(filePath);
+    } catch (_error) {
+      // Some RAM disks and virtual drives cannot resolve a final path: fine unless the file is a link.
+      if ((await fs.promises.lstat(filePath)).isSymbolicLink()) return { success: false, error: 'not allowed' };
+    }
+    if (resolved && !isOpenableName(resolved)) return { success: false, error: 'not allowed' };
+  } catch (_error) {
+    return { success: false, error: 'missing' };
+  }
+  try {
+    return (await openPathSafely(filePath)) ? { success: true } : { success: false, error: 'no handler available' };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
 const MAX_SRT_READ_BYTES = 8 * 1024 * 1024;
 
 // The processing view shows the subtitles a stage just wrote: only .srt files, only small ones.
@@ -117,6 +161,7 @@ function registerFileHandlers(ipcMain, getMainWindow) {
       return { success: false, error: error.message };
     }
   });
+  ipcMain.handle(C.OPEN_MEDIA_FILE, (_event, filePath) => openMediaFile(filePath));
   ipcMain.handle(C.READ_SRT_TEXT, (_event, filePath) => readSrtText(filePath));
   ipcMain.handle(C.OPEN_EXTERNAL, async (_event, url) => {
     if (!isAllowedExternalUrl(url)) return { success: false, error: 'URL not allowed' };
@@ -129,4 +174,4 @@ function registerFileHandlers(ipcMain, getMainWindow) {
   });
 }
 
-module.exports = { isAllowedExternalUrl, openPathSafely, readSrtText, registerFileHandlers };
+module.exports = { isAllowedExternalUrl, openMediaFile, openPathSafely, readSrtText, registerFileHandlers };

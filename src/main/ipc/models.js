@@ -15,8 +15,10 @@ function registerModelHandlers(ipcMain, transcription, mainWindowProvider) {
 
   ipcMain.handle(C.CHECK_MODEL_STATUS, () => transcription.checkModelStatus());
   ipcMain.handle(C.DOWNLOAD_MODEL, (_event, modelName) => transcription.downloadModel(modelName));
-  ipcMain.handle(C.WHISPER_MODEL_CANCEL, () => {
-    transcription.cancelDownloads();
+  // With a model key only that model's download stops; without one (older callers) every speech download does.
+  ipcMain.handle(C.WHISPER_MODEL_CANCEL, (_event, modelKey) => {
+    if (typeof modelKey === 'string' && modelKey) transcription.cancelModelDownload(modelKey);
+    else transcription.cancelDownloads();
     return { success: true };
   });
   ipcMain.handle(C.DELETE_WHISPER_MODEL, (_event, modelName) => transcription.deleteWhisperModel(modelName));
@@ -94,7 +96,11 @@ function registerModelHandlers(ipcMain, transcription, mainWindowProvider) {
     const id = modelId || localTranslator.DEFAULT_MODEL_ID;
     if (!Object.hasOwn(localTranslator.MODELS, id)) return false;
     await localTranslator.unloadModel();
-    localTranslator.deleteModel(id);
+    try {
+      localTranslator.deleteModel(id);
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
     return true;
   });
   ipcMain.handle(C.LOCAL_HY_MT2_FILES, () => localTranslator.findHyMt2Files().map((file) => file.sizeBytes));

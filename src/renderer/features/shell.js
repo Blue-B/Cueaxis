@@ -113,6 +113,9 @@ function _hasRunResults() {
 }
 
 function initNavigation() {
+  // Runs from initShell and initSettingsView: wiring the buttons twice rendered every page twice per click.
+  if (window.__navigationWired) return;
+  window.__navigationWired = true;
   document.querySelectorAll('.nav-item[data-view]').forEach((button) => {
     button.addEventListener('click', () => {
       if (button.dataset.view === 'workspace' && currentView() === 'workspace' && !isProcessing) {
@@ -131,8 +134,6 @@ function initNavigation() {
   });
   // One delegated listener opens exactly one folder, however many "open folder" buttons the page has. The Models
   // page opens the folder of the tab it shows; everywhere else the speech models' folder.
-  if (window.__openFolderWired) return; // initNavigation runs from two places; one listener only
-  window.__openFolderWired = true;
   document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-open-models-folder]');
     if (!button) return;
@@ -900,6 +901,7 @@ function _fileLine(file) {
   return line;
 }
 
+let _lastScrolledActiveIndex = -1;
 function renderSidebarLists() {
   renderRecent();
   const section = document.getElementById('sbProgress');
@@ -935,8 +937,14 @@ function renderSidebarLists() {
       return li;
     })
   );
-  // The file being worked on stays in view as the run moves down a long list.
-  list.querySelector('.sb-file.active')?.scrollIntoView({ block: 'nearest' });
+  // The file being worked on stays in view as the run moves down a long list. Only when it changes: the list is
+  // rebuilt at every progress tick, and scrolling each time pulled the user back while reading further down.
+  const active = list.querySelector('.sb-file.active');
+  const activeIndex = active ? [...list.querySelectorAll('.sb-file')].indexOf(active) : -1;
+  if (activeIndex !== _lastScrolledActiveIndex) {
+    _lastScrolledActiveIndex = activeIndex;
+    active?.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1653,7 +1661,8 @@ async function _translationPickGroups(rec = {}) {
         tone: option.disabled ? 'warn' : '',
         selected: method === option.value,
         onPick: () => {
-          if (option.disabled) return openSettingsShell('translation');
+          // showSettingsView fills the form with the saved keys; an empty form would erase them on save.
+          if (option.disabled) return showSettingsView('translation');
           _changeSelect('translationSelect', option.value);
           localStorage.removeItem('translationNotChosen');
           _afterEnginePick();

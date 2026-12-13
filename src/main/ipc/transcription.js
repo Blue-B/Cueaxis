@@ -5,10 +5,23 @@ const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('
 const { outputDestination, writeFileAtomic } = require('../services/file-safety');
 
 function registerTranscriptionHandlers(ipcMain, transcription) {
-  ipcMain.handle(C.EXTRACT_SUBTITLES, async (event, payload = {}) => {
+  // Stop returns at once, but the stopped job still has to unwind (the CUDA pause between segments, the audio split,
+  // the speaker-file check). A new Start waits for it before it changes the extraction settings and clears the stop
+  // flag, so the old job can never carry on next to the new one. A Stop pressed during that wait cancels the new job.
+  // The stop count lives in the service, so a Stop from a crashed window (window.js) cancels a waiting job too.
+  let previousJob = Promise.resolve();
+  const stopCount = () => transcription.getStopGeneration?.() ?? 0;
+  ipcMain.handle(C.EXTRACT_SUBTITLES, (event, payload = {}) => {
+    const stopsBefore = stopCount();
+    const job = previousJob.then(() => extractFiles(event, payload, stopCount() !== stopsBefore));
+    previousJob = job.catch(() => {});
+    return job;
+  });
+  const extractFiles = async (event, payload = {}, stoppedWhileWaiting = false) => {
     const { filePaths, filePath, model, language, device, cleanup, outputOptions } = payload;
     const filesToProcess = filePaths || (filePath ? [filePath] : []);
     if (!filesToProcess.length) return { success: true, results: [] };
+    if (stoppedWhileWaiting) return { success: false, results: [], failures: [], userStopped: true };
     transcription.configureExtraction(payload);
     transcription.resetStop();
     const send = (channel, message) => {
@@ -78,7 +91,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
       error: failures[0]?.error,
       userStopped,
     };
-  });
+  };
   ipcMain.handle(C.STOP_CURRENT_PROCESS, async () => {
     transcription.stop();
     return { success: true };

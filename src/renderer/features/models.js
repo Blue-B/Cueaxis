@@ -405,6 +405,8 @@ async function _runCatalogDownload(m, cardIds) {
     renderModels();
   } catch (_e) {}
   try {
+    // A download a job started earlier may have left its start time; this one starts now.
+    cardIds.forEach((cid) => _downloadStarts.delete(cid));
     cardIds.forEach((cid) => _updateModelCardProgress(cid, 0));
     let result;
     if (m.category === 'translation') result = await window.electronAPI.localModelDownload(m.hyId);
@@ -1112,7 +1114,8 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
     });
   });
 
-  grid.querySelector('[data-model-action="online"]')?.addEventListener('click', () => openSettingsShell('translation'));
+  // showSettingsView loads the saved keys into the form first; saving an empty form would erase them.
+  grid.querySelector('[data-model-action="online"]')?.addEventListener('click', () => showSettingsView('translation'));
 
   grid.querySelector('[data-model-action="delete-hy-mt2"]')?.addEventListener('click', async (event) => {
     if (
@@ -1139,7 +1142,7 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
         if (m.category === 'translation' && window.electronAPI?.localModelCancel) {
           await window.electronAPI.localModelCancel(m.hyId);
         } else if ((m.whisperKey || m.syncEngine) && window.electronAPI?.whisperModelCancel) {
-          await window.electronAPI.whisperModelCancel();
+          await window.electronAPI.whisperModelCancel(m.syncEngine ? 'sync' : m.whisperKey);
         }
       } catch (_e) {}
       // 진행 플래그는 download 핸들러의 finally 에서 해제됨
@@ -1158,15 +1161,21 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
         btn.disabled = true;
         btn.textContent = D4.btnDeleting || 'Deleting…';
         if (m.category === 'translation' && window.electronAPI?.localModelDelete) {
-          await window.electronAPI.localModelDelete(m.hyId);
+          const removed = await window.electronAPI.localModelDelete(m.hyId);
+          if (removed?.success === false) throw new Error(removed.error || 'delete failed');
         } else if (m.syncEngine && window.electronAPI?.deleteSyncEngine) {
-          await window.electronAPI.deleteSyncEngine();
+          const removed = await window.electronAPI.deleteSyncEngine();
+          if (removed?.success === false) throw new Error(removed.error || 'delete failed');
           // 공유 파일 삭제 → 정밀/라이트 둘 다 불가 상태로.
           delete availableModels['large-v2-sync'];
           delete availableModels['large-v2-sync-lite'];
           if (typeof updateModelSelect === 'function') updateModelSelect();
         } else if (m.whisperKey && window.electronAPI?.deleteWhisperModel) {
-          await window.electronAPI.deleteWhisperModel(m.whisperKey);
+          const result = await window.electronAPI.deleteWhisperModel(m.whisperKey);
+          // 'File not found': already gone, or only the 2.5.2 copy in the shared Public folder, which is left alone.
+          if (result?.success === false && result.error !== 'File not found') {
+            throw new Error(result.error || 'delete failed');
+          }
           delete availableModels[m.whisperKey];
           if (typeof updateModelSelect === 'function') updateModelSelect();
         }

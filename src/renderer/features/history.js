@@ -240,13 +240,20 @@ function renderHistory(filter) {
   //  - data-hist-open  → 파일 자체 실행 (영상=플레이어, .srt=에디터)
   //  - data-hist-folder → 파일 있는 폴더를 열고 파일 선택 상태로 표시
   const openFolderFn = window.electronAPI?.openFileLocation; // showItemInFolder
-  const openFileFn = window.electronAPI?.openFolder; // shell.openPath — 파일 경로도 이걸로 열림
+  // openFolder refuses files, so a file goes through openMediaFile (subtitle and media types only).
+  const openFileFn = window.electronAPI?.openMediaFile;
   listEl.querySelectorAll('[data-hist-open]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const p = btn.getAttribute('data-hist-open');
       if (p && openFileFn) {
         try {
-          await openFileFn(p);
+          const result = await openFileFn(p);
+          // Moved, deleted or no app for it: show where it was instead of doing nothing.
+          if (result?.success === false) {
+            const dd = I18N[currentUiLang] || I18N.ko;
+            showToast(dd.toastOpenFailed || 'Could not open the file', { tone: 'error' });
+            if (result.error !== 'missing' && openFolderFn) await openFolderFn(p);
+          }
         } catch (_e) {}
       }
     });
