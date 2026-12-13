@@ -93,7 +93,7 @@ async function openMediaFile(filePath) {
     !isSafeLocalPath(filePath) ||
     !path.isAbsolute(filePath) ||
     /^[\\/]{2}[?.][\\/]/.test(filePath) ||
-    filePath.indexOf(':', 2) !== -1 ||
+    (process.platform === 'win32' && filePath.indexOf(':', 2) !== -1) ||
     !isOpenableName(filePath)
   ) {
     return { success: false, error: 'not allowed' };
@@ -101,7 +101,14 @@ async function openMediaFile(filePath) {
   try {
     if (!(await fs.promises.stat(filePath)).isFile()) return { success: false, error: 'not a file' };
     // A link or a short 8.3 name that ends in .mp4 could point at a program: check the name it resolves to as well.
-    if (!isOpenableName(await fs.promises.realpath(filePath))) return { success: false, error: 'not allowed' };
+    let resolved = null;
+    try {
+      resolved = await fs.promises.realpath(filePath);
+    } catch (_error) {
+      // Some RAM disks and virtual drives cannot resolve a final path: fine unless the file is a link.
+      if ((await fs.promises.lstat(filePath)).isSymbolicLink()) return { success: false, error: 'not allowed' };
+    }
+    if (resolved && !isOpenableName(resolved)) return { success: false, error: 'not allowed' };
   } catch (_error) {
     return { success: false, error: 'missing' };
   }

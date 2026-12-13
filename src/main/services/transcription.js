@@ -100,6 +100,8 @@ function clipLanguage(userLanguage, detectedLanguage) {
 }
 
 // 긴 무음 확인 상한(파일 하나): 클립 수와 걸린 시간. CPU에서 클립 하나에 약 10초(large-v3-turbo, 4스레드).
+// With Auto, segment 1's language is used for the later segments of a long file only if it had this many cues.
+const SEGMENT_LANGUAGE_MIN_CUES = 5;
 const LONG_GAP_CHECK_MAX_CLIPS = 60;
 const LONG_GAP_CHECK_MAX_MS = 10 * 60 * 1000;
 const LONG_GAP_CLIP_TIMEOUT_MS = 2 * 60 * 1000; // 멈춘 클립 하나가 남은 시간을 다 쓰지 않게
@@ -3774,6 +3776,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
       if (useSegmentedProcessing) {
         try {
           const srtContents = [];
+          let segmentLanguage = null; // the language segment 1 detected, once it had real dialogue
           const startTimes = [];
           // 30분 조각마다 화자를 나눈다(조각 WAV를 지우기 전). 한 조각이라도 실패하면 표시 없이 저장한다.
           let speakerTurns = speakerDashes ? [] : null;
@@ -3805,12 +3808,13 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
 
             // 각 세그먼트에 대해 whisper.cpp 실행
             // With Auto, segments 2..N use the language segment 1 detected, so a segment that opens with a song in
-            // another language is not transcribed in that language (segment 1 has none yet and detects it).
+            // another language is not transcribed in that language. Only when segment 1 had real dialogue: a silent
+            // or music-only first part would otherwise force its guess (often English) on the whole film.
             const segmentSrt = await processSegment(
               segment.path,
               modelPath,
               chosenDevice,
-              clipLanguage(language, detectedLanguage),
+              clipLanguage(language, segmentLanguage),
               exeCwd,
               exePath,
               // 세그먼트 N개 중 i번째: 전체 진행률 = (완료 세그먼트 + 현재 세그먼트 진행률)/전체
@@ -3821,6 +3825,9 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             currentProcess = null;
             srtContents.push(segmentSrt);
             startTimes.push(segment.startTime);
+            if (i === 0 && (String(segmentSrt || '').match(/-->/g) || []).length >= SEGMENT_LANGUAGE_MIN_CUES) {
+              segmentLanguage = detectedLanguage;
+            }
 
             if (speakerTurns && !isUserStopped) {
               const found = await detectSpeakerTurns(segment.path, {
@@ -4360,7 +4367,14 @@ function terminateCurrentProcess() {
   if (currentProcess && !currentProcess.killed) currentProcess.kill('SIGKILL');
 }
 
+// Counts every Stop (the Stop button, a crashed window): a job queued behind a stopped one checks it to stop too.
+let stopGeneration = 0;
+function getStopGeneration() {
+  return stopGeneration;
+}
+
 function stop() {
+  stopGeneration++;
   isUserStopped = true;
   terminateCurrentProcess();
   killTrackedChildProcesses();
@@ -4565,6 +4579,7 @@ module.exports = {
   applyGpuSelection,
   cancelDownloads: cancelActiveDownloads,
   cancelModelDownload,
+  getStopGeneration,
   cancelSpeakerDiarizationDownload,
   checkModelStatus,
   configureExtraction,

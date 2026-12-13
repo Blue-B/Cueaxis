@@ -37,7 +37,8 @@ async function runChosenEngineIsNeverSwapped() {
       'gemini',
       /^Error: AUTH_FAILED: Gemini/,
     ],
-    [429, {}, 'claude', /^Error: API_QUOTA_EXCEEDED: /],
+    // A used-up quota stops at once; a plain 429 is a rate limit and is waited for (runRateLimitsAreWaitedFor).
+    [429, { error: { code: 'insufficient_quota' } }, 'claude', /^Error: API_QUOTA_EXCEEDED: /],
   ]) {
     const translator = quietTranslator(keys);
     let llmCalls = 0;
@@ -136,7 +137,9 @@ async function runOfflineStopsAtOnce() {
       /NETWORK_OFFLINE/,
       error.message
     );
-    assert.strictEqual(calls, 1, `${error.message}: no retry when offline`);
+    // EAI_AGAIN ("try again") and a TLS reset can be a one-off blip: one more try, then offline.
+    const blipLike = error.code === 'EAI_AGAIN' || error.code === 'ECONNRESET';
+    assert.strictEqual(calls, blipLike ? 2 : 1, `${error.message}: offline is not retried line after line`);
     assert.strictEqual(Translator.isFatalTranslationError(error), true);
   }
 
@@ -264,6 +267,15 @@ async function runSpokenLanguageTargetIsCopied(dir) {
   assert.strictEqual(srt.skipped, false);
   assert.deepStrictEqual(translated, []);
   assert.deepStrictEqual(names(), ['talk.en.srt', 'talk.srt']);
+  // An input already named for that language is that file: no talk.en.en.srt copy, and it counts as saved.
+  for (const name of names()) fs.rmSync(path.join(dir, name));
+  fs.writeFileSync(path.join(dir, 'talk.en.srt'), transcript);
+  const named = await translate(
+    loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.en.srt'), 'deepl', 'en', false)
+  );
+  assert.strictEqual(named.success, true, named.error);
+  assert.deepStrictEqual(names(), ['talk.en.srt']);
+  assert.strictEqual(named.outputs.en, path.join(dir, 'talk.en.srt'));
   // Auto and nothing known about the input: it is translated as before.
   assert.strictEqual(
     loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.srt'), 'deepl', 'auto', false).spokenLang,
@@ -468,6 +480,69 @@ async function runPromptsAndModelLists() {
   console.log('[PromptsAndModels] prompt wording, source language, chat-only and paged model lists (ok)');
 }
 
+async function runRateLimitsAreWaitedFor() {
+  const keys = { openai: 'sk-test', claude: 'c-key' };
+  // A per-minute 429 waits (Retry-After when sent) and tries the same engine again.
+  const single = quietTranslator(keys);
+  const waits = [];
+  single.sleep = async (ms) => waits.push(ms);
+  let calls = 0;
+  single.translateWithLLM = async () => {
+    calls++;
+    if (calls <= 2) {
+      throw Object.assign(new Error('Request failed with status code 429'), {
+        response: { status: 429, data: {}, headers: { 'retry-after': '3' } },
+      });
+    }
+    return '안녕';
+  };
+  assert.strictEqual(await single.translateAuto('Hello', 'claude', 'ko'), '안녕');
+  assert.deepStrictEqual(waits, [3000, 3000], 'Retry-After is honoured and the waits use no attempts');
+  // A 429 that does not clear ends as a quota error after the waits.
+  const stuck = quietTranslator(keys);
+  let stuckCalls = 0;
+  stuck.translateWithLLM = async () => {
+    stuckCalls++;
+    throw httpError(429);
+  };
+  await assert.rejects(() => stuck.translateAuto('Hello', 'claude', 'ko'), /^Error: API_QUOTA_EXCEEDED: /);
+  assert.strictEqual(stuckCalls, 5, 'four waits, then it stops');
+  // The context-aware batch waits too instead of failing the whole job on the first 429.
+  const batch = quietTranslator(keys);
+  let batchCalls = 0;
+  batch.callLLM = async () => {
+    batchCalls++;
+    if (batchCalls === 1) throw httpError(429);
+    return { content: JSON.stringify({ translations: ['가', '나'], summary: '', glossary: {} }) };
+  };
+  assert.deepStrictEqual(await batch.translateContextAwareBatch(['a', 'b'], 'claude', 'ko'), ['가', '나']);
+  assert.strictEqual(batchCalls, 2);
+  // A 403 for one flagged line is not a wrong key.
+  const flagged = quietTranslator(keys);
+  flagged.translateWithLLM = async () => {
+    throw httpError(403, { error: { message: 'Input flagged by moderation' } });
+  };
+  await assert.rejects(
+    () => flagged.translateAuto('Hello', 'chatgpt', 'ko'),
+    (error) => !/AUTH_FAILED/.test(error.message)
+  );
+  // One DNS "try again" is a blip: tried once more before the engine counts as offline.
+  const blip = quietTranslator(keys);
+  let blipCalls = 0;
+  blip.translateWithLLM = async () => {
+    blipCalls++;
+    if (blipCalls === 1) throw offlineError('EAI_AGAIN');
+    return '안녕';
+  };
+  assert.strictEqual(await blip.translateAuto('Hello', 'claude', 'ko'), '안녕');
+  // The local engine quotes the subtitle line in its untranslated error; "429" or "quota" there is not fatal.
+  const local = new Error('LOCAL_UNTRANSLATED: model returned untranslated text for "Flight 429 quota"');
+  assert.strictEqual(Translator.isFatalTranslationError(local), false);
+  console.log(
+    '[RateLimits] a 429 waits and retries the same engine; flagged 403, DNS blips, local text not fatal (ok)'
+  );
+}
+
 module.exports = async function runTranslationFailureTests() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-translation-failures-'));
   // The translator logs every failed attempt: keep the test output to the result lines.
@@ -476,6 +551,7 @@ module.exports = async function runTranslationFailureTests() {
   console.error = console.warn = () => {};
   try {
     await runChosenEngineIsNeverSwapped();
+    await runRateLimitsAreWaitedFor();
     await runOfflineStopsAtOnce();
     await runMyMemoryLengthIsNotQuota();
     await runSpokenLanguageTargetIsCopied(dir);

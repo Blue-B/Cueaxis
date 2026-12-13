@@ -40,7 +40,8 @@ function failureLogText(raw) {
 function logPartialTranslation(result) {
   const d = I18N[currentUiLang] || I18N.ko;
   const failed = result.failedLangs || [];
-  const done = result.outputPaths?.length ?? 0;
+  // Every language that has its file, including ones skipped because the file was already there.
+  const done = Object.keys(result.outputs || {}).length || result.outputPaths?.length || 0;
   const counts = (d.translationLangsSucceeded || '({done}/{total})')
     .replace('{done}', done)
     .replace('{total}', failed.length + done);

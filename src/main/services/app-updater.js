@@ -299,7 +299,12 @@ async function runDownload() {
     fs.rmSync(paths.zip, { force: true });
     setStatus({ state: 'ready' });
   } catch (error) {
-    fs.rmSync(paths.partial, { recursive: true, force: true });
+    // Antivirus may still hold the folder: a failed clean-up must not keep the banner on "extracting".
+    try {
+      fs.rmSync(paths.partial, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } catch (cleanupError) {
+      console.warn('[Update] Could not remove the unfinished update folder:', cleanupError.message);
+    }
     if (controller.signal.aborted) {
       // The partial zip stays for a resumed download.
       if (!updater.disabled) setStatus({ state: 'paused' });
@@ -427,6 +432,8 @@ function readSwapFailure(paths) {
 // wildcards.
 const SWAP_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
 try { [IO.Directory]::SetCurrentDirectory([IO.Path]::GetTempPath()); Set-Location -LiteralPath ([IO.Path]::GetTempPath()) } catch {}
+# Already read into memory: removing the file tells the app the helper is running (applyUpdate waits for this).
+Remove-Item -LiteralPath $ScriptPath -ErrorAction SilentlyContinue
 $Exe = Join-Path $AppDir 'Cueaxis.exe'
 $Log = "$ScriptPath.log"
 $script:LastError = ''
@@ -462,7 +469,9 @@ function Get-AppProcess {
 }
 for ($i = 0; $i -lt 240 -and (Get-Process -Id $AppPid -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
 if (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) { Write-Log 'failed: the app did not exit'; exit 1 }
-for ($i = 0; $i -lt 120 -and (Get-AppProcess).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+# A clock, not a count: reading every process's path can take a second or more on a busy PC.
+$watch = [Diagnostics.Stopwatch]::StartNew()
+while ((Get-AppProcess).Count -gt 0 -and $watch.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
 if ((Get-AppProcess).Count -gt 0) { Stop-Update 'another Cueaxis process is still running from the app folder' }
 try { Remove-Folder $OldDir } catch {}
 if (-not (Invoke-Retry { Rename-Item -LiteralPath $AppDir -NewName (Split-Path -Leaf $OldDir) })) { Stop-Update 'could not rename the app folder' }
@@ -494,7 +503,18 @@ const psLiteral = (value) => `'${String(value).replace(/['\u2018\u2019\u201A\u20
 // Node puts child processes in a kill-on-close job, and a detached (console-less) powershell.exe exits at
 // once. So a short-lived powershell starts the helper with Start-Process: the job's silent breakaway leaves
 // the helper outside it. Resolves once the helper is running, before the app may quit.
-function applyUpdate(restart, spawnProcess = spawn) {
+// The helper removes its script file as soon as it runs. Security software can stop a hidden PowerShell after it was
+// started: then the file stays, and quitting now would leave the user with no app and no update.
+async function waitForHelperStart(script, timeoutMs = 8000) {
+  for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; ) {
+    if (!fs.existsSync(script)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  fs.rmSync(script, { force: true });
+  return false;
+}
+
+function applyUpdate(restart, spawnProcess = spawn, helperStarted = waitForHelperStart) {
   if (updater.applying || updater.disabled || updater.status?.state !== 'ready' || !updater.target) {
     return Promise.resolve(false);
   }
@@ -542,7 +562,13 @@ function applyUpdate(restart, spawnProcess = spawn) {
         resolve(started);
       };
       child.on('error', (error) => done(false, error.message));
-      child.on('exit', (code) => done(code === 0, `exit ${code}`));
+      child.on('exit', (code) => {
+        if (code !== 0) return done(false, `exit ${code}`);
+        helperStarted(script).then(
+          (started) => done(started, 'the helper did not run (blocked by security software?)'),
+          (error) => done(false, error.message)
+        );
+      });
     } catch (error) {
       updater.applying = false;
       console.warn('[Update] Could not start the swap helper:', error.message);
@@ -576,6 +602,7 @@ async function cleanupLeftovers(appDir) {
 
 module.exports = {
   ASSET_HOSTS,
+  isApplying: () => updater.applying,
   UPDATE_TEST_ORIGIN,
   applyUpdate,
   cleanupLeftovers,

@@ -1120,16 +1120,24 @@ async function runAppUpdaterTests() {
       spawned.push({ file, args, options });
       return { on: (event, handler) => event === 'exit' && setImmediate(() => handler(exitCode)) };
     };
-    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(1)), false, 'helper launch failure is reported');
-    assert.strictEqual(updater._updater.applying, false, 'a failed launch can be retried');
-    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0)), true);
+    const helperRan = async () => true;
     assert.strictEqual(
-      await updater.applyUpdate(false, fakeSpawn(0)),
+      await updater.applyUpdate(true, fakeSpawn(1), helperRan),
+      false,
+      'helper launch failure is reported'
+    );
+    assert.strictEqual(updater._updater.applying, false, 'a failed launch can be retried');
+    // Started, but stopped before it ran (security software): no quit, the update can be tried again.
+    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0), async () => false), false);
+    assert.strictEqual(updater._updater.applying, false);
+    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0), helperRan), true);
+    assert.strictEqual(
+      await updater.applyUpdate(false, fakeSpawn(0), helperRan),
       false,
       'exit path does not start a second helper'
     );
-    assert.strictEqual(spawned.length, 2);
-    const { args, options } = spawned[1];
+    assert.strictEqual(spawned.length, 3);
+    const { args, options } = spawned[2];
     assert.ok(!options.detached && options.windowsHide && options.stdio === 'ignore');
     // Started from Explorer the app's working directory is its own folder, which Windows then refuses to rename.
     assert.strictEqual(options.cwd, os.tmpdir(), 'the short-lived powershell must not run in the app folder');

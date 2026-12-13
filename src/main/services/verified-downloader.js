@@ -132,7 +132,8 @@ async function downloadVerifiedFile({
           responseType: 'stream',
           signal: controller.signal,
           timeout: 30000,
-          headers: offset > 0 ? { Range: `bytes=${offset}-` } : undefined,
+          // Uncompressed bytes: sizes, ranges and the hash all count the file's own bytes (a gzip answer would not).
+          headers: { 'Accept-Encoding': 'identity', ...(offset > 0 ? { Range: `bytes=${offset}-` } : {}) },
           validateStatus: () => true,
         });
         const status = response.status;

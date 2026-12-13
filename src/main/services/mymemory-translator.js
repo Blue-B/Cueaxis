@@ -29,6 +29,12 @@ function getOfflineErrorCode(error) {
   return null;
 }
 
+// "Try again" DNS answers and a TLS reset can be a one-off blip: one more try before calling the service unreachable.
+const BLIP_ERROR_CODES = new Set(['EAI_AGAIN', 'ECONNRESET']);
+function isConnectionBlip(error) {
+  return BLIP_ERROR_CODES.has(getOfflineErrorCode(error));
+}
+
 function networkOfflineError(error, service = 'The translation service') {
   const code = getOfflineErrorCode(error) || 'no connection';
   return new Error(`NETWORK_OFFLINE: ${service} could not be reached (${code})`, { cause: error });
@@ -57,6 +63,7 @@ class MyMemoryTranslator {
 
   async translate(text, sourceLang = 'auto', targetLang = 'ko', signal = undefined) {
     let attempts = 0;
+    let blipRetried = false;
     // Checked before the call: MyMemory answers an over-long query with a 403 that would read as a used-up quota.
     const bytes = Buffer.byteLength(String(text ?? ''), 'utf8');
     if (bytes > MYMEMORY_MAX_QUERY_BYTES) {
@@ -160,7 +167,10 @@ class MyMemoryTranslator {
         if (String(error?.message || '').includes('permanent, not retried')) {
           throw error;
         }
-        if (getOfflineErrorCode(error)) throw networkOfflineError(error, 'MyMemory');
+        if (getOfflineErrorCode(error) && !(isConnectionBlip(error) && !blipRetried)) {
+          throw networkOfflineError(error, 'MyMemory');
+        }
+        if (getOfflineErrorCode(error)) blipRetried = true;
         console.log(`[MyMemory] Failed: ${error.message}, retrying...`);
         this.emailIndex++;
         attempts++;
@@ -218,3 +228,4 @@ class MyMemoryTranslator {
 module.exports = MyMemoryTranslator;
 module.exports.getOfflineErrorCode = getOfflineErrorCode;
 module.exports.networkOfflineError = networkOfflineError;
+module.exports.isConnectionBlip = isConnectionBlip;

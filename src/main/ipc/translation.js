@@ -120,6 +120,13 @@ function registerTranslationHandlers(ipcMain, translator) {
           // The subtitles are already in this language: they are saved under its name instead of being sent to the
           // engine, which would only echo them (and then fail the language as untranslated).
           if (spokenLang && lang === spokenLang) {
+            // An input already named for this language (movie.en.srt to English) is that file: no movie.en.en.srt copy.
+            // It is listed as saved, which also keeps "Also save the original subtitles" off from removing it.
+            if (path.basename(filePath).toLowerCase().endsWith(`.${lang.toLowerCase()}.srt`)) {
+              outputPaths.push(filePath);
+              outputs[lang] = filePath;
+              continue;
+            }
             const copied = writeFileAtomic(destination.path, fs.readFileSync(filePath), destination.policy);
             if (copied) outputPaths.push(copied);
             else skippedLangs.push(lang);

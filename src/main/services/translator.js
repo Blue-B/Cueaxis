@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('./srt-cleanup');
 const MyMemoryTranslator = require('./mymemory-translator');
-const { getOfflineErrorCode, networkOfflineError } = MyMemoryTranslator;
+const { getOfflineErrorCode, networkOfflineError, isConnectionBlip } = MyMemoryTranslator;
 const localTranslator = require('./local-translator');
 const { splitSpeakerDash } = require('./speaker-diarization');
 const errLogger = require('./error-logger');
@@ -175,6 +175,36 @@ function isQuotaError(message) {
   return false;
 }
 
+// A quota that is used up (for the day, the month or the account), as opposed to a per-minute rate limit: waiting a
+// few seconds does not help.
+function isHardQuota(error) {
+  if (error?.response?.status === 456) return true; // DeepL: quota for this billing period
+  const text = `${String(error?.message || error || '')} ${JSON.stringify(error?.response?.data ?? '')}`;
+  return /insufficient_quota|exceeded your current quota|billing period|credit balance|PerDay|per day|daily (?:quota|limit)/i.test(
+    text
+  );
+}
+
+// A rate limit that clears within seconds or a minute (HTTP 429, "too many requests"): wait and try the same engine again.
+function isRateLimited(error) {
+  if (isHardQuota(error)) return false;
+  if (error?.response?.status === 429) return true;
+  return /\b429\b|too many requests|rate limit/i.test(String(error?.message || error || ''));
+}
+
+const MAX_RATE_LIMIT_WAITS = 4;
+// How long to wait before the next try: the server's Retry-After when it sends one, otherwise 2, 4, 8, 16 s.
+function rateLimitWaitMs(error, wait) {
+  const header = error?.response?.headers?.['retry-after'];
+  const seconds = Number(header);
+  if (header !== undefined && header !== '' && Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, 60000);
+  }
+  const at = Date.parse(header);
+  if (!Number.isNaN(at)) return Math.min(Math.max(at - Date.now(), 0), 60000);
+  return Math.min(2000 * 2 ** wait, 30000);
+}
+
 // Errors that fail every remaining line and target language the same way (a rejected key, no connection, a used-up
 // quota, a local model that cannot load or keeps timing out): the job stops with them instead of repeating them.
 const FATAL_TRANSLATION_ERROR_RE =
@@ -183,6 +213,8 @@ const FATAL_TRANSLATION_ERROR_RE =
 // The error to stop with when `error` is fatal (a quota error gets the API_QUOTA_EXCEEDED code), otherwise null.
 function fatalTranslationError(error) {
   const message = String(error?.message || error || '');
+  // The local engine quotes the subtitle line in these messages; "Flight 429" or "the quota" there is not an API error.
+  if (/^LOCAL_(?:UNTRANSLATED|TEXT_TOO_LONG)\b/.test(message)) return null;
   if (isQuotaError(message)) {
     return message.includes('API_QUOTA_EXCEEDED')
       ? error
@@ -197,12 +229,14 @@ function isFatalTranslationError(error) {
   return fatalTranslationError(error) !== null;
 }
 
-// The provider refused the key: 401/403, Gemini's 400 API_KEY_INVALID, or deepl-node's AuthorizationError.
+// The provider refused the key: 401/403, Gemini's 400 API_KEY_INVALID, or deepl-node's AuthorizationError. A 403 for
+// one flagged line (moderation) or for the region is not about the key: only that line fails.
 function isKeyRejected(error) {
   const status = error?.response?.status;
+  const body = JSON.stringify(error?.response?.data ?? '');
   return (
     status === 401 ||
-    status === 403 ||
+    (status === 403 && !/moderation|flagged|unsupported_country|region|territory/i.test(body)) ||
     (status === 400 && /API_KEY_INVALID|API key not valid/i.test(JSON.stringify(error.response?.data || ''))) ||
     /Authorization failure/i.test(String(error?.message || ''))
   );
@@ -641,13 +675,18 @@ class EnhancedSubtitleTranslator {
   // Translation with retry (재시도 로직)
   async translateWithRetry(translateFn, text, maxRetries = this.maxRetries) {
     let lastError;
+    let waitMs = null; // set by a rate limit: how long to wait before the next try
+    let rateLimitWaits = 0;
+    let blipRetried = false;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
       try {
-        if (attempt > 0) {
-          await this.sleep(1000 * Math.pow(2, attempt)); // exponential backoff (지수 백오프)
+        if (waitMs !== null || attempt > 0) {
+          await this.sleep(waitMs ?? 1000 * Math.pow(2, attempt)); // exponential backoff (지수 백오프)
+          this.throwIfAborted();
         }
+        waitMs = null;
         const result = await translateFn(text);
         this.throwIfAborted();
         return result;
@@ -656,8 +695,21 @@ class EnhancedSubtitleTranslator {
         if (String(error?.message || error).includes('ABORTED')) throw error;
         lastError = error;
         this.logError(`Translation attempt ${attempt + 1}/${maxRetries} failed`, error);
-        // No connection at all: retrying every line with backoff would take minutes per line.
-        if (getOfflineErrorCode(error)) throw networkOfflineError(error);
+        // No connection at all: retrying every line with backoff would take minutes per line. A one-off DNS
+        // "try again" or TLS reset gets one more try first.
+        if (getOfflineErrorCode(error)) {
+          if (!isConnectionBlip(error) || blipRetried) throw networkOfflineError(error);
+          blipRetried = true;
+          continue;
+        }
+        // A per-minute rate limit clears by itself: wait (Retry-After when sent) and try the same engine again.
+        // These waits do not count as attempts; a used-up quota is not a rate limit and stops below.
+        if (isRateLimited(error) && rateLimitWaits < MAX_RATE_LIMIT_WAITS) {
+          waitMs = rateLimitWaitMs(error, rateLimitWaits++);
+          console.warn(`[Rate limit] waiting ${Math.round(waitMs / 1000)} s before trying again`);
+          attempt--;
+          continue;
+        }
 
         // Do not retry on permanent errors (영구적 오류는 재시도 안함)
         // LOW-1: isQuotaError와 판정을 통일한다 — 소문자 'daily limit'/'rate
@@ -679,6 +731,31 @@ class EnhancedSubtitleTranslator {
     }
 
     throw lastError;
+  }
+
+  // One request of a batch, tried again after a per-minute rate limit (429) or a one-off connection blip. Anything
+  // else, and a rate limit that outlasts the waits, is passed on.
+  async requestWithRateLimitRetry(request) {
+    let waits = 0;
+    let blipRetried = false;
+    for (;;) {
+      try {
+        return await request();
+      } catch (error) {
+        this.throwIfAborted();
+        if (isConnectionBlip(error) && !blipRetried) {
+          blipRetried = true;
+          await this.sleep(1000);
+          this.throwIfAborted();
+          continue;
+        }
+        if (!isRateLimited(error) || waits >= MAX_RATE_LIMIT_WAITS) throw error;
+        const ms = rateLimitWaitMs(error, waits++);
+        console.warn(`[Rate limit] waiting ${Math.round(ms / 1000)} s before trying the batch again`);
+        await this.sleep(ms);
+        this.throwIfAborted();
+      }
+    }
   }
 
   // Improved DeepL translation (개선된 DeepL 번역)
@@ -861,7 +938,7 @@ class EnhancedSubtitleTranslator {
       if (provider.format === 'openai' && isOfficialOpenAI(provider.baseUrl)) {
         const id = modelId(entry).toLowerCase();
         return (
-          /^(?:gpt|o\d|chatgpt)/.test(id) &&
+          /^(?:ft:)?(?:gpt|o\d|chatgpt)/.test(id) &&
           !/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe|image|instruct/.test(id)
         );
       }
@@ -1411,7 +1488,9 @@ ${lines}`;
         // (getCachedTranslation(ctx:1)은 여기서 호출하지 않음 — 회귀 방지)
         // MED-4: 컨텍스트 배치도 선택된 공급자 티어의 스로틀 간격을 따른다.
         await this.throttleRequest(this.resolveProvider(selectedMethod)?.format || 'llm');
-        const parsed = await this.translateContextAwareChunk(batch, selectedMethod, targetLang, context, _sourceLang);
+        const parsed = await this.requestWithRateLimitRetry(() =>
+          this.translateContextAwareChunk(batch, selectedMethod, targetLang, context, _sourceLang)
+        );
         const translations = Array.isArray(parsed.translations) ? parsed.translations : [];
 
         if (translations.length !== batch.length) {

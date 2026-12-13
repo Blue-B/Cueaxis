@@ -6,6 +6,7 @@ const SOURCE_ROOT = path.resolve(__dirname, '../..');
 let mainWindow = null;
 let cleaningUp = false;
 let quitRequested = false;
+let relaunchAfterQuit = false;
 
 try {
   app.setName('Cueaxis');
@@ -43,7 +44,12 @@ if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 }
 app.on('second-instance', () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  // Opened again while this one is closing (its clean-up can take some seconds): start once more after quitting,
+  // instead of the new copy giving way to one that is about to go.
+  if (cleaningUp || quitRequested || !mainWindow || mainWindow.isDestroyed()) {
+    relaunchAfterQuit = true;
+    return;
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -54,7 +60,8 @@ app.on('second-instance', () => {
 // directory, so an update could not swap the app folder while such a program stays open. Nothing here uses the cwd.
 if (process.platform === 'win32' && app.isPackaged) {
   try {
-    process.chdir(require('os').tmpdir());
+    // System32: always there and not writable by the user, unlike %TEMP% (a working directory is in the DLL search).
+    process.chdir(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'));
   } catch (error) {
     console.warn('[App] Could not leave the app folder as working directory:', error.message);
   }
@@ -224,6 +231,8 @@ app.on('before-quit', (event) => {
   ]).finally(() => {
     cleaningUp = false;
     quitRequested = true;
+    // An update swap restarts the app itself; otherwise a launch during clean-up gets its window now.
+    if (relaunchAfterQuit && !appUpdater.isApplying?.()) app.relaunch();
     app.quit();
   });
 });

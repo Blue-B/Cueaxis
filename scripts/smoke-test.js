@@ -786,6 +786,7 @@ async function runVerifiedDownloader() {
       activeDownloads: new Set(),
       axios: async (config) => {
         assert.strictEqual(config.headers.Range, 'bytes=3-', 'resume must send the current offset');
+        assert.strictEqual(config.headers['Accept-Encoding'], 'identity', 'byte counts need uncompressed answers');
         return makeResponse(206, resumed.subarray(3), {
           'content-range': `bytes 3-${resumed.length - 1}/${resumed.length}`,
         });
@@ -807,7 +808,7 @@ async function runVerifiedDownloader() {
       axios: async (config) => {
         restartRequests++;
         if (restartRequests === 1) assert.strictEqual(config.headers.Range, 'bytes=4-');
-        else assert.strictEqual(config.headers, undefined, 'full restart must drop Range');
+        else assert.strictEqual(config.headers.Range, undefined, 'full restart must drop Range');
         return makeResponse(200, restart);
       },
       url: 'https://example.test/range-ignored',
@@ -3772,10 +3773,12 @@ async function runExtractWaitsForStoppedJob() {
     const event = { sender: { isDestroyed: () => false, send() {} } };
     const calls = [];
     let stopped = false;
+    let stopGeneration = 0;
     let releaseSlow = null;
+    let service = null;
     registerTranscriptionHandlers(
       { handle: (name, handler) => handlers.set(name, handler) },
-      {
+      (service = {
         configureExtraction: (payload) => calls.push(`configure:${payload.model}`),
         resetStop() {
           calls.push('reset');
@@ -3784,7 +3787,9 @@ async function runExtractWaitsForStoppedJob() {
         isStopped: () => stopped,
         stop() {
           stopped = true;
+          stopGeneration++;
         },
+        getStopGeneration: () => stopGeneration,
         async extractSingleFile(_file, model, _language, _device, staging) {
           calls.push(`start:${model}`);
           if (model === 'slow') await new Promise((resolve) => (releaseSlow = resolve));
@@ -3793,7 +3798,7 @@ async function runExtractWaitsForStoppedJob() {
           calls.push(`end:${model}`);
           return staging;
         },
-      }
+      })
     );
     const extract = handlers.get(C.EXTRACT_SUBTITLES);
     const stop = handlers.get(C.STOP_CURRENT_PROCESS);
@@ -3825,6 +3830,19 @@ async function runExtractWaitsForStoppedJob() {
     assert.strictEqual(result.userStopped, true, 'Stop during the wait cancels the waiting job');
     assert.deepStrictEqual(calls, ['configure:slow', 'reset', 'start:slow'], 'the cancelled job never starts');
     assert.strictEqual(stopped, true);
+
+    // A crashed window stops the service directly (window.js), not through the Stop button: a waiting job ends too.
+    calls.length = 0;
+    const slowCrash = job('slow');
+    await tick();
+    await stop();
+    const queued = job('queued');
+    await tick();
+    service.stop();
+    releaseSlow();
+    await slowCrash;
+    assert.strictEqual((await queued).userStopped, true, 'a stop from a crash cancels the waiting job');
+    assert.ok(!calls.includes('start:queued'));
     console.log('[ExtractWaitsForStoppedJob] Start after Stop waits for the old job; Stop while waiting cancels (ok)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -3874,7 +3892,7 @@ async function runSegmentedStopAndLanguage() {
     const input = path.join(root, 'movie.mp4');
     const sibling = path.join(root, 'movie.wav');
     fs.writeFileSync(input, 'video'); // also stands in for the model file
-    const make = ({ device = 'cpu', reused = false, onSegment }) => {
+    const make = ({ device = 'cpu', reused = false, onSegment, firstCues = 6 }) => {
       const log = [];
       const languages = [];
       let standardPath = false;
@@ -3885,6 +3903,7 @@ async function runSegmentedStopAndLanguage() {
         SOURCE_ROOT: root,
         WHISPER_CLI_NAME: 'whisper-cli',
         SEGMENT_DURATION: 1800,
+        SEGMENT_LANGUAGE_MIN_CUES: 5,
         forceMemoryCleanup: async () => {},
         resolveDevice: () => device,
         getGpuInfo: () => ({ available: false }),
@@ -3912,7 +3931,10 @@ async function runSegmentedStopAndLanguage() {
           sandbox.state.detectedLanguage = 'ja'; // what applyTokenTightTiming reads from segment 1's JSON
           await onSegment?.(languages.length, sandbox.state);
           if (sandbox.state.stopped) throw new Error('Stopped by user');
-          return `1\n00:00:01,000 --> 00:00:02,000\nline ${languages.length}\n`;
+          const count = languages.length === 1 ? firstCues : 6;
+          return Array.from({ length: count }, (_, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},500\nline\n`).join(
+            '\n'
+          );
         },
         detectSpeakerTurns: async () => null,
         mergeSrtFiles: (contents) => contents.join('\n'),
@@ -3934,6 +3956,10 @@ async function runSegmentedStopAndLanguage() {
     const auto = make({});
     assert.strictEqual(await auto.run('auto'), path.join(root, 'out.srt'));
     assert.deepStrictEqual(auto.languages, ['auto', 'ja', 'ja'], 'segments 2..N use the detected language');
+    // A first part with almost no dialogue (music, silence) does not decide the language of the rest.
+    const quiet = make({ firstCues: 1 });
+    await quiet.run('auto');
+    assert.deepStrictEqual(quiet.languages, ['auto', 'auto', 'auto'], 'no language is forced from an empty first part');
     const chosen = make({});
     await chosen.run('en');
     assert.deepStrictEqual(chosen.languages, ['en', 'en', 'en'], "the user's language is kept");
@@ -4687,17 +4713,21 @@ async function runMyMemoryCombined403Classification() {
 }
 
 async function runRetryOn429Case() {
-  // 이슈 #43: deepl-node는 'Too many requests'(소문자 m)를 던진다.
-  // 대소문자와 무관하게 429로 인식해 재시도하지 않아야 한다.
+  // 이슈 #43: deepl-node는 'Too many requests'(소문자 m)를 던진다. 대소문자와 무관하게 429(속도 제한)로
+  // 인식한다. A rate limit clears within a minute: it is waited for a bounded number of times (no endless retries
+  // per line), then it stops as a quota error.
   const translator = new EnhancedSubtitleTranslator();
+  const waits = [];
+  translator.sleep = async (ms) => waits.push(ms);
   let calls = 0;
   const fn = async () => {
     calls++;
     throw new Error('Too many requests, DeepL servers are currently experiencing high load');
   };
   await assert.rejects(() => translator.translateWithRetry(fn, 'x', 5), /Too many requests/);
-  assert.strictEqual(calls, 1, 'lowercase "Too many requests" must be treated as permanent (no retry)');
-  console.log('[Retry] lowercase 429 message not retried (ok)');
+  assert.strictEqual(calls, 5, 'lowercase "Too many requests" is a rate limit: four bounded waits, then it stops');
+  assert.deepStrictEqual(waits, [2000, 4000, 8000, 16000]);
+  console.log('[Retry] lowercase 429 message is a bounded rate-limit wait (ok)');
 }
 
 async function runThrottleSerialization() {
@@ -5419,15 +5449,21 @@ async function runQuotaMessagePrecision() {
   // LOW-1/LOW-2: translateWithRetry의 영구 오류 판정이 isQuotaError와 통일되어
   // 소문자 'daily limit'/'rate limit'/'resource_exhausted'는 재시도하지 않고,
   // 'x429x'처럼 429가 아닌 부분일치는 재시도한다.
+  // A per-minute rate limit is the exception: it waits a bounded number of times (see runRetryOn429Case).
   const translator = new EnhancedSubtitleTranslator();
-  for (const msg of ['MyMemory daily limit exceeded', 'hit rate limit', 'RESOURCE_EXHAUSTED: quota']) {
+  translator.sleep = async () => {};
+  for (const [msg, expected] of [
+    ['MyMemory daily limit exceeded', 1],
+    ['hit rate limit', 5],
+    ['RESOURCE_EXHAUSTED: quota', 1],
+  ]) {
     let calls = 0;
     const fn = async () => {
       calls++;
       throw new Error(msg);
     };
     await assert.rejects(() => translator.translateWithRetry(fn, 'x', 5), new RegExp(msg));
-    assert.strictEqual(calls, 1, `"${msg}" must not be retried`);
+    assert.strictEqual(calls, expected, `"${msg}": ${expected === 1 ? 'not retried' : 'bounded rate-limit waits'}`);
   }
   let calls = 0;
   const fn = async () => {
