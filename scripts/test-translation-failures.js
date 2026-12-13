@@ -989,6 +989,15 @@ async function runSrtEncodings(dir) {
   );
   assert.strictEqual((await readSrtText(legacy)).success, false);
   fs.rmSync(legacy);
+  // UTF-16 without a byte-order mark: plain ASCII text in it is valid UTF-8 with a NUL after every letter.
+  const noBom = path.join(dir, 'nobom.srt');
+  fs.writeFileSync(noBom, Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nBye\n', 'utf16le'));
+  sent.length = 0;
+  const noBomResult = await makeIpc(translator)({ filePath: noBom, method: 'claude', targetLangs: ['ko'] });
+  assert.match(noBomResult.error, /^SRT_ENCODING/);
+  assert.deepStrictEqual(sent, [], 'nothing reaches the engine');
+  assert.strictEqual((await readSrtText(noBom)).success, false);
+  fs.rmSync(noBom);
   const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
   const logs = vm.createContext({ currentUiLang: 'ko', I18N });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
