@@ -8,6 +8,10 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 
 - **Latest version in Settings > About:** next to this version, the About page shows the latest release and whether you have it, and a "Check for updates" button asks again. A newer version found there brings the update banner back (also after "Later") and, with automatic downloads on, starts the download. The button asks GitHub directly, at most once every 15 seconds; the anonymous daily count still goes only with the check at start.
 
+### Fixed
+
+- **Vulkan applies to local translation too:** with the NVIDIA CUDA pack installed and Vulkan chosen as the device, speech recognition ran on Vulkan but the translation on this PC still used CUDA. It now runs on Vulkan as well (on the CPU when Vulkan is not available).
+
 ## [2.6.1] - 2026-12-13
 
 Fixes for 2.6.0: Hy-MT3 7B Q4/Q6 downloads (#86), the in-app update that could not install, speech recognition in folders with non-English names, API keys erased from the Models page, and translation failures that silently switched engines. Users of 2.6.0 need to download 2.6.1 by hand once, because the 2.6.0 updater cannot install it.

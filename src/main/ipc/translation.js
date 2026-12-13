@@ -96,7 +96,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         throw new Error('Invalid target language code');
       if (playerPath != null && typeof playerPath !== 'string') throw new Error('Invalid subtitle path');
       translator.setCurrentFile(filePath);
-      translator.localDevice = device === 'cpu' ? 'cpu' : 'auto';
+      translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
       translator.localProcessingMode = localProcessingMode === 'auto' ? 'auto' : 'sequential';
       translator.speakerDashes = speakerDashes === true;

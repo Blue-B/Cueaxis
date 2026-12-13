@@ -502,7 +502,7 @@ let _sessions = [];
 // Short jobs avoid calibration; long jobs compare resource-admitted candidates.
 const LOCAL_MEMORY_RESERVE = 512 * 1024 ** 2;
 const _parallelUnavailableModels = new Set();
-let _currentGpuMode = null; // 'auto' | 'cpu'
+let _currentGpuMode = null; // 'auto' | 'vulkan' | 'cpu'
 let _currentModelId = null; // a MODELS key
 let _loadedWithPack = null; // whether the CUDA pack was active when the loaded model was created
 // GPU 시도가 실패한 모델을 기억해 같은 실패를 줄마다 반복하지 않는다.
@@ -978,7 +978,7 @@ async function capVramToMeasuredFree(llama) {
 function isPartialOffloadStall(error) {
   return (
     /LOCAL_TIMEOUT/.test(String(error?.message)) &&
-    _currentGpuMode === 'auto' &&
+    _currentGpuMode !== 'cpu' &&
     _model?.gpuLayers > 0 &&
     _model.gpuLayers < _model.fileInsights?.totalLayers
   );
@@ -1007,6 +1007,17 @@ async function getLlamaAuto(getLlama) {
   return getLlama({ gpu: 'auto', build: 'never' });
 }
 
+// Vulkan chosen in the settings: speech recognition runs on Vulkan then, so local translation does too instead of the
+// automatic choice (which takes CUDA once the CUDA pack is active). A missing Vulkan binary is reported as a GPU
+// failure so the load falls back to CPU, as speech recognition does without Vulkan.
+async function getLlamaVulkan(getLlama) {
+  try {
+    return await getLlama({ gpu: 'vulkan', build: 'never' });
+  } catch (error) {
+    throw new Error(`GPU (Vulkan) unavailable: ${error.message}`);
+  }
+}
+
 function prepareBundledCudaRuntime() {
   if (process.platform !== 'win32' || !process.resourcesPath || !cudaPack.isActive()) return;
   const directory = path.join(process.resourcesPath, 'whisper-cpp');
@@ -1022,13 +1033,14 @@ function prepareBundledCudaRuntime() {
 
 /**
  * Load model into memory.
- * @param {string} device - 'auto' (GPU 우선) 또는 'cpu'
+ * @param {string} device - 'auto' (GPU 우선), 'vulkan' 또는 'cpu'
  * @param {string} modelId - a MODELS key
  */
 async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, signal = null) {
   // 이 모델로 GPU 시도가 이미 실패했다면 같은 실패를 다시 반복하지 않는다.
   // (자막은 줄 단위로 번역되므로 매 실패가 줄마다 누적된다)
-  const desiredMode = device === 'cpu' || _gpuUnusableModels.has(modelId) ? 'cpu' : 'auto';
+  const desiredMode =
+    device === 'cpu' || _gpuUnusableModels.has(modelId) ? 'cpu' : device === 'vulkan' ? 'vulkan' : 'auto';
   // A model loaded before the CUDA pack became active is on Vulkan/CPU for good: reload it for the next job.
   if (
     _model &&
@@ -1047,7 +1059,12 @@ async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, si
     const { getLlama } = await import('node-llama-cpp');
     let mode = desiredMode;
     try {
-      _llama = mode === 'cpu' ? await getLlama({ gpu: false, build: 'never' }) : await getLlamaAuto(getLlama);
+      _llama =
+        mode === 'cpu'
+          ? await getLlama({ gpu: false, build: 'never' })
+          : mode === 'vulkan'
+            ? await getLlamaVulkan(getLlama)
+            : await getLlamaAuto(getLlama);
       await capVramToMeasuredFree(_llama);
       // Budget layers for the fixed 2048 context; plain 'auto' leaves a 7B on 6 GB cards needlessly on CPU.
       // node-llama-cpp 3.22 defaults flash attention to "auto"; keep the 3.18 behaviour.
@@ -1058,9 +1075,9 @@ async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, si
         defaultContextFlashAttention: false,
       });
     } catch (error) {
-      // GPU 자동 모드에서 CUDA/VRAM 계열 실패면 같은 모델을 CPU로 1회 재시도한다.
+      // GPU 모드(auto, vulkan)에서 CUDA/VRAM 계열 실패면 같은 모델을 CPU로 1회 재시도한다.
       // (구형 카드/드라이버/VRAM 부족은 GPU 로드만 실패하고 CPU는 동작한다)
-      if (mode !== 'auto' || !isGpuRelatedError(error)) {
+      if (mode === 'cpu' || !isGpuRelatedError(error)) {
         // 로드 실패로 파편으로 남은 _llama/_model을 정리한다 (MED 6).
         await disposeModel();
         throw error;
@@ -1118,7 +1135,7 @@ async function loadModel(device = 'auto', modelId = DEFAULT_MODEL_ID, signal = n
  * Translate text using local HY-MT model.
  * @param {string} text
  * @param {string} targetLang - 2-letter code
- * @param {string} device - 'auto' | 'cpu'
+ * @param {string} device - 'auto' | 'vulkan' | 'cpu'
  * @param {string} modelId - a MODELS key
  */
 async function translateLocal(text, targetLang, device = 'auto', modelId = DEFAULT_MODEL_ID) {
@@ -1495,7 +1512,7 @@ async function prepareLocal(device, modelId, signal, concurrency) {
             // VRAM이 빠듯한 카드에서는 7B 모델의 부분 오프로드 로드가 성공하고
             // 컨텍스트 생성에서만 VRAM 부족으로 실패한다. 이 단계가 폴백 밖에 있으면
             // CPU로는 멀쩡히 돌아가는 번역이 그대로 실패한다.
-            if (operationSignal.aborted || _currentGpuMode !== 'auto' || !isGpuRelatedError(error)) throw error;
+            if (operationSignal.aborted || _currentGpuMode === 'cpu' || !isGpuRelatedError(error)) throw error;
             // The VRAM pre-check over-reserves on partly offloaded models (a 7B Q4 does fit a 6 GB card).
             // A genuine allocation failure still ends in the CPU fallback below.
             const context = await _model

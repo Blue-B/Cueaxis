@@ -305,6 +305,17 @@ async function runFailureReasonsReachTheUser(dir) {
     return translate({ filePath: input, method: 'claude', targetLangs });
   };
 
+  // The device picked in the settings reaches local translation; Vulkan is kept, not turned into auto (CUDA).
+  for (const [device, expected] of [
+    ['vulkan', 'vulkan'],
+    ['cpu', 'cpu'],
+    ['cuda:0', 'auto'],
+    ['auto', 'auto'],
+  ]) {
+    await translate({ filePath: input, method: 'claude', targetLangs: ['ko'], device });
+    assert.strictEqual(translator.localDevice, expected, device);
+  }
+
   // One language: its own error, so the app can explain it.
   let result = await run(['ko'], { ko: 'AUTH_FAILED: Claude (HTTP 401)' });
   assert.strictEqual(result.success, false);

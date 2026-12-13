@@ -135,6 +135,76 @@ async function runLocalFallbackTests() {
   console.log(
     '[LocalFallback] production loader: CPU retry/reuse/reset and non-GPU error propagation with mocked native backend (ok)'
   );
+  await runVulkanChoiceIsKept(source, realRequire);
+}
+
+// Vulkan picked in the settings loads llama on Vulkan, not the automatic choice (CUDA once the pack is active);
+// switching to auto reloads, and a missing Vulkan binary falls back to CPU.
+async function runVulkanChoiceIsKept(source, realRequire) {
+  for (const vulkanMissing of [false, true]) {
+    const requested = [];
+    const native = {
+      async getLlama({ gpu }) {
+        requested.push(typeof gpu === 'object' ? gpu.type : gpu);
+        if (gpu === 'vulkan' && vulkanMissing) throw new Error('NoBinaryFoundError');
+        return {
+          gpu: gpu === false ? false : gpu === 'vulkan' ? 'vulkan' : 'cuda',
+          async dispose() {},
+          async getVramState() {
+            return { total: 0, used: 0, unifiedSize: 0 };
+          },
+          async loadModel() {
+            return {
+              gpuLayers: gpu === false ? 0 : 20,
+              async dispose() {},
+              async createContext() {
+                return { getSequence: () => ({}), async dispose() {} };
+              },
+            };
+          },
+        };
+      },
+      LlamaChatSession: class {
+        resetChatHistory() {}
+        async prompt() {
+          return '안녕하세요.';
+        }
+      },
+    };
+    const context = vm.createContext({
+      module: { exports: {} },
+      __dirname: path.dirname(path.join(__dirname, '../src/main/services/local-translator.js')),
+      process,
+      console: { log() {}, warn() {} },
+      setTimeout,
+      clearTimeout,
+      AbortController,
+      require(name) {
+        if (name === 'node-llama-cpp') return native;
+        if (name === 'electron') return { app: { getPath: () => '/fixture' } };
+        return realRequire(name);
+      },
+    });
+    vm.runInContext(source, context);
+    vm.runInContext(
+      'ensureModelIntegrity = async () => {}; isModelInstalled = () => true; _maybeCleanupLegacy = () => {};',
+      context
+    );
+    const api = context.module.exports;
+    api.setMainWindow({ isDestroyed: () => false, webContents: { send() {} } });
+    assert.strictEqual(await api.translateLocal('Hello.', 'ko', 'vulkan', 'mt3-1.8b'), '안녕하세요.');
+    await api.translateLocal('Next.', 'ko', 'vulkan', 'mt3-1.8b');
+    if (vulkanMissing) {
+      assert.deepStrictEqual(requested, ['vulkan', false], 'no Vulkan binary: CPU, and the CPU model is reused');
+    } else {
+      assert.deepStrictEqual(requested, ['vulkan'], 'Vulkan is requested and the loaded model reused');
+      await api.translateLocal('Hello.', 'ko', 'auto', 'mt3-1.8b');
+      assert.notStrictEqual(requested.at(-1), 'vulkan', 'auto after Vulkan reloads with the automatic choice');
+      assert.strictEqual(requested.length, 2);
+    }
+    await api.unloadModel();
+  }
+  console.log('[LocalFallback] a Vulkan choice loads llama on Vulkan, CPU when Vulkan is missing (ok)');
 }
 
 if (require.main === module)
