@@ -456,6 +456,65 @@ async function runUntranslatedLinesAreReported(dir) {
   console.log('[UntranslatedLines] lines kept in the source language are counted and reported (ok)');
 }
 
+// An SRT the user added is read as UTF-16 when its byte-order mark says so, otherwise as strict UTF-8. A legacy code
+// page (CP949 here) is not guessed: the job stops with SRT_ENCODING instead of sending U+FFFD text to the engine.
+async function runSrtEncodings(dir) {
+  const text = '1\n00:00:01,000 --> 00:00:02,000\n안녕하세요\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n';
+  const utf16le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+  const utf16be = Buffer.from(utf16le).swap16();
+  // "안녕" in CP949 (EUC-KR): not valid UTF-8.
+  const cp949 = Buffer.concat([
+    Buffer.from('1\n00:00:01,000 --> 00:00:02,000\n'),
+    Buffer.from([0xbe, 0xc8, 0xb3, 0xe7]),
+  ]);
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  const sent = [];
+  translator.translateBatch = async (texts) => {
+    sent.push(...texts);
+    return texts.map((_, index) => `번역 ${index}`);
+  };
+  const { readSrtText } = require('../src/main/ipc/files');
+  for (const [name, bytes] of [
+    ['le.srt', utf16le],
+    ['be.srt', utf16be],
+  ]) {
+    const input = path.join(dir, name);
+    fs.writeFileSync(input, bytes);
+    sent.length = 0;
+    const output = path.join(dir, `${name}.ko.srt`);
+    await translator.translateSRTFile(input, output, 'claude', 'ko');
+    assert.deepStrictEqual(sent, ['안녕하세요', 'Bye'], name);
+    assert.strictEqual(fs.readFileSync(output, 'utf8').match(/-->/g).length, 2, name);
+    assert.strictEqual((await readSrtText(input)).text, text, `${name}: the processing view shows it too`);
+    fs.rmSync(output);
+    fs.rmSync(input);
+  }
+  const legacy = path.join(dir, 'legacy.srt');
+  fs.writeFileSync(legacy, cp949);
+  sent.length = 0;
+  const result = await makeIpc(translator)({ filePath: legacy, method: 'claude', targetLangs: ['ko', 'en'] });
+  assert.strictEqual(result.success, false);
+  assert.match(result.error, /^SRT_ENCODING/);
+  assert.deepStrictEqual(sent, [], 'nothing reaches the engine');
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((name) => name.startsWith('legacy')),
+    ['legacy.srt'],
+    'no file is written'
+  );
+  assert.strictEqual((await readSrtText(legacy)).success, false);
+  fs.rmSync(legacy);
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    logs.currentUiLang = lang;
+    assert.ok(I18N[lang].errorSrtEncoding, lang);
+    assert.strictEqual(logs.getLocalizedError(result.error), I18N[lang].errorSrtEncoding, lang);
+  }
+  console.log('[SrtEncodings] UTF-16 by BOM is read; other non-UTF-8 files stop with SRT_ENCODING (ok)');
+}
+
 async function runQuotesAndLineBreaks(dir) {
   const translator = quietTranslator();
   for (const [raw, expected] of [
@@ -642,6 +701,7 @@ module.exports = async function runTranslationFailureTests() {
     await runSpokenLanguageTargetIsCopied(dir);
     await runFailureReasonsReachTheUser(dir);
     await runUntranslatedLinesAreReported(dir);
+    await runSrtEncodings(dir);
     await runQuotesAndLineBreaks(dir);
     await runPromptsAndModelLists();
   } finally {

@@ -1359,8 +1359,24 @@ function srtFromWhisperJson(jsonText, opts = {}) {
   );
 }
 
+// A subtitle file the user added: UTF-16 (LE or BE) when its byte-order mark says so, otherwise strict UTF-8 (a UTF-8
+// byte-order mark is kept, as reading with 'utf8' did). A legacy code page (CP949, Shift-JIS, Windows-1252) is not
+// guessed: SRT_ENCODING asks for the file to be saved as UTF-8 instead of sending U+FFFD text to the engine.
+function decodeSrtText(buffer) {
+  if (buffer[0] === 0xff && buffer[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+  if (buffer[0] === 0xfe && buffer[1] === 0xff) {
+    return new TextDecoder('utf-16le').decode(Buffer.from(buffer.subarray(0, buffer.length & ~1)).swap16());
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
+  } catch (_error) {
+    throw new Error('SRT_ENCODING: the subtitle file is not UTF-8 or UTF-16 text');
+  }
+}
+
 module.exports = {
   applySrtCleanup,
+  decodeSrtText,
   isSdhOnlyText,
   splitSpeakerTurns,
   stripVocalizations,

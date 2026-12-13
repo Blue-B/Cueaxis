@@ -197,7 +197,8 @@ function registerTranslationHandlers(ipcMain, translator) {
         } catch (error) {
           if (translator._aborted || String(error?.message || '').includes('ABORTED'))
             throw new Error('ABORTED: Translation stopped by user');
-          if (String(error?.message || '').startsWith('NO_DIALOGUE')) throw error; // same source for every language
+          // Same source for every language: no dialogue, or a file that is not UTF-8/UTF-16 text.
+          if (/^(?:NO_DIALOGUE|SRT_ENCODING)\b/.test(String(error?.message || ''))) throw error;
           console.error(`[Translate] Language ${lang} failed: ${error.message}`);
           failedLangs.push(lang);
           errors[lang] = String(error?.message || error);

@@ -70,6 +70,7 @@
   "errorUnknown": "未知错误",
   "errorDiskSpace": "磁盘空间不足。需要：{required} GB，可用：{free} GB。",
   "errorNoDialogue": "没有可翻译的台词：所有字幕行都是拖长或重复的声音，因此未生成翻译文件。",
+  "errorSrtEncoding": "此 SRT 文件不是以 UTF-8 保存的，无法读取。请用记事本等将其另存为 UTF-8 后重试。",
   "errorModelIntegrity": "本地翻译模型文件已损坏，已将其删除。再次运行将重新下载模型。",
   "errorLocalUnsupportedLanguage": "本地翻译不支持{langs}。请为该语言选择其他翻译引擎（如 GPT、Gemini 或 DeepL）。其余所选语言将正常翻译。",
   "errorSrtPathMissing": "字幕提取后未找到SRT文件路径",

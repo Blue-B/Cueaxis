@@ -19,6 +19,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Videos in read-only folders:** a video in a folder the app cannot write to failed even with a separate output folder set, because the app put its temporary audio file next to the video. It now uses its own temp folder then.
 - **Stop while the NVIDIA acceleration pack installs:** a job started while the pack was being installed first waits for the installation to pause; Stop pressed during that wait was lost, and the job ran anyway once the wait ended. Stop now cancels it.
 - **SRT files are no longer judged by the hidden spoken language:** for an SRT you added, the app used the spoken-language choice of the last video job, which is hidden when only SRT files are queued. An English SRT with Korean left there and Korean as the target was copied as `movie.ko.srt` without translation, and engines were told the wrong source language. An SRT you add is now always translated, and its language is detected by the translation engine.
+- **SRT files in UTF-16 or an old encoding:** an SRT saved as UTF-16 was read as one long garbled line, and one in an older encoding such as CP949, Shift-JIS or Windows-1252 was sent to the engine as broken characters; both could be saved as a finished translation. UTF-16 files (with a byte-order mark) are now read correctly, and any other file that is not UTF-8 stops with a message asking you to save it as UTF-8.
 
 ## [2.6.1] - 2026-12-13
 

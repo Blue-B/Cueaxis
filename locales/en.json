@@ -70,6 +70,7 @@
   "errorUnknown": "Unknown error",
   "errorDiskSpace": "Not enough disk space. Required: {required} GB, free: {free} GB.",
   "errorNoDialogue": "Nothing to translate: every subtitle line is a held or repeated vocal sound, so no translated file was written.",
+  "errorSrtEncoding": "This SRT file is not saved as UTF-8, so it cannot be read. Save it again as UTF-8 (for example in Notepad) and try again.",
   "errorModelIntegrity": "The local translation model file was corrupted and has been removed. Run again to download it fresh.",
   "errorLocalUnsupportedLanguage": "Local translation does not support {langs}. Choose another translation engine (such as GPT, Gemini or DeepL) for that language. Other selected languages are translated normally.",
   "errorSrtPathMissing": "SRT file path missing after extraction",

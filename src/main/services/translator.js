@@ -3,7 +3,13 @@ const deepl = require('deepl-node');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { applySrtCleanup, removeTrailingPeriods, splitSpeakerTurns, wrapCuesForDisplay } = require('./srt-cleanup');
+const {
+  applySrtCleanup,
+  decodeSrtText,
+  removeTrailingPeriods,
+  splitSpeakerTurns,
+  wrapCuesForDisplay,
+} = require('./srt-cleanup');
 const MyMemoryTranslator = require('./mymemory-translator');
 const { getOfflineErrorCode, networkOfflineError, isConnectionBlip } = MyMemoryTranslator;
 const localTranslator = require('./local-translator');
@@ -1783,7 +1789,7 @@ ${lines}`;
     // 구버전 설정에 남은 경량 항목은 OpenAI로 보낸다.
     if (method === 'chatgpt-nano') method = 'chatgpt';
     try {
-      const srtContent = fs.readFileSync(inputPath, 'utf8');
+      const srtContent = decodeSrtText(fs.readFileSync(inputPath));
       const translatedContent = await this.translateSRTContent(
         srtContent,
         method,

@@ -70,6 +70,7 @@
   "errorUnknown": "不明なエラー",
   "errorDiskSpace": "ディスクの空き容量が不足しています。必要: {required} GB、空き: {free} GB。",
   "errorNoDialogue": "翻訳するセリフがありません。すべての字幕行が伸ばした声や繰り返しの声のため、翻訳ファイルは作成しませんでした。",
+  "errorSrtEncoding": "このSRTファイルはUTF-8で保存されていないため読み込めません。メモ帳などでUTF-8として保存し直してから、もう一度試してください。",
   "errorModelIntegrity": "ローカル翻訳モデルのファイルが破損していたため削除しました。もう一度実行するとモデルを再ダウンロードします。",
   "errorLocalUnsupportedLanguage": "ローカル翻訳は{langs}に対応していません。この言語には別の翻訳エンジン(GPT、Gemini、DeepLなど)を選んでください。ほかの選択した言語は通常どおり翻訳されます。",
   "errorSrtPathMissing": "字幕抽出後にSRTファイルパスが見つかりません",

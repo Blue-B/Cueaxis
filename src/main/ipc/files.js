@@ -3,6 +3,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { dialog, shell } = require('electron');
 const C = require('../../shared/ipc-channels');
+const { decodeSrtText } = require('../services/srt-cleanup');
 
 const ALLOWED_EXTERNAL_HOSTS = new Set([
   'github.com',
@@ -129,7 +130,7 @@ async function readSrtText(filePath) {
   try {
     const stat = await fs.promises.stat(filePath);
     if (!stat.isFile() || stat.size > MAX_SRT_READ_BYTES) return { success: false, error: 'unreadable' };
-    return { success: true, text: await fs.promises.readFile(filePath, 'utf8') };
+    return { success: true, text: decodeSrtText(await fs.promises.readFile(filePath)) };
   } catch (_error) {
     return { success: false, error: 'unreadable' };
   }
