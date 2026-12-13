@@ -1893,7 +1893,9 @@ async function run() {
     assert.strictEqual(item.status, 'error');
     assert.strictEqual(renderer.loadHistory()[0].status, 'partial');
     assert.strictEqual(renderer.retryFailedAutomatically(), true);
-    assert.strictEqual(item.retryTranslation, true);
+    assert.strictEqual(item.status, 'pending');
+    // Picked up again, it translates only the failed language, from the saved transcript.
+    assert.deepStrictEqual(Array.from(renderer.retryLanguagesLeft(item)), ['ja']);
     renderer.applyTranslationResult(item, retried);
     assert.strictEqual(item.status, 'completed');
     assert.strictEqual(item.partial, false);

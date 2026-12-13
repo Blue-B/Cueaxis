@@ -823,6 +823,7 @@ function loadProcessingRenderer({ files, method, electronAPI, sleep = async () =
 async function runStopKeepsTranslationProgress() {
   for (const kind of ['video', 'srt']) {
     const requests = [];
+    let redraws = 0;
     const context = loadProcessingRenderer({
       files: [kind === 'video' ? '/v/movie.mp4' : '/v/movie.srt'],
       method: 'claude',
@@ -837,6 +838,7 @@ async function runStopKeepsTranslationProgress() {
           if (requests.length > 1) return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
           // Stop pressed while Korean was saved (as movie.srt, the transcript moved to movie.ja.srt) and English ran.
           context.stopProcessing();
+          redraws = 0;
           return {
             success: false,
             userStopped: true,
@@ -850,12 +852,13 @@ async function runStopKeepsTranslationProgress() {
         },
       },
     });
+    context.updateQueueDisplay = () => redraws++;
     await context.continueProcessing();
     const file = context.fileQueue[0];
     assert.strictEqual(file.status, 'stopped', kind);
     assert.deepStrictEqual(Array.from(file.pendingLangs), ['en', 'ja'], kind);
+    assert.ok(redraws > 0, `${kind}: the queue is redrawn when the stopped result arrives`);
     context.retryQueueItem(0);
-    assert.strictEqual(file.retryTranslation, true, `${kind}: Retry translates instead of starting over`);
     context.isProcessing = true;
     context.shouldStop = false;
     await context.continueProcessing();
@@ -863,6 +866,50 @@ async function runStopKeepsTranslationProgress() {
     assert.deepStrictEqual(Array.from(requests[1].targetLangs), ['en', 'ja'], `${kind}: only the unsaved languages`);
     // The video's transcript moved to movie.ja.srt; movie.srt now holds the Korean translation.
     assert.strictEqual(requests[1].filePath, kind === 'video' ? '/v/movie.ja.srt' : '/v/movie.srt', kind);
+  }
+
+  // Retry pressed before the stopped result arrives, and a stopped run that still saved every language.
+  for (const savedAll of [false, true]) {
+    const requests = [];
+    let extractions = 0;
+    let context;
+    context = loadProcessingRenderer({
+      files: ['/v/movie.mp4'],
+      method: 'claude',
+      electronAPI: {
+        extractSubtitles: async () => {
+          extractions++;
+          return { success: true, srtFile: '/v/movie.srt', results: [{ srtPath: '/v/movie.srt', language: 'ja' }] };
+        },
+        translateSubtitle: async (request) => {
+          requests.push(request);
+          if (requests.length > 1) return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
+          context.stopProcessing();
+          if (!savedAll) context.retryQueueItem(0); // the click comes before the result
+          const outputs = { ko: '/v/movie.srt', ...(savedAll && { en: '/v/movie.en.srt', ja: '/v/movie.ja.srt' }) };
+          return savedAll
+            ? { success: true, outputs, outputPaths: Object.values(outputs), failedLangs: [], pendingLangs: [] }
+            : { success: false, userStopped: true, outputs, failedLangs: [], pendingLangs: ['en', 'ja'] };
+        },
+      },
+    });
+    await context.continueProcessing();
+    const file = context.fileQueue[0];
+    if (savedAll) {
+      assert.strictEqual(file.status, 'stopped', 'the row stays as the user left it until Retry');
+      context.retryQueueItem(0);
+    }
+    context.isProcessing = true;
+    context.shouldStop = false;
+    await context.continueProcessing();
+    assert.strictEqual(extractions, 1, `savedAll=${savedAll}: the video is not transcribed again`);
+    if (savedAll) {
+      assert.strictEqual(requests.length, 1, 'nothing left to translate: no request');
+      assert.strictEqual(file.status, 'completed');
+      assert.deepStrictEqual(Object.keys(file.outputs).sort(), ['en', 'ja', 'ko']);
+    } else {
+      assert.deepStrictEqual(Array.from(requests[1].targetLangs), ['en', 'ja']);
+    }
   }
   console.log('[StopKeepsProgress] Retry after Stop translates only unsaved languages from the transcript (ok)');
 }

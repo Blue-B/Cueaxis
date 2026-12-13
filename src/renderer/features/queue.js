@@ -337,8 +337,8 @@ function retryQueueItem(index) {
   if (index >= 0 && index < fileQueue.length) {
     const file = fileQueue[index];
     if (file.status === 'stopped' || file.status === 'error') {
-      // Languages left by a failure or a stop are translated from the saved transcript, not transcribed again.
-      file.retryTranslation = !!((file.pendingLangs?.length || file.failedLangs?.length) && file.translationInput);
+      // Whether only the languages left are translated, from the saved transcript, is decided when the row is picked
+      // up (continueProcessing): a stopped result can still arrive after this click.
       file.status = 'pending';
       file.progress = 0;
       updateQueueDisplay();
