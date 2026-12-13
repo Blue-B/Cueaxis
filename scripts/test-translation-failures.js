@@ -1406,6 +1406,11 @@ async function runPermanentEngineErrorsStop() {
     logs.currentUiLang = lang;
     const text = logs.getLocalizedError('ENGINE_REJECTED: Claude (HTTP 404)');
     assert.strictEqual(text, I18N[lang].errorEngineRejected.replace('{provider}', 'Claude').replace('{status}', '404'));
+    // A custom provider named with parentheses keeps its whole name.
+    assert.strictEqual(
+      logs.getLocalizedError('All target languages failed: ko (ko: ENGINE_REJECTED: Ollama (local) (HTTP 404))'),
+      I18N[lang].errorEngineRejected.replace('{provider}', 'Ollama (local)').replace('{status}', '404')
+    );
   }
   console.log(
     '[PermanentErrors] used-up credit is a quota error; ten lines refused alike stop as ENGINE_REJECTED (ok)'

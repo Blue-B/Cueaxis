@@ -969,7 +969,8 @@ function getLocalizedError(errorMessage) {
   const authFailed = String(errorMessage).match(/AUTH_FAILED: ([^()\n]+?)\s*(?:[()]|$)/m);
   if (authFailed && lang.errorTranslationAuth) return lang.errorTranslationAuth.replace('{provider}', authFailed[1]);
   // The engine refused line after line with the same HTTP status (a retired model id, a language it does not take).
-  const rejected = String(errorMessage).match(/ENGINE_REJECTED: ([^()\n]+?) \(HTTP (\d{3})\)/);
+  // The provider name may have parentheses of its own ("Ollama (local)").
+  const rejected = String(errorMessage).match(/ENGINE_REJECTED: (.+?) \(HTTP (\d{3})\)/);
   if (rejected && lang.errorEngineRejected)
     return lang.errorEngineRejected.replace('{provider}', rejected[1]).replace('{status}', rejected[2]);
   if (errorMessage.includes('NETWORK_OFFLINE') && lang.errorTranslationNetwork) return lang.errorTranslationNetwork;
