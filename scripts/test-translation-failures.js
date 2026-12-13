@@ -316,6 +316,19 @@ async function runFailureReasonsReachTheUser(dir) {
     assert.strictEqual(translator.localDevice, expected, device);
   }
 
+  // Stop pressed while the request waited for the NVIDIA pack installation (index.js): nothing is translated.
+  attempted.length = 0;
+  const handlers = new Map();
+  registerTranslationHandlers({ handle: (name, handler) => handlers.set(name, handler) }, translator);
+  const stoppedEvent = { sender: { isDestroyed: () => false, send() {} }, stoppedSinceRequest: () => true };
+  const stoppedResult = await handlers.get(C.TRANSLATE_SUBTITLE)(stoppedEvent, {
+    filePath: input,
+    method: 'claude',
+    targetLangs: ['ko'],
+  });
+  assert.strictEqual(stoppedResult.userStopped, true);
+  assert.deepStrictEqual(attempted, [], 'Stop during the CUDA pack wait cancels the translation');
+
   // One language: its own error, so the app can explain it.
   let result = await run(['ko'], { ko: 'AUTH_FAILED: Claude (HTTP 401)' });
   assert.strictEqual(result.success, false);

@@ -3859,6 +3859,22 @@ async function runExtractWaitsForStoppedJob() {
     await slowCrash;
     assert.strictEqual((await queued).userStopped, true, 'a stop from a crash cancels the waiting job');
     assert.ok(!calls.includes('start:queued'));
+
+    // Stop while the request waited for the NVIDIA pack installation to roll back (index.js, before this handler ran):
+    // the job is cancelled instead of starting once the pack has stopped.
+    calls.length = 0;
+    const afterPackWait = await extract(
+      { ...event, stoppedSinceRequest: () => true },
+      { filePath: path.join(dir, 'pack.mp4'), model: 'pack' }
+    );
+    assert.strictEqual(afterPackWait.userStopped, true, 'Stop during the CUDA pack wait cancels the job');
+    assert.deepStrictEqual(calls, [], 'the job never starts');
+    const mainEntry = fs.readFileSync(path.join(__dirname, '../src/main/index.js'), 'utf8');
+    const wiring = mainEntry.indexOf('event.stoppedSinceRequest = () =>');
+    assert.ok(
+      wiring > 0 && wiring < mainEntry.indexOf('cudaPackInstance().runJob(() => handler(event, ...args))'),
+      'index.js records the stop count before the CUDA pack wait'
+    );
     console.log('[ExtractWaitsForStoppedJob] Start after Stop waits for the old job; Stop while waiting cancels (ok)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

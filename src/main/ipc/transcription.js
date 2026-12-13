@@ -11,9 +11,13 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
   // The stop count lives in the service, so a Stop from a crashed window (window.js) cancels a waiting job too.
   let previousJob = Promise.resolve();
   const stopCount = () => transcription.getStopGeneration?.() ?? 0;
+  // event.stoppedSinceRequest (index.js) also covers a Stop pressed before this handler ran, while the job waited for
+  // the NVIDIA pack installation to stop.
   ipcMain.handle(C.EXTRACT_SUBTITLES, (event, payload = {}) => {
     const stopsBefore = stopCount();
-    const job = previousJob.then(() => extractFiles(event, payload, stopCount() !== stopsBefore));
+    const job = previousJob.then(() =>
+      extractFiles(event, payload, stopCount() !== stopsBefore || event.stoppedSinceRequest?.() === true)
+    );
     previousJob = job.catch(() => {});
     return job;
   });

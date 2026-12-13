@@ -137,6 +137,10 @@ const trustedIpcMain = {
       if (!isTrustedIpcSender(event, mainWindow)) throw new Error(`Blocked IPC from untrusted sender: ${channel}`);
       if (!JOB_CHANNELS.has(channel)) return handler(event, ...args);
       if (!PACK_JOB_CHANNELS.has(channel)) return appUpdater.runJob(() => handler(event, ...args));
+      // The job first waits for a running NVIDIA pack installation to roll back. A Stop pressed during that wait must
+      // still cancel it, so the handler can ask whether a Stop came in since the request arrived.
+      const stopsAtRequest = transcription.getStopGeneration();
+      event.stoppedSinceRequest = () => transcription.getStopGeneration() !== stopsAtRequest;
       return appUpdater.runJob(() => cudaPackInstance().runJob(() => handler(event, ...args)));
     }),
 };

@@ -17,6 +17,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Empty translation results are explained:** when the translation engine returned no text for some lines, the log showed only an internal code (`EMPTY_TRANSLATION`). It now says in plain words that the subtitles in that language were not saved and what to try.
 - **Your own `.wav` next to a video is left alone:** a file such as `interview.wav` next to `interview.mp4` (for example a separate recorder track) was transcribed instead of the video's audio, so the subtitles could belong to different audio. The app now always takes the audio from the video, and a `.wav` it did not create is never used, overwritten or deleted.
 - **Videos in read-only folders:** a video in a folder the app cannot write to failed even with a separate output folder set, because the app put its temporary audio file next to the video. It now uses its own temp folder then.
+- **Stop while the NVIDIA acceleration pack installs:** a job started while the pack was being installed first waits for the installation to pause; Stop pressed during that wait was lost, and the job ran anyway once the wait ended. Stop now cancels it.
 
 ## [2.6.1] - 2026-12-13
 

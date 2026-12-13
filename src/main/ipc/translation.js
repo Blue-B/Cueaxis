@@ -82,7 +82,9 @@ function registerTranslationHandlers(ipcMain, translator) {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
     };
     try {
-      if ((translator._abortEpoch || 0) !== epoch) throw new Error('ABORTED: Translation stopped by user');
+      // A Stop while this request waited (another translation, or the NVIDIA pack installation in index.js) cancels it.
+      if ((translator._abortEpoch || 0) !== epoch || event.stoppedSinceRequest?.() === true)
+        throw new Error('ABORTED: Translation stopped by user');
       translator.resetAbort();
       langs = (Array.isArray(targetLangs) && targetLangs.length ? targetLangs : [targetLang])
         .map((lang) => (typeof lang === 'string' ? lang.trim() : ''))
