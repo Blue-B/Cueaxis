@@ -503,10 +503,10 @@
                       MP4, MKV, MOV, WEBM, AVI, MP3, WAV, M4A, SRT
                     </p>
                   </div>
-                  <div class="drop-more">
+                  <button type="button" class="drop-more">
                     <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
                     <span id="addMoreLabel" data-i18n="addMoreFiles">파일 더 추가</span>
-                  </div>
+                  </button>
                 </div>
               </div>
             </div>
@@ -834,6 +834,7 @@
                     id="historySearch"
                     type="search"
                     data-i18n-placeholder="historySearchPlaceholder"
+                    data-i18n-aria-label="historySearchPlaceholder"
                     placeholder="검색"
                     aria-label="검색"
                   />
@@ -942,6 +943,7 @@
                 id="settingsSearch"
                 type="search"
                 data-i18n-placeholder="settingsSearch"
+                data-i18n-aria-label="settingsSearch"
                 placeholder="설정 검색"
                 aria-label="설정 검색"
               />
@@ -1012,7 +1014,7 @@
                       <div class="row-text">
                         <span class="row-label" id="appearanceLabel" data-i18n="setAppearance">모양</span>
                         <p class="row-help" data-i18n="setAppearanceHelp">
-                          밝게가 기본값이에요. ‘Windows 설정 따라가기’는 Windows의 밝은/어두운 모드를 따라요.
+                          밝게가 기본값이에요. ‘시스템 설정 따라가기’는 컴퓨터의 밝은/어두운 모드를 따라가요.
                         </p>
                       </div>
                       <div class="segmented" id="appearanceSegment" role="radiogroup" aria-labelledby="appearanceLabel">
@@ -1026,7 +1028,7 @@
                         </button>
                         <button type="button" role="radio" aria-checked="false" data-appearance="system">
                           <svg class="icon" aria-hidden="true"><use href="#i-monitor" /></svg
-                          ><span data-i18n="appearanceSystem">Windows 설정 따라가기</span>
+                          ><span data-i18n="appearanceSystem">시스템 설정 따라가기</span>
                         </button>
                       </div>
                     </div>

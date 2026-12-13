@@ -136,7 +136,7 @@ function runCpuFallbackIsVisible() {
     );
   }
   const matches = logs.match(/GPU를 사용할 수 없어 CPU로 진행|GPU 메모리가 부족해 CPU로 진행/g) || [];
-  // ko는 규칙 없이 원문을 그대로 쓰므로, 번역 규칙은 en/ja/zh/pl × 2문구 = 8개다.
+  // ko 규칙은 끝말(~합니다 → ~해요)만 바꾸므로, 번역 규칙은 en/ja/zh/pl × 2문구 = 8개다.
   assert.strictEqual(
     matches.length,
     8,

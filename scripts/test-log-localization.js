@@ -23,7 +23,17 @@ function runLogLocalizationTests() {
     '로컬 번역: 번역하지 못한 줄은 원문 그대로 둡니다',
   ];
   const translatedNotices = {
-    ko: notices,
+    // Korean keeps the words and takes the polite ending the app's other lines use.
+    ko: [
+      '로컬 번역: GPU를 사용할 수 없어 CPU로 진행해요',
+      '로컬 번역: GPU 메모리가 부족해 CPU로 진행해요',
+      '로컬 번역: 실행 정보',
+      '로컬 번역: 처리 완료',
+      '로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로 바꿔요',
+      '로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도해요',
+      '로컬 번역: 병렬 실행 준비에 실패해 같은 GPU에서 하나씩 번역으로 다시 시도해요',
+      '로컬 번역: 번역하지 못한 줄은 원문 그대로 둬요',
+    ],
     en: [
       'Local translation: using CPU because the GPU is unavailable',
       'Local translation: using CPU because of insufficient GPU memory',

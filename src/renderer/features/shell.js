@@ -281,9 +281,17 @@ function filterSettings(query) {
   pages.forEach((page) => {
     let pageMatches = false;
     page.querySelectorAll('.set-section').forEach((section) => {
-      let sectionMatches = false;
+      // A section the app hides (the offline model while translation is not local) never matches.
+      section.hidden = false;
+      if (getComputedStyle(section).display === 'none') {
+        section.hidden = true;
+        return;
+      }
       const heading = section.querySelector('.set-heading')?.textContent.toLowerCase() || '';
-      section.querySelectorAll('.row').forEach((row) => {
+      const rows = section.querySelectorAll('.row');
+      // A section without rows (the API keys, the About card) is searched as one block.
+      let sectionMatches = !rows.length && section.textContent.toLowerCase().includes(q);
+      rows.forEach((row) => {
         const hit = heading.includes(q) || row.textContent.toLowerCase().includes(q);
         row.hidden = !hit;
         if (hit) sectionMatches = true;
@@ -313,8 +321,8 @@ function _selectedText(id) {
   return select?.selectedOptions?.[0]?.textContent?.trim() || '';
 }
 
-function _speechSummary() {
-  const value = document.getElementById('modelSelect')?.value || '';
+// value: a speech model key; by default the one selected now.
+function _speechSummary(value = document.getElementById('modelSelect')?.value || '') {
   // The friendly catalogue name ("Large v3 Turbo"), not the raw key.
   const names = (I18N[currentUiLang] || I18N.ko).modelNames || {};
   const friendly = names[MODEL_CATALOG.find((m) => m.whisperKey === value)?.id || `whisper-${value}`];
@@ -337,6 +345,12 @@ function resolveDevice() {
 
 function _deviceSummary() {
   return resolveDevice().name;
+}
+
+// A run's spoken language (a code or 'auto') in the interface language.
+function _spokenSummary(code) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  return code === 'auto' ? d.langAutoShort || d.langAuto : (d.langNames || {})[code] || code;
 }
 
 function _translationSummary() {
@@ -490,9 +504,9 @@ function updateRunKv() {
   );
   const info = file?.runInfo || {};
   const rows = [
-    [d.runSpoken, info.spoken || _selectedText('languageSelect')],
+    [d.runSpoken, info.language ? _spokenSummary(info.language) : _selectedText('languageSelect')],
     [d.inspSubtitles, subtitles],
-    [d.inspSpeech, info.speech || _speechSummary()],
+    [d.inspSpeech, _speechSummary(info.model)],
     [d.inspDevice, info.device || _deviceSummary()],
   ];
   if (isSrtFile(file?.path || '')) rows.splice(0, 1);
@@ -586,9 +600,9 @@ function updateRunMeta(file) {
   const end = cues.length ? cues[cues.length - 1].end : 0;
   duration.textContent = end ? `${Math.floor(end / 60)}:${String(Math.ceil(end) % 60).padStart(2, '0')}` : '';
   const info = file?.runInfo || {};
-  let from = info.spoken || '';
+  let from = info.language ? _spokenSummary(info.language) : '';
   const detected = /\.([a-z]{2})\.srt$/i.exec(file?.translationInput || '');
-  if (detected && names[detected[1].toLowerCase()] && (!from || from === d.langAutoShort))
+  if (detected && names[detected[1].toLowerCase()] && (!from || info.language === 'auto'))
     from = names[detected[1].toLowerCase()];
   if (isSrtFile(file?.path || '')) from = '';
   const targets =
@@ -652,6 +666,7 @@ function renderRunView() {
           : Math.round(file.progress || 0);
     document.getElementById('progressText').textContent = summary ? summary.counts : _runFileSteps(file);
     document.getElementById('progressFill').style.width = `${value}%`;
+    document.getElementById('progressFill').parentElement.setAttribute('aria-valuenow', String(value));
     document.getElementById('progressPercent').textContent = `${value}%`;
     document.getElementById('progressContainer').style.display = '';
   }
@@ -798,10 +813,17 @@ function initLanguageMenu() {
     if (!menu.hidden && !menu.contains(event.target)) closeLanguageMenu();
   });
   document.addEventListener('keydown', (event) => {
+    if (menu.hidden) return;
     // Tab closes the menu too, so it is not left open behind the focus.
-    if ((event.key === 'Escape' || event.key === 'Tab') && !menu.hidden) {
+    if (event.key === 'Escape' || event.key === 'Tab') {
       closeLanguageMenu();
       button.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      // The arrow keys move through the languages; Enter or Space picks the focused one.
+      event.preventDefault();
+      const items = [...menu.querySelectorAll('button')];
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      items[(items.indexOf(document.activeElement) + step + items.length) % items.length]?.focus();
     }
   });
   window.addEventListener('resize', () => closeLanguageMenu());
@@ -903,6 +925,7 @@ function _fileLine(file) {
 }
 
 let _lastScrolledActiveIndex = -1;
+let _sidebarFiles = []; // the files the in-progress list was built for, in order
 function renderSidebarLists() {
   renderRecent();
   const section = document.getElementById('sbProgress');
@@ -915,31 +938,60 @@ function renderSidebarLists() {
   const heading = document.getElementById('sbProgressTitle');
   const dd = I18N[currentUiLang] || I18N.ko;
   if (heading) heading.textContent = busy || !dd.sbFiles ? dd.sbInProgress : dd.sbFiles;
-  list.replaceChildren(
-    ...fileQueue.map((file, index) => {
-      const li = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `sb-file${index === selectedRunIndex ? ' active' : ''}`;
-      const text = document.createElement('span');
-      text.className = 'sb-file-text';
-      const name = document.createElement('span');
-      name.className = 'name';
-      name.textContent = _fileLabel(file);
-      const sub = document.createElement('span');
-      sub.className = 'sub';
-      sub.textContent = _runFileSteps(file);
-      text.append(name, sub);
-      button.append(text, _fileState(file));
+  const buttons = list.querySelectorAll('.sb-file');
+  if (
+    buttons.length === fileQueue.length &&
+    fileQueue.length === _sidebarFiles.length &&
+    fileQueue.every((file, index) => file === _sidebarFiles[index])
+  ) {
+    // The same files: update the rows in place. Rebuilding them at every progress tick dropped the keyboard focus
+    // and could lose a click.
+    const setText = (el, text) => {
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    fileQueue.forEach((file, index) => {
+      const button = buttons[index];
+      button.classList.toggle('active', index === selectedRunIndex);
+      setText(button.querySelector('.name'), _fileLabel(file));
+      setText(button.querySelector('.sub'), _runFileSteps(file));
+      const fresh = _fileState(file);
+      const state = button.querySelector('.sb-state');
+      if (state.className !== fresh.className) state.className = fresh.className;
+      setText(state, fresh.textContent);
       const line = _fileLine(file);
-      if (line) button.appendChild(line);
-      button.addEventListener('click', () => selectRunFile(index));
-      li.appendChild(button);
-      return li;
-    })
-  );
-  // The file being worked on stays in view as the run moves down a long list. Only when it changes: the list is
-  // rebuilt at every progress tick, and scrolling each time pulled the user back while reading further down.
+      const oldLine = button.querySelector('.sb-line');
+      if (line && oldLine) oldLine.style.width = line.style.width;
+      else if (line) button.appendChild(line);
+      else oldLine?.remove();
+    });
+  } else {
+    _sidebarFiles = [...fileQueue];
+    list.replaceChildren(
+      ...fileQueue.map((file, index) => {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `sb-file${index === selectedRunIndex ? ' active' : ''}`;
+        const text = document.createElement('span');
+        text.className = 'sb-file-text';
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = _fileLabel(file);
+        const sub = document.createElement('span');
+        sub.className = 'sub';
+        sub.textContent = _runFileSteps(file);
+        text.append(name, sub);
+        button.append(text, _fileState(file));
+        const line = _fileLine(file);
+        if (line) button.appendChild(line);
+        button.addEventListener('click', () => selectRunFile(index));
+        li.appendChild(button);
+        return li;
+      })
+    );
+  }
+  // The file being worked on stays in view as the run moves down a long list. Only when it changes: progress ticks
+  // update the list, and scrolling each time pulled the user back while reading further down.
   const active = list.querySelector('.sb-file.active');
   const activeIndex = active ? [...list.querySelectorAll('.sb-file')].indexOf(active) : -1;
   if (activeIndex !== _lastScrolledActiveIndex) {

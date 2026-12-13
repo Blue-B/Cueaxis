@@ -2080,7 +2080,24 @@ ${lines}`;
       custom: {}, // 커스텀 공급자 id별 결과
       mymemory: true, // 항상 사용 가능
       errors: {},
+      // Why each failed provider failed, for the key test's line: { cause: 'key' | 'model' | 'network' | 'timeout' |
+      // 'other', status: the HTTP status or null }. Custom providers by id under custom, like the results.
+      failures: { custom: {} },
       usage: {},
+    };
+    const failureOf = (error) => {
+      const status = error?.response?.status || null;
+      const text = `${error?.code || ''} ${error?.message || ''} ${JSON.stringify(error?.response?.data || '')}`;
+      // DeepL says "Authorization failure, check auth_key"; Gemini answers a bad key with 400 API_KEY_INVALID.
+      const badKey = /Authorization failure|auth_key|API_KEY_INVALID|API key not valid/i;
+      const offline =
+        /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ERR_NETWORK|Connection failure/i;
+      let cause = 'other';
+      if (status === 401 || badKey.test(text)) cause = 'key';
+      else if (status === 404) cause = 'model';
+      else if (!status && /ECONNABORTED|ETIMEDOUT|timeout/i.test(text)) cause = 'timeout';
+      else if (!status && offline.test(text)) cause = 'network';
+      return { cause, status };
     };
 
     // DeepL 검사 (단순화된 검증)
@@ -2107,6 +2124,7 @@ ${lines}`;
         console.error('[DeepL Validation Error]', error);
         results.deepl = false;
         results.errors.deepl = this.classifyError(error, 'deepl', 'ko');
+        results.failures.deepl = failureOf(error);
       }
     } else {
       const errorMsg = this.getErrorMessages('ko');
@@ -2128,15 +2146,18 @@ ${lines}`;
 
     for (const target of llmTargets) {
       const provider = this.resolveProvider(target.method);
-      const setResult = (ok) => {
+      const setResult = (ok, failure = null) => {
         if (target.customId) results.custom[target.customId] = ok;
         else if (target.resultKey) results[target.resultKey] = ok;
+        if (!failure) return;
+        if (target.customId) results.failures.custom[target.customId] = failure;
+        else if (target.resultKey) results.failures[target.resultKey] = failure;
       };
 
       if (!provider || !provider.apiKey || !provider.model || !provider.baseUrl) {
         const errorMsg = this.getErrorMessages('ko');
         results.errors[target.errorKey] = errorMsg.noApiKey;
-        setResult(false);
+        setResult(false, { cause: !provider?.apiKey ? 'key' : !provider.model ? 'model' : 'other', status: null });
         continue;
       }
 
@@ -2157,7 +2178,7 @@ ${lines}`;
       } catch (error) {
         console.error(`[${provider.label} Validation] Failed:`, error.response?.data || error.message);
         results.errors[target.errorKey] = this.classifyError(error, target.resultKey || 'custom', 'ko');
-        setResult(false);
+        setResult(false, failureOf(error));
       }
     }
 

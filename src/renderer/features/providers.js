@@ -52,6 +52,7 @@ function initProviderSettings() {
           textarea.value = res.defaults.prompts.translationPrompt;
           _settingsApiDirty = true;
           _settingsEditRevision++;
+          refreshSaveButton(); // the click's own refresh ran before this answer arrived
         }
       } catch (error) {
         console.error('[resetPrompt] Failed:', error);
@@ -705,31 +706,44 @@ async function testApiKeys() {
 
     // 키를 입력한 공급자만 결과를 보여준다. 라벨은 지금 입력된 모델명 기준.
     const withModel = (name, model) => (model ? `${name} ${model}` : name);
+    const failures = results?.failures || {};
     const checks = [
-      { label: 'DeepL', ok: results?.deepl === true, entered: !!deeplKey },
+      { label: 'DeepL', ok: results?.deepl === true, entered: !!deeplKey, failure: failures.deepl },
       {
         label: withModel('OpenAI', tempKeys.openaiModel),
         ok: results?.openai === true,
         entered: !!openaiKey,
+        failure: failures.openai,
       },
       {
         label: withModel('Gemini', tempKeys.geminiModel),
         ok: results?.gemini === true,
         entered: !!geminiKey,
+        failure: failures.gemini,
       },
       {
         label: withModel('Claude', tempKeys.claudeModel),
         ok: results?.claude === true,
         entered: !!claudeKey,
+        failure: failures.claude,
       },
       ...customProviders.map((provider) => ({
         label: withModel(provider.name || provider.id, provider.model),
         ok: results?.custom?.[provider.id] === true,
         entered: true,
+        failure: failures.custom?.[provider.id],
       })),
     ].filter((check) => check.entered);
 
-    const messages = checks.map((check) => (check.ok ? `✓ ${check.label} OK` : `✗ ${check.label} ${d.apiTestFail}`));
+    // A failed row says why in short words (wrong key, model not found, no connection, timed out) and the HTTP status
+    // when there is one.
+    const failText = (failure) => {
+      const cause = (d.apiTestCause || {})[failure?.cause];
+      return `${d.apiTestFail}${cause ? `: ${cause}` : ''}${failure?.status ? ` (HTTP ${failure.status})` : ''}`;
+    };
+    const messages = checks.map((check) =>
+      check.ok ? `✓ ${check.label} OK` : `✗ ${check.label} ${failText(check.failure)}`
+    );
     const totalCount = checks.length;
     const successCount = checks.filter((check) => check.ok).length;
 

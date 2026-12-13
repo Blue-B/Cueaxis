@@ -399,6 +399,8 @@ async function _wizardChooseStep(part) {
   const d = I18N[currentUiLang] || I18N.ko;
   let pending = _wiz.picks[part];
   const recommendedId = _wiz.recommended[part].id;
+  // The dials start at the confirmed pick again: a level left on a dial without confirming is not kept.
+  _wizFamilyPick.clear();
   const confirm = () => {
     _wiz.picks[part] = pending;
     _wiz.picks[`${part}Chosen`] = pending !== recommendedId;
@@ -753,10 +755,12 @@ async function _finishWizard() {
   _closeSheet(true);
   _wiz = null;
   if (typeof renderModels === 'function') renderModels();
-  // No translation model was downloaded: the next step is choosing an online engine.
-  if (online && typeof showEngineSetupHint === 'function') showEngineSetupHint();
   // The guided tour follows the setup once.
-  if (typeof startFirstTour === 'function') startFirstTour();
+  const tour = () => typeof startFirstTour === 'function' && startFirstTour();
+  // No translation model was downloaded: the next step is choosing an online engine and entering its key in
+  // Settings > Translation, so the tour waits until Settings closes.
+  if (online && typeof showEngineSetupHint === 'function') showEngineSetupHint(tour);
+  else tour();
 }
 
 // Closes the setup without answering it (test hook only: users cannot skip it).
@@ -854,7 +858,7 @@ async function _reportInput(file) {
   const raw = file?.lastError || '';
   return {
     engine: {
-      speech: info.speech || document.getElementById('modelSelect')?.value || '',
+      speech: info.model || document.getElementById('modelSelect')?.value || '',
       translation: info.method || document.getElementById('translationSelect')?.value || '',
       device: info.device || document.getElementById('deviceSelect')?.value || '',
     },
