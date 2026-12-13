@@ -345,6 +345,7 @@ async function continueProcessing() {
       translationSessionActive = false;
       file.status = 'error';
       file.progress = 0;
+      file.lastError = error.message || null; // shown under the file in the processing view
       addOutput(`${I18N[currentUiLang].translationFailed}${getLocalizedError(error.message)}\n`);
       saveFileToHistory(file, error.message);
     }
@@ -358,6 +359,7 @@ async function continueProcessing() {
   // 일반 비디오 파일 처리
   if (!isVideoFile(file.path)) {
     file.status = 'error';
+    file.lastError = 'unsupported format';
     try {
       saveFileToHistory(file, 'unsupported format');
     } catch (_e) {}
@@ -479,6 +481,7 @@ async function continueProcessing() {
         // 다운로드 실패(네트워크 등): 이 파일만 에러 처리하고 다음 파일로.
         file.status = 'error';
         file.progress = 0;
+        file.lastError = dlErr; // shown under the file in the processing view
         try {
           saveFileToHistory(file, dlErr);
         } catch (_e) {}
@@ -674,6 +677,7 @@ async function continueProcessing() {
           translationSessionActive = false;
           file.status = 'error';
           file.progress = 0;
+          file.lastError = error?.message || null;
           try {
             saveFileToHistory(file, error?.message);
           } catch (_e) {}
@@ -704,6 +708,7 @@ async function continueProcessing() {
     console.error('[continueProcessing] Processing error:', error);
     file.status = 'error';
     file.progress = 0;
+    file.lastError = error.message || null;
     addOutput(
       `[${i + 1}/${fileQueue.length}] ${I18N[currentUiLang].processingError}: ${fileName} - ${error.message}\n`
     );
