@@ -58,6 +58,7 @@
   "translationCompleted": "번역 완료!",
   "translationFailed": "번역 실패: ",
   "insecureStorageWarning": "[보안 경고] OS 키링(safeStorage)을 쓸 수 없어서 API 키를 덜 안전한 방식(AES)으로 저장했어요. 이 PC에 접근할 수 있는 프로그램이 키를 읽을 수 있어요.",
+  "settingsResetNotice": "저장된 설정을 읽을 수 없어서 기본 설정으로 시작했어요. 익명 사용 통계는 꺼 두었어요. 읽지 못한 설정 파일은 앱 데이터 폴더에 남겨 두었어요.",
   "myMemoryQuotaExceeded": "MyMemory 하루 한도를 넘었어요. 내일 다시 하거나 DeepL, OpenAI를 쓰세요.",
   "errorGpuMemory": "GPU 메모리 부족 또는 드라이버 문제",
   "errorProcessCrash": "프로세스가 비정상적으로 종료됨 (메모리 부족 가능성)",

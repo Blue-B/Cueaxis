@@ -936,6 +936,7 @@ async function runAppUpdaterTests() {
       response.writeHead(302, { location: 'https://example.com/evil.zip' });
       return response.end();
     }
+    if (request.url === '/drop') return request.socket.destroy();
     const body = files.get(request.url);
     if (!body) {
       response.writeHead(404);
@@ -1231,8 +1232,89 @@ async function runAppUpdaterTests() {
     updater._updater.release.sha256Url = `${origin}/redirect-out`;
     await updater.runDownload();
     assert.strictEqual(updater._updater.status.state, 'failed', 'redirect to example.com is refused');
+
+    // A dropped connection (Wi-Fi, sleep) is tried again later, five times, instead of giving up for the session.
+    offer();
+    clearTimer();
+    updater._updater.release.sha256Url = `${origin}/drop`;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await updater.runDownload();
+      assert.strictEqual(updater._updater.status.state, 'available', `network error ${attempt} waits for a retry`);
+      assert.ok(updater._updater.timer, `network error ${attempt}: the download is tried again later`);
+      clearTimer();
+    }
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'failed', 'the sixth network error gives up');
+    assert.strictEqual(updater._updater.timer, null);
+
+    // The same version offered again ("Check for updates") starts a failed download again; nothing else restarts.
+    const target = { appDir, userData };
+    const offerAgain = (found, autoDownload = true) =>
+      updater.offer(found, autoDownload, (status) => statuses.push(status.state), target);
+    assert.strictEqual(offerAgain(result, false).state, 'failed', 'setting off: the failure stays');
+    assert.strictEqual(offerAgain(result).state, 'available');
+    const scheduled = updater._updater.timer;
+    assert.ok(scheduled && updater._updater.release, 'the failed download is scheduled again');
+    offerAgain(result);
+    assert.strictEqual(updater._updater.timer, scheduled, 'a scheduled download is not reset');
+    clearTimer();
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'ready');
+    assert.strictEqual(offerAgain(result).state, 'ready', 'a ready update is left alone');
+    // "Automatically download updates" off and on again: the update is offered again without a restart.
+    updater.disable();
+    assert.strictEqual(offerAgain(result).state, 'available', 'setting off: nothing starts');
+    updater.enable();
+    assert.strictEqual(offerAgain(result).state, 'ready', 'setting on again: the downloaded update is ready');
+
+    // A newer version found while an older one downloads stops that download; an older version is ignored.
+    const sha = crypto.createHash('sha256').update(zip).digest('hex');
+    const newerName = 'Cueaxis-v2.7.1-win-x64.zip';
+    files.set(`/v2.7.1/${newerName}`, zip);
+    files.set(`/v2.7.1/${newerName}.sha256`, Buffer.from(`${sha}  ${newerName}\n`));
+    const newerRelease = githubRelease('2.7.1', origin);
+    newerRelease.assets[0].size = zip.length;
+    const newer = {
+      latestVersion: '2.7.1',
+      releaseUrl: 'https://github.com/Blue-B/Cueaxis/releases/tag/v2.7.1',
+      windowsAssets: updater.pickWindowsAssets(newerRelease, '2.7.1'),
+    };
+    fs.rmSync(`${appDir}.update-2.7.0`, { recursive: true, force: true });
+    offer();
+    clearTimer();
+    heldResponse = null;
+    holdZip = (response) => (heldResponse = response);
+    const olderDownload = updater.runDownload();
+    await waitFor(() => heldResponse);
+    assert.strictEqual(offerAgain(newer).state, 'available');
+    await olderDownload;
+    heldResponse.destroy();
+    holdZip = null;
+    assert.deepStrictEqual(
+      [updater._updater.status.latestVersion, updater._updater.status.state],
+      ['2.7.1', 'available'],
+      'the stopped older download leaves the newer banner alone'
+    );
+    assert.ok(updater._updater.timer, 'the newer version is scheduled');
+    assert.strictEqual(offerAgain(result).latestVersion, '2.7.1', 'an older version does not replace a newer one');
+    clearTimer();
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'ready');
+    assert.ok(fs.existsSync(path.join(`${appDir}.update-2.7.1`, 'Cueaxis.exe')));
+
+    // Quit while extracting: the verified zip parked in the unfinished folder is used, not downloaded again.
+    fs.rmSync(`${appDir}.update-2.7.1`, { recursive: true, force: true });
+    updater._updater.status = null;
+    offerAgain(newer);
+    clearTimer();
+    fs.mkdirSync(`${appDir}.update-2.7.1.partial`);
+    fs.writeFileSync(path.join(`${appDir}.update-2.7.1.partial`, 'update.zip'), zip);
+    files.delete(`/v2.7.1/${newerName}`);
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'ready', statuses.join(','));
+    assert.ok(!fs.existsSync(`${appDir}.update-2.7.1.partial`) && !fs.existsSync(`${appDir}.update-2.7.1.zip`));
     console.log(
-      '[AppUpdater] version compare, URL allowlist, SHA mismatch, job pause/resume, extract, swap helper, leftovers (ok)'
+      '[AppUpdater] version compare, URL allowlist, SHA mismatch, job pause/resume, extract, swap helper, leftovers, network retry, offer again, newer version, parked zip (ok)'
     );
   } finally {
     clearTimeout(updater._updater.timer);
@@ -1242,6 +1324,140 @@ async function runAppUpdaterTests() {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// src/main/index.js run with a fake Electron: a second launch and quitting with an update ready.
+function loadMainProcess({ applyUpdate, cleanupModels = async () => {} }) {
+  const file = path.join(__dirname, '../src/main/index.js');
+  const events = {};
+  const calls = [];
+  const windows = [];
+  let applying = false;
+  const stub = new Proxy(function () {}, {
+    get: (_target, key) => (key === 'then' ? undefined : stub),
+    apply: () => stub,
+  });
+  const app = {
+    setName() {},
+    setAppUserModelId() {},
+    commandLine: { appendSwitch() {} },
+    isPackaged: false,
+    getPath: () => os.tmpdir(),
+    setPath() {},
+    requestSingleInstanceLock: () => true,
+    exit: () => calls.push('exit'),
+    on: (name, handler) => (events[name] = handler),
+    whenReady: () => new Promise(() => {}),
+    isReady: () => true,
+    relaunch: () => calls.push('relaunch'),
+    quit: () => calls.push('quit'),
+  };
+  const createWindow = () => {
+    const window = { on() {}, isDestroyed: () => false, isMinimized: () => false, show() {}, focus() {} };
+    windows.push(window);
+    return window;
+  };
+  const modules = {
+    electron: { app, BrowserWindow: { getAllWindows: () => windows }, ipcMain: { handle() {} }, session: stub },
+    './window': { createWindow, isTrustedIpcSender: () => true },
+    './ipc/models': { registerModelHandlers() {}, cleanupModels },
+    './services/app-updater': {
+      isApplying: () => applying,
+      async applyUpdate(restart) {
+        calls.push(['applyUpdate', restart]);
+        applying = await applyUpdate(restart);
+        return applying;
+      },
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
+    require: (id) => modules[id] || (['path', 'fs'].includes(id) ? require(id) : stub),
+    process: { platform: 'darwin', env: {}, execPath: process.execPath, on() {} },
+    console: { log() {}, warn() {}, error() {} },
+    __dirname: path.dirname(file),
+    setTimeout,
+  });
+  return { events, calls, windows };
+}
+
+async function runAppLifecycleTests() {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  // macOS from source: the app keeps running with its window closed. Opening it again opens a window, and Quit
+  // does not start the app once more.
+  let main = loadMainProcess({ applyUpdate: async () => false });
+  main.events['second-instance']();
+  assert.strictEqual(main.windows.length, 1, 'a second launch with no window opens one');
+  main.events['second-instance']();
+  assert.strictEqual(main.windows.length, 1, 'a second launch with a window shows that one');
+  main.events['before-quit']({ preventDefault() {} });
+  await settle();
+  assert.ok(main.calls.includes('quit') && !main.calls.includes('relaunch'), main.calls.join());
+
+  // A launch during the exit clean-up with an update ready: the swap helper is told to start the new version.
+  let finishCleanup;
+  const cleanup = new Promise((resolve) => (finishCleanup = resolve));
+  main = loadMainProcess({ applyUpdate: async () => true, cleanupModels: () => cleanup });
+  main.events['before-quit']({ preventDefault() {} });
+  main.events['second-instance']();
+  await settle();
+  assert.deepStrictEqual(main.calls, [], 'the update is applied after the clean-up');
+  finishCleanup();
+  await settle();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', true], 'quit'], 'the helper restarts; no second relaunch');
+  // No update to apply: the launch during clean-up gets the app started again after quitting.
+  main = loadMainProcess({ applyUpdate: async () => false });
+  main.events['before-quit']({ preventDefault() {} });
+  main.events['second-instance']();
+  await settle();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', true], 'relaunch', 'quit']);
+  // Quitting with nothing waiting: the update is applied without a restart.
+  main = loadMainProcess({ applyUpdate: async () => true });
+  main.events['before-quit']({ preventDefault() {} });
+  await settle();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', false], 'quit']);
+  console.log('[AppLifecycle] second launch opens a window, launch during exit with an update ready (ok)');
+}
+
+// The first `npm ci` on Linux and macOS builds whisper.cpp from source: the VAD models and the failure marker
+// still follow, whether the build worked or not.
+async function runPostinstallVadTests() {
+  const source = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
+  const overrides = `
+function ensureLlamaBinaries() { return []; }
+async function verifyFfmpegStatic() {}
+async function fetchPinnedWhisperRelease() { return { tag_name: WHISPER_CPP_VERSION, assets: [] }; }
+function hasCudaToolkit() { return false; }
+async function buildWhisperFromSource() { steps.push('build'); return built; }
+async function downloadVadModel() { steps.push('vad'); }
+async function ensureVulkanBundle() { steps.push('vulkan'); }
+module.exports.main = main;
+`;
+  for (const platform of ['linux', 'darwin']) {
+    for (const built of [true, false]) {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-postinstall-'));
+      try {
+        fs.mkdirSync(path.join(root, 'scripts'));
+        const steps = [];
+        const module = { exports: {} };
+        vm.runInNewContext(`${source}\n${overrides}`, {
+          require,
+          module,
+          __dirname: path.join(root, 'scripts'),
+          process: { platform, env: {}, arch: process.arch, pid: process.pid },
+          console: { log() {}, warn() {}, error() {} },
+          steps,
+          built,
+        });
+        await module.exports.main();
+        assert.deepStrictEqual(steps, ['build', 'vad', 'vulkan'], `${platform}, build ${built ? 'done' : 'failed'}`);
+        const marker = JSON.parse(fs.readFileSync(path.join(root, 'whisper-cpp', 'install-failed.txt'), 'utf8'));
+        assert.ok(marker.whisper, `${platform}: no working whisper-cli is reported in the failure marker`);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+  console.log('[Postinstall] VAD models and failure marker after a build from source (ok)');
 }
 
 // A minimal zip writer (deflate, no data descriptors), shaped like the 7za release zip the file list is built from.
@@ -1393,6 +1609,8 @@ async function runPartialUpdateTests() {
 
 async function run() {
   await runAppUpdaterTests();
+  await runAppLifecycleTests();
+  await runPostinstallVadTests();
   await runPartialUpdateTests();
   await runUpdateWorkerTests();
   await runReportWorkerTests();

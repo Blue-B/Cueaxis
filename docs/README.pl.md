@@ -241,7 +241,7 @@ Klucze API korzystają z bezpiecznego magazynu systemu, gdy jest dostępny (zoba
 
 ### Przenośny układ danych
 
-W Windows domyślny folder ustawień, historii i modeli to `%APPDATA%\Cueaxis`. Aby przechowywać je razem z aplikacją, przed uruchomieniem utwórz folder `portable-data/` obok `Cueaxis.exe`. Jeśli ustawiono zmienną środowiskową `WHISPER_PORTABLE_DATA`, jej wartość ma pierwszeństwo.
+W Windows domyślny folder ustawień, historii i modeli to `%APPDATA%\Cueaxis`. Aby przechowywać je razem z aplikacją, przed uruchomieniem utwórz folder `portable-data/` obok `Cueaxis.exe`. Jeśli ustawiono zmienną środowiskową `WHISPER_PORTABLE_DATA`, jej wartość ma pierwszeństwo. Gdy w folderze aplikacji jest `portable-data/`, aktualizacja w aplikacji jest wyłączona, a przy ręcznej wymianie folderu aplikacji trzeba przenieść `portable-data/` do nowego folderu.
 
 ### Odinstalowanie i porządki
 

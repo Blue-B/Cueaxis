@@ -839,7 +839,8 @@ async function main() {
     console.log('  whisper-cpp is present but cannot start; installing it again with its runtime libraries...\n');
   console.log('  whisper-cpp not found. Downloading...\n');
 
-  try {
+  // A build from source, done or failed, leaves this block, not main(): the marker, VAD and Vulkan steps below still run.
+  whisperInstall: try {
     // 1. Fetch the pinned release info
     console.log(`  Fetching whisper.cpp ${WHISPER_CPP_VERSION} release info...`);
     const release = await fetchPinnedWhisperRelease();
@@ -889,12 +890,12 @@ async function main() {
 
       if (!asset) {
         console.log('  [INFO] No pre-built macOS binary found. Attempting to build from source...');
-        if (await buildWhisperFromSource(false)) return;
+        if (await buildWhisperFromSource(false)) break whisperInstall;
         console.log('  [ERROR] Auto-build failed. Please build manually:');
         console.log('    git clone https://github.com/ggml-org/whisper.cpp');
         console.log('    cd whisper.cpp && cmake -B build && cmake --build build --config Release');
         console.log(`    cp build/bin/whisper-cli ${WHISPER_CPP_DIR}/`);
-        return;
+        break whisperInstall;
       }
     } else {
       // Linux: look for Linux binary
@@ -918,7 +919,7 @@ async function main() {
         const builds = hasCudaToolkit() ? [true, false] : [false];
         for (const [attempt, withCuda] of builds.entries()) {
           if (attempt > 0) console.log('  [INFO] CUDA build failed; trying CPU-only build...');
-          if (await buildWhisperFromSource(withCuda)) return;
+          if (await buildWhisperFromSource(withCuda)) break whisperInstall;
         }
         console.log('  [ERROR] Auto-build failed. Please build manually:');
         console.log('    git clone https://github.com/ggml-org/whisper.cpp');
@@ -926,7 +927,7 @@ async function main() {
         console.log(`    cp build/bin/whisper-cli ${WHISPER_CPP_DIR}/`);
         console.log('  Or for CPU-only:');
         console.log('    cmake -B build && cmake --build build --config Release');
-        return;
+        break whisperInstall;
       }
     }
 

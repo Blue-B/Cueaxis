@@ -246,7 +246,7 @@ API keys use OS-level safe storage where available (see the Linux keyring warnin
 
 ### Portable data layout
 
-By default Windows keeps settings, history and models in `%APPDATA%\Cueaxis`. To keep them with the app, create `portable-data/` next to `Cueaxis.exe` before starting it. The `WHISPER_PORTABLE_DATA` environment variable takes precedence if set.
+By default Windows keeps settings, history and models in `%APPDATA%\Cueaxis`. To keep them with the app, create `portable-data/` next to `Cueaxis.exe` before starting it. The `WHISPER_PORTABLE_DATA` environment variable takes precedence if set. With `portable-data/` inside the app folder the in-app update is off, and when you replace the app folder by hand, move `portable-data/` into the new folder.
 
 ### Uninstall and cleanup
 

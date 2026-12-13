@@ -71,6 +71,8 @@ const I18N = {
     translationFailed: '번역 실패: ',
     insecureStorageWarning:
       '[보안 경고] OS 키링(safeStorage)을 쓸 수 없어서 API 키를 덜 안전한 방식(AES)으로 저장했어요. 이 PC에 접근할 수 있는 프로그램이 키를 읽을 수 있어요.',
+    settingsResetNotice:
+      '저장된 설정을 읽을 수 없어서 기본 설정으로 시작했어요. 익명 사용 통계는 꺼 두었어요. 읽지 못한 설정 파일은 앱 데이터 폴더에 남겨 두었어요.',
     myMemoryQuotaExceeded: 'MyMemory 하루 한도를 넘었어요. 내일 다시 하거나 DeepL, OpenAI를 쓰세요.',
     errorGpuMemory: 'GPU 메모리 부족 또는 드라이버 문제',
     errorProcessCrash: '프로세스가 비정상적으로 종료됨 (메모리 부족 가능성)',
@@ -851,6 +853,8 @@ const I18N = {
     translationFailed: 'Translation failed: ',
     insecureStorageWarning:
       '[Security warning] OS keyring (safeStorage) unavailable, API keys were saved without OS-level encryption. Any program with access to this device may be able to read them.',
+    settingsResetNotice:
+      'Saved settings could not be read, so the app started with the default settings. Anonymous usage statistics are off. The unreadable settings file was kept in the app data folder.',
     myMemoryQuotaExceeded: 'MyMemory daily quota exceeded. Try again tomorrow or use DeepL/OpenAI.',
     errorGpuMemory: 'GPU memory shortage or driver issue',
     errorProcessCrash: 'Process terminated abnormally (possible memory shortage)',
@@ -1645,6 +1649,8 @@ const I18N = {
     translationFailed: '翻訳失敗: ',
     insecureStorageWarning:
       '[セキュリティ警告] OSキーリング(safeStorage)が利用できないため、APIキーがOSレベルの暗号化なしで保存されました。このデバイスにアクセスできるプログラムがキーを読み取る可能性があります。',
+    settingsResetNotice:
+      '保存された設定を読み込めなかったため、既定の設定で起動しました。匿名の利用統計はオフにしました。読み込めなかった設定ファイルはアプリのデータフォルダーに残してあります。',
     myMemoryQuotaExceeded: 'MyMemory の1日の上限を超えました。明日再試行するか、DeepL/OpenAI をご利用ください。',
     errorGpuMemory: 'GPUメモリ不足またはドライバーの問題',
     errorProcessCrash: 'プロセスが異常終了しました（メモリ不足の可能性）',
@@ -2428,6 +2434,8 @@ const I18N = {
     translationFailed: '翻译失败: ',
     insecureStorageWarning:
       '[安全警告] 由于操作系统钥匙串（safeStorage）不可用，API密钥未经过操作系统级加密保存。能访问此设备的程序可能读取到它们。',
+    settingsResetNotice:
+      '无法读取已保存的设置，已使用默认设置启动。匿名使用统计已关闭。无法读取的设置文件保留在应用数据文件夹中。',
     myMemoryQuotaExceeded: 'MyMemory 每日配额已用完。请明天重试或使用 DeepL/OpenAI。',
     errorGpuMemory: 'GPU 内存不足或驱动问题',
     errorProcessCrash: '进程异常终止（可能内存不足）',
@@ -3195,6 +3203,8 @@ const I18N = {
     translationFailed: 'Tłumaczenie nieudane: ',
     insecureStorageWarning:
       '[Ostrzeżenie bezpieczeństwa] Magazyn kluczy OS (safeStorage) jest niedostępny, więc klucze API zostały zapisane bez szyfrowania na poziomie systemu operacyjnego. Programy mające dostęp do tego urządzenia mogą je odczytać.',
+    settingsResetNotice:
+      'Nie udało się odczytać zapisanych ustawień, więc aplikacja uruchomiła się z ustawieniami domyślnymi. Anonimowe statystyki użycia są wyłączone. Nieczytelny plik ustawień pozostał w folderze danych aplikacji.',
     myMemoryQuotaExceeded: 'Dzienny limit MyMemory został przekroczony. Spróbuj jutro lub użyj DeepL/OpenAI.',
     errorGpuMemory: 'Brak pamięci GPU lub problem ze sterownikiem',
     errorProcessCrash: 'Proces zakończony nieprawidłowo (możliwy brak pamięci)',

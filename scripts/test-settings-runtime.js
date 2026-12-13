@@ -545,6 +545,12 @@ async function testUpdateCheckUsageCount() {
 
     release.html_url = 'https://evil.example/release';
     assert.strictEqual((await checkForUpdates({ usageStats: false }, options(day2))).hasUpdate, false);
+    // The banner opens this project's release page only, not another GitHub repository's.
+    release.html_url = 'https://github.com/evil/Cueaxis/releases/tag/v9.0.0';
+    result = await checkForUpdates({ usageStats: false }, options(day2));
+    assert.deepStrictEqual([result.hasUpdate, result.error], [false, 'Invalid release URL']);
+    release.html_url = 'https://github.com/blue-b/cueaxis/releases/tag/v9.0.0';
+    assert.strictEqual((await checkForUpdates({ usageStats: false }, options(day2))).hasUpdate, true, 'any case');
   } finally {
     axios.get = originalGet;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -569,6 +575,7 @@ async function testManualUpdateCheck() {
   const sender = { isDestroyed: () => false, send() {} };
   const settings = { autoDownloadUpdates: false };
   const savedStatus = appUpdater._updater.status;
+  const originalOffer = appUpdater.offer;
   try {
     rememberUpdateCheck({ hasUpdate: false, currentVersion: current, latestVersion: current });
     let view = await checkForUpdatesNow(sender, settings);
@@ -594,9 +601,147 @@ async function testManualUpdateCheck() {
       checkForUpdatesNow(sender, settings, { force: true }),
     ]);
     assert.strictEqual(requests.length, 1);
+
+    // Within 15 s the button answers from the last check but still offers it, so a failed download starts again.
+    const offered = [];
+    appUpdater.offer = (result, autoDownload) => offered.push([result.latestVersion, autoDownload]);
+    requests.length = 0;
+    await checkForUpdatesNow(sender, { autoDownloadUpdates: true }, { force: true });
+    assert.strictEqual(requests.length, 0, 'within 15 s: no new request');
+    assert.deepStrictEqual(offered, [['99.0.0', true]], 'the update found is offered again');
+    await checkForUpdatesNow(sender, settings);
+    assert.strictEqual(offered.length, 1, 'opening the About page offers nothing');
   } finally {
     axios.get = originalGet;
+    appUpdater.offer = originalOffer;
     appUpdater._updater.status = savedStatus;
+  }
+}
+
+// "Automatically download updates" turned back on offers the update the last check found at once (no restart).
+async function testAutoDownloadToggle() {
+  const settingsFile = path.join(__dirname, '../src/main/ipc/settings.js');
+  const requireSettings = require('module').createRequire(settingsFile);
+  const calls = [];
+  const fakeUpdater = {
+    ...requireSettings('../services/app-updater'),
+    disable: () => calls.push('disable'),
+    enable: () => calls.push('enable'),
+    offer: (result, autoDownload) => {
+      calls.push(['offer', result.latestVersion, autoDownload]);
+      return { hasUpdate: true, latestVersion: result.latestVersion, state: 'available' };
+    },
+  };
+  const settingsModule = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(settingsFile, 'utf8'), {
+    module: settingsModule,
+    __dirname: path.dirname(settingsFile),
+    process,
+    console,
+    require: (id) => {
+      if (id === '../services/app-updater') return fakeUpdater;
+      if (id === '../services/translation-config') return { settingsWereReset: () => true };
+      return requireSettings(id);
+    },
+  });
+  const handlers = new Map();
+  settingsModule.exports.registerSettingsHandlers(
+    { handle: (name, fn) => handlers.set(name, fn) },
+    {},
+    { translator: { saveApiKeys: () => true, loadApiKeys: () => ({}) }, applyGpuSelection() {} }
+  );
+  const sent = [];
+  const event = { sender: { isDestroyed: () => false, send: (channel, status) => sent.push([channel, status.state]) } };
+  const save = handlers.get(C.SAVE_API_KEYS);
+  await save(event, { autoDownloadUpdates: true });
+  assert.deepStrictEqual(calls, ['enable'], 'no update found yet: nothing to offer');
+  settingsModule.exports.rememberUpdateCheck({ hasUpdate: true, latestVersion: '99.0.0' });
+  calls.length = 0;
+  await save(event, { autoDownloadUpdates: false });
+  await save(event, { autoDownloadUpdates: true });
+  assert.deepStrictEqual(calls, ['disable', 'enable', ['offer', '99.0.0', true]]);
+  assert.deepStrictEqual(sent, [[C.UPDATE_AVAILABLE, 'available']], 'the banner gets the new state');
+  calls.length = 0;
+  await save(event, { uiLanguage: 'en' });
+  assert.deepStrictEqual(calls, [], 'other settings leave the updater alone');
+  assert.strictEqual(handlers.get(C.LOAD_API_KEYS)().settingsReset, true, 'the renderer learns about a reset');
+}
+
+// A settings file that exists but cannot be read once safeStorage works (copied from another PC or Windows account,
+// or damaged) is kept under a backup name, and the app starts from the defaults with statistics off. Before `ready`
+// (safeStorage not available yet) nothing is judged and nothing changes.
+function testUnreadableSettingsReset() {
+  require('electron');
+  const electronPath = require.resolve('electron');
+  const originalElectron = require.cache[electronPath].exports;
+  const configPath = require.resolve('../src/main/services/translation-config');
+  const originalConfig = require.cache[configPath];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-unreadable-settings-'));
+  const load = (userData, available) => {
+    require.cache[electronPath].exports = {
+      app: { getPath: () => userData },
+      safeStorage: {
+        isEncryptionAvailable: () => available,
+        encryptString: (text) => Buffer.from(`safe:${text}`, 'utf8'),
+        decryptString: (buffer) => {
+          const text = buffer.toString('utf8');
+          if (!text.startsWith('safe:')) throw new Error('encrypted for another account');
+          return text.slice(5);
+        },
+      },
+    };
+    delete require.cache[configPath];
+    return require(configPath);
+  };
+  const defaults = () => ({ usageStats: true, autoDownloadUpdates: true, firstRunDone: false });
+  const hydrate = (config) => ({ ...defaults(), ...config });
+  const backupsOf = (userData, name) =>
+    fs.readdirSync(userData).filter((file) => file.startsWith(`${name}.unreadable-`) && file.endsWith('.bak'));
+  const quiet = { error: console.error, warn: console.warn };
+  console.error = console.warn = () => {};
+  try {
+    const cases = [
+      [
+        'another-account',
+        'translation-config-safe.json',
+        JSON.stringify({ data: Buffer.from('x').toString('base64') }),
+      ],
+      ['truncated', 'translation-config-safe.json', '{"data":"c2FmZTp7'],
+      ['legacy-damaged', 'translation-config-encrypted.json', '{"data":"00:zz"}'],
+    ];
+    for (const [name, fileName, bytes] of cases) {
+      const userData = path.join(dir, name);
+      fs.mkdirSync(userData);
+      const file = path.join(userData, fileName);
+      fs.writeFileSync(file, bytes);
+      let config = load(userData, false);
+      assert.deepStrictEqual(config.loadConfig(hydrate, defaults), defaults(), `${name}: before ready`);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), bytes, `${name}: before ready the file is left alone`);
+      assert.strictEqual(config.settingsWereReset(), false);
+
+      config = load(userData, true);
+      assert.deepStrictEqual(config.loadConfig(hydrate, defaults), { ...defaults(), usageStats: false }, name);
+      assert.strictEqual(config.settingsWereReset(), true);
+      const backups = backupsOf(userData, fileName);
+      assert.strictEqual(backups.length, 1, `${name}: kept under a backup name`);
+      assert.strictEqual(fs.readFileSync(path.join(userData, backups[0]), 'utf8'), bytes);
+      // The reset is saved: later reads and saves keep statistics off and leave the backup alone.
+      assert.strictEqual(config.loadConfig(hydrate, defaults).usageStats, false);
+      assert.strictEqual(config.saveConfig({ uiLanguage: 'ko' }, hydrate, defaults).config.usageStats, false);
+      const next = load(userData, true);
+      assert.deepStrictEqual(
+        [next.loadConfig(hydrate, defaults).uiLanguage, next.settingsWereReset()],
+        ['ko', false],
+        `${name}: the next start reads the new file`
+      );
+      assert.deepStrictEqual(backupsOf(userData, fileName), backups);
+    }
+  } finally {
+    Object.assign(console, quiet);
+    require.cache[electronPath].exports = originalElectron;
+    if (originalConfig) require.cache[configPath] = originalConfig;
+    else delete require.cache[configPath];
+    fs.rmSync(dir, { recursive: true, force: true }); // Only this test's mkdtemp fixture.
   }
 }
 
@@ -814,6 +959,8 @@ async function run() {
   await testAppDataInfo();
   await testUpdateCheckUsageCount();
   await testManualUpdateCheck();
+  await testAutoDownloadToggle();
+  testUnreadableSettingsReset();
   await testSendErrorReportUsesBuiltPayload();
   testTemporaryKeysKeepSavedKeysHome();
   console.log(

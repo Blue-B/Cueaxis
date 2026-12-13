@@ -8,11 +8,14 @@ const appUpdater = require('../services/app-updater');
 const { writeFileAtomic } = require('../services/file-safety');
 const { isAllowedExternalUrl, openPathSafely } = require('./files');
 const appData = require('../services/app-data');
+const translationConfig = require('../services/translation-config');
 const errorReport = require('../services/error-report');
 const usageStats = require('../services/usage-stats');
 
 const CURRENT_VERSION = require('../../../package.json').version;
 const GITHUB_REPO = 'Blue-B/Cueaxis';
+// The update banner opens this project's release page only, whatever page the update worker names.
+const RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases/`.toLowerCase();
 // Base URL of the update worker in infra/update-worker (e.g. https://wst-update.example.workers.dev).
 // Empty: the update check asks the GitHub API directly and no install id is sent.
 const UPDATE_ENDPOINT = 'https://wst-update.foliyo.workers.dev';
@@ -108,7 +111,9 @@ async function checkForUpdates(settings = {}, options = {}) {
       parsed.hash = '';
       releaseUrl = parsed.href;
     } catch (_error) {}
-    if (!isAllowedExternalUrl(releaseUrl)) return { hasUpdate: false, error: 'Invalid release URL' };
+    if (!isAllowedExternalUrl(releaseUrl) || !String(releaseUrl).toLowerCase().startsWith(RELEASES_PAGE)) {
+      return { hasUpdate: false, error: 'Invalid release URL' };
+    }
     return {
       hasUpdate: appUpdater.compareVersions(latestVersion, CURRENT_VERSION) > 0,
       currentVersion: CURRENT_VERSION,
@@ -147,25 +152,32 @@ function updateCheckView(result) {
   };
 }
 
+// Hands a found update to the updater, whose status changes then go to this window's banner. null when there is none.
+function offerUpdate(sender, result, autoDownload) {
+  if (!result?.hasUpdate || !sender || sender.isDestroyed()) return null;
+  const send = (status) => {
+    if (!sender.isDestroyed()) sender.send(C.UPDATE_AVAILABLE, status);
+  };
+  return appUpdater.offer(result, autoDownload, send);
+}
+
 // force: the "Check for updates" button. It asks GitHub directly (the anonymous daily count only goes with the check
 // at start) and no more than once every 15 s. An update found here is offered like one found at start: the banner
-// comes back and, with automatic downloads on, the download starts.
+// comes back and, with automatic downloads on, the download starts (again, after a failed one).
 async function checkForUpdatesNow(sender, settings, { force = false } = {}) {
   const fresh = Date.now() - lastUpdateCheckAt < MANUAL_CHECK_MIN_INTERVAL_MS;
-  if (lastUpdateCheck && !lastUpdateCheck.error && (!force || fresh)) return updateCheckView(lastUpdateCheck);
-  if (!updateCheckInFlight) {
-    updateCheckInFlight = checkForUpdates(settings, { endpoint: '' }).finally(() => {
-      updateCheckInFlight = null;
-    });
+  let result = lastUpdateCheck;
+  const reused = lastUpdateCheck && !lastUpdateCheck.error && (!force || fresh);
+  if (!reused) {
+    if (!updateCheckInFlight) {
+      updateCheckInFlight = checkForUpdates(settings, { endpoint: '' }).finally(() => {
+        updateCheckInFlight = null;
+      });
+    }
+    result = await updateCheckInFlight;
+    rememberUpdateCheck(result);
   }
-  const result = await updateCheckInFlight;
-  rememberUpdateCheck(result);
-  if (result.hasUpdate && sender && !sender.isDestroyed()) {
-    const send = (status) => {
-      if (!sender.isDestroyed()) sender.send(C.UPDATE_AVAILABLE, status);
-    };
-    appUpdater.offer(result, settings.autoDownloadUpdates !== false, send);
-  }
+  if (!reused || force) offerUpdate(sender, result, settings.autoDownloadUpdates !== false);
   return updateCheckView(result);
 }
 
@@ -264,11 +276,17 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
       return { success: false };
     }
   });
-  ipcMain.handle(C.SAVE_API_KEYS, (_event, keys) => {
+  ipcMain.handle(C.SAVE_API_KEYS, (event, keys) => {
     try {
       const result = translator.saveApiKeys(keys);
       if (keys && 'selectedDevice' in keys) transcription.applyGpuSelection(keys.selectedDevice);
       if (result && keys?.autoDownloadUpdates === false) appUpdater.disable();
+      if (result && keys?.autoDownloadUpdates === true) {
+        // Turned back on: the update the last check found downloads now, not only after a restart.
+        appUpdater.enable();
+        const status = offerUpdate(event?.sender, lastUpdateCheck, true);
+        if (status) event.sender.send(C.UPDATE_AVAILABLE, status);
+      }
       return { success: !!result, insecure: !!result?.insecure };
     } catch (error) {
       return { success: false, error: error.message };
@@ -276,7 +294,8 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
   });
   ipcMain.handle(C.LOAD_API_KEYS, () => {
     try {
-      return { success: true, keys: translator.loadApiKeys() };
+      // settingsReset: the saved settings could not be read on this start and were reset (translation-config.js).
+      return { success: true, keys: translator.loadApiKeys(), settingsReset: translationConfig.settingsWereReset() };
     } catch (error) {
       return { success: false, error: error.message };
     }
