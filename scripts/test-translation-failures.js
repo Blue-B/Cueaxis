@@ -941,16 +941,18 @@ async function runPauseBetweenFilesChecksTheRun() {
   console.log('[PauseBetweenFiles] the loop of a stopped run does not continue after its pause (ok)');
 }
 
-// An SRT the user added is read as UTF-16 when its byte-order mark says so, otherwise as strict UTF-8. A legacy code
-// page (CP949 here) is not guessed: the job stops with SRT_ENCODING instead of sending U+FFFD text to the engine.
+// An SRT the user added is read as UTF-16 when its byte-order mark (or, without one, its NUL pattern) says so, as a
+// legacy code page the app recognizes (CP949 here; the result names it for the log), else as strict UTF-8. A file
+// whose code page cannot be told apart stops with SRT_ENCODING instead of sending garbled text to the engine.
 async function runSrtEncodings(dir) {
   const text = '1\n00:00:01,000 --> 00:00:02,000\n안녕하세요\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n';
   const utf16le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
   const utf16be = Buffer.from(utf16le).swap16();
-  // "안녕" in CP949 (EUC-KR): not valid UTF-8.
+  // The same subtitles in CP949 ("안녕하세요" = BE C8 B3 E7 C7 CF BC BC BF E4) and in UTF-16 without a byte-order mark.
   const cp949 = Buffer.concat([
     Buffer.from('1\n00:00:01,000 --> 00:00:02,000\n'),
-    Buffer.from([0xbe, 0xc8, 0xb3, 0xe7]),
+    Buffer.from([0xbe, 0xc8, 0xb3, 0xe7, 0xc7, 0xcf, 0xbc, 0xbc, 0xbf, 0xe4]),
+    Buffer.from('\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n'),
   ]);
   const translator = quietTranslator();
   translator.supportsContextAware = () => false;
@@ -960,38 +962,52 @@ async function runSrtEncodings(dir) {
     return texts.map((_, index) => `번역 ${index}`);
   };
   const { readSrtText } = require('../src/main/ipc/files');
-  for (const [name, bytes] of [
-    ['le.srt', utf16le],
-    ['be.srt', utf16be],
+  for (const [name, bytes, encoding] of [
+    ['le.srt', utf16le, undefined],
+    ['be.srt', utf16be, undefined],
+    ['nobom.srt', Buffer.from(text, 'utf16le'), undefined],
+    ['legacy.srt', cp949, 'CP949'],
   ]) {
     const input = path.join(dir, name);
     fs.writeFileSync(input, bytes);
     sent.length = 0;
-    const output = path.join(dir, `${name}.ko.srt`);
-    await translator.translateSRTFile(input, output, 'claude', 'ko');
+    const result = await makeIpc(translator)({ filePath: input, method: 'claude', targetLangs: ['ja'] });
+    assert.strictEqual(result.success, true, name);
     assert.deepStrictEqual(sent, ['안녕하세요', 'Bye'], name);
+    assert.strictEqual(result.sourceEncoding ?? undefined, encoding, `${name}: the log names a legacy code page`);
+    const output = result.outputs.ja;
+    // The translation is written as UTF-8 whatever the input was.
     assert.strictEqual(fs.readFileSync(output, 'utf8').match(/-->/g).length, 2, name);
+    assert.ok(!fs.readFileSync(output, 'utf8').includes('\ufffd'), name);
     assert.strictEqual((await readSrtText(input)).text, text, `${name}: the processing view shows it too`);
     fs.rmSync(output);
     fs.rmSync(input);
   }
-  const legacy = path.join(dir, 'legacy.srt');
-  fs.writeFileSync(legacy, cp949);
+  // Polish "Dzień dobry." in Windows-1250 reads as Spanish "Dzieñ dobry." in Windows-1252: no code page is ahead.
+  const unclear = path.join(dir, 'unclear.srt');
+  fs.writeFileSync(
+    unclear,
+    Buffer.concat([
+      Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nDzie'),
+      Buffer.from([0xf1]),
+      Buffer.from(' dobry.\n'),
+    ])
+  );
   sent.length = 0;
-  const result = await makeIpc(translator)({ filePath: legacy, method: 'claude', targetLangs: ['ko', 'en'] });
+  const result = await makeIpc(translator)({ filePath: unclear, method: 'claude', targetLangs: ['ko', 'en'] });
   assert.strictEqual(result.success, false);
   assert.match(result.error, /^SRT_ENCODING/);
   assert.deepStrictEqual(sent, [], 'nothing reaches the engine');
   assert.deepStrictEqual(
-    fs.readdirSync(dir).filter((name) => name.startsWith('legacy')),
-    ['legacy.srt'],
+    fs.readdirSync(dir).filter((name) => name.startsWith('unclear')),
+    ['unclear.srt'],
     'no file is written'
   );
-  assert.strictEqual((await readSrtText(legacy)).success, false);
-  fs.rmSync(legacy);
-  // UTF-16 without a byte-order mark: plain ASCII text in it is valid UTF-8 with a NUL after every letter.
+  assert.strictEqual((await readSrtText(unclear)).success, false);
+  fs.rmSync(unclear);
+  // UTF-16 without a byte-order mark whose byte order cannot be told (no timecode either way) is refused too.
   const noBom = path.join(dir, 'nobom.srt');
-  fs.writeFileSync(noBom, Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nBye\n', 'utf16le'));
+  fs.writeFileSync(noBom, Buffer.from('Bye\n', 'utf16le'));
   sent.length = 0;
   const noBomResult = await makeIpc(translator)({ filePath: noBom, method: 'claude', targetLangs: ['ko'] });
   assert.match(noBomResult.error, /^SRT_ENCODING/);
@@ -1005,8 +1021,45 @@ async function runSrtEncodings(dir) {
     logs.currentUiLang = lang;
     assert.ok(I18N[lang].errorSrtEncoding, lang);
     assert.strictEqual(logs.getLocalizedError(result.error), I18N[lang].errorSrtEncoding, lang);
+    assert.match(I18N[lang].srtReadLegacyEncoding('CP949'), /UTF-8.*CP949/, lang);
   }
-  console.log('[SrtEncodings] UTF-16 by BOM is read; other non-UTF-8 files stop with SRT_ENCODING (ok)');
+  // The activity log says once which code page the file was read in, for a video's subtitles and for an SRT alike.
+  for (const file of ['/v/legacy.srt', '/v/movie.mp4']) {
+    const logged = [];
+    const renderer = loadProcessingRenderer({
+      files: [file],
+      method: 'claude',
+      electronAPI: {
+        extractSubtitles: async () => ({
+          success: true,
+          srtFile: '/v/movie.srt',
+          results: [{ srtPath: '/v/movie.srt' }],
+        }),
+        translateSubtitle: async () => ({
+          success: true,
+          outputs: { ko: '/v/legacy.ko.srt' },
+          outputPaths: ['/v/legacy.ko.srt'],
+          failedLangs: [],
+          pendingLangs: [],
+          sourceEncoding: 'CP949',
+        }),
+      },
+    });
+    const strings = renderer.I18N.en;
+    renderer.I18N.en = new Proxy(strings, {
+      get: (target, key) => (key === 'srtReadLegacyEncoding' ? (name) => `read as ${name}` : target[key]),
+    });
+    renderer.addOutput = (line) => logged.push(line);
+    await renderer.continueProcessing();
+    assert.deepStrictEqual(
+      logged.filter((line) => line.startsWith('read as')),
+      ['read as CP949\n'],
+      file
+    );
+  }
+  console.log(
+    '[SrtEncodings] UTF-16 and recognized legacy code pages are read; unclear files stop with SRT_ENCODING (ok)'
+  );
 }
 
 // The display wrap after translation: unspaced Japanese or Chinese is cut by characters, never inside a tag (</i>,

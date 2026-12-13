@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const {
   applySrtCleanup,
-  decodeSrtText,
+  decodeSrtTextWithEncoding,
   removeTrailingPeriods,
   splitSpeakerTurns,
   wrapCuesForDisplay,
@@ -371,6 +371,8 @@ class EnhancedSubtitleTranslator {
     this.cacheMisses = 0;
     // Lines of the last translateSRTContent that kept their source text because translating them failed.
     this.untranslatedLines = 0;
+    // The legacy code page (CP949, Windows-1252, ...) the last translateSRTFile read its input in, null for UTF-8/16.
+    this.sourceEncoding = null;
     // The HTTP status and count of the lines the engine refused in a row (noteRefusedLine), counted only until a line
     // of the file is translated (_refusalsArmed).
     this._refusedStatus = null;
@@ -1876,8 +1878,10 @@ ${lines}`;
     const signal = this._requestAbort?.signal;
     // 구버전 설정에 남은 경량 항목은 OpenAI로 보낸다.
     if (method === 'chatgpt-nano') method = 'chatgpt';
+    this.sourceEncoding = null;
     try {
-      const srtContent = decodeSrtText(fs.readFileSync(inputPath));
+      const { text: srtContent, encoding } = decodeSrtTextWithEncoding(fs.readFileSync(inputPath));
+      this.sourceEncoding = encoding;
       const translatedContent = await this.translateSRTContent(
         srtContent,
         method,

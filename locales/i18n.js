@@ -89,7 +89,7 @@ const I18N = {
     errorDiskSpace: '디스크 공간이 부족해요. 필요: {required}GB, 남은 공간: {free}GB',
     errorNoDialogue: '번역할 대사가 없어요. 모든 자막 줄이 길게 끌거나 반복되는 소리라서 번역 파일을 만들지 않았어요.',
     errorSrtEncoding:
-      '이 SRT 파일은 UTF-8로 저장되지 않아서 읽을 수 없어요. 메모장 등에서 UTF-8로 다시 저장한 뒤 시도하세요.',
+      '이 SRT 파일이 어떤 인코딩으로 저장됐는지 알 수 없어서 읽을 수 없어요. 메모장 등에서 UTF-8로 다시 저장한 뒤 시도하세요.',
     errorNoSpeech: '이 파일에서 말소리를 찾지 못해서 자막 파일을 만들지 않았어요.',
     errorModelIntegrity: '이 PC 번역 모델 파일이 손상되어 지웠어요. 다시 실행하면 새로 받아요.',
     errorLocalUnsupportedLanguage:
@@ -714,6 +714,7 @@ const I18N = {
     translationStarting2: (info) => `번역 시작 (${info})...`,
     translationDone: (names) => `번역 완료: ${names}`,
     translationLinesUntranslated: (lang, n) => `${lang}: ${n}줄은 번역하지 못해서 원문 그대로 두었어요`,
+    srtReadLegacyEncoding: (encoding) => `자막 파일이 UTF-8이 아니어서 ${encoding} 인코딩으로 읽었어요`,
     autoProcessError: (msg) => `자동 처리 중 오류: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12는 Compute 5.0 이상이 필요해요. GPU를 쓸 수 없어서 CPU로 실행해요`,
@@ -879,7 +880,7 @@ const I18N = {
     errorNoDialogue:
       'Nothing to translate: every subtitle line is a held or repeated vocal sound, so no translated file was written.',
     errorSrtEncoding:
-      'This SRT file is not saved as UTF-8, so it cannot be read. Save it again as UTF-8 (for example in Notepad) and try again.',
+      'The encoding of this SRT file could not be recognized, so it cannot be read. Save it again as UTF-8 (for example in Notepad) and try again.',
     errorNoSpeech: 'No speech was found in this file, so no subtitle file was saved.',
     errorModelIntegrity:
       'The local translation model file was corrupted and has been removed. Run again to download it fresh.',
@@ -1512,6 +1513,7 @@ const I18N = {
     translationDone: (names) => `Translation complete: ${names}`,
     translationLinesUntranslated: (lang, n) =>
       `${lang}: ${n} ${n === 1 ? 'line was' : 'lines were'} not translated and kept the original text`,
+    srtReadLegacyEncoding: (encoding) => `The subtitle file is not UTF-8, so it was read as ${encoding}`,
     autoProcessError: (msg) => `Auto-process error: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 requires Compute 5.0+. GPU mode unavailable. CPU mode will be used automatically.`,
@@ -1683,7 +1685,7 @@ const I18N = {
     errorNoDialogue:
       '翻訳するセリフがありません。すべての字幕行が伸ばした声や繰り返しの声のため、翻訳ファイルは作成しませんでした。',
     errorSrtEncoding:
-      'このSRTファイルはUTF-8で保存されていないため読み込めません。メモ帳などでUTF-8として保存し直してから、もう一度試してください。',
+      'このSRTファイルがどの文字コードで保存されているか判別できないため、読み込めません。メモ帳などでUTF-8として保存し直してから、もう一度試してください。',
     errorNoSpeech: 'このファイルでは話し声が見つからなかったため、字幕ファイルは作成しませんでした。',
     errorModelIntegrity:
       'ローカル翻訳モデルのファイルが破損していたため削除しました。もう一度実行するとモデルを再ダウンロードします。',
@@ -2310,6 +2312,7 @@ const I18N = {
     translationStarting2: (info) => `翻訳開始 (${info})...`,
     translationDone: (names) => `翻訳完了: ${names}`,
     translationLinesUntranslated: (lang, n) => `${lang}: ${n}行は翻訳できなかったため、原文のまま残しました`,
+    srtReadLegacyEncoding: (encoding) => `字幕ファイルがUTF-8ではないため、${encoding}として読み込みました`,
     autoProcessError: (msg) => `自動処理中のエラー: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12にはCompute 5.0以上が必要です。GPUモードは使用できません。CPUモードに自動切替されます。`,
@@ -2469,7 +2472,7 @@ const I18N = {
     errorUnknown: '未知错误',
     errorDiskSpace: '磁盘空间不足。需要：{required} GB，可用：{free} GB。',
     errorNoDialogue: '没有可翻译的台词：所有字幕行都是拖长或重复的声音，因此未生成翻译文件。',
-    errorSrtEncoding: '此 SRT 文件不是以 UTF-8 保存的，无法读取。请用记事本等将其另存为 UTF-8 后重试。',
+    errorSrtEncoding: '无法判断此 SRT 文件的编码，因此无法读取。请用记事本等将其另存为 UTF-8 后重试。',
     errorNoSpeech: '此文件中没有找到语音，因此未生成字幕文件。',
     errorModelIntegrity: '本地翻译模型文件已损坏，已将其删除。再次运行将重新下载模型。',
     errorLocalUnsupportedLanguage:
@@ -3084,6 +3087,7 @@ const I18N = {
     translationStarting2: (info) => `开始翻译 (${info})...`,
     translationDone: (names) => `翻译完成: ${names}`,
     translationLinesUntranslated: (lang, n) => `${lang}：有 ${n} 行未能翻译，已保留原文`,
+    srtReadLegacyEncoding: (encoding) => `字幕文件不是 UTF-8，已按 ${encoding} 读取`,
     autoProcessError: (msg) => `自动处理错误: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 需要 Compute 5.0 以上。GPU 模式不可用，将自动使用 CPU 模式。`,
@@ -3250,7 +3254,7 @@ const I18N = {
     errorNoDialogue:
       'Brak dialogów do przetłumaczenia: każda linia napisów to przeciągnięty lub powtarzany dźwięk, więc nie zapisano pliku tłumaczenia.',
     errorSrtEncoding:
-      'Ten plik SRT nie jest zapisany w UTF-8, więc nie można go odczytać. Zapisz go ponownie jako UTF-8 (na przykład w Notatniku) i spróbuj jeszcze raz.',
+      'Nie udało się rozpoznać kodowania tego pliku SRT, więc nie można go odczytać. Zapisz go ponownie jako UTF-8 (na przykład w Notatniku) i spróbuj jeszcze raz.',
     errorNoSpeech: 'W tym pliku nie znaleziono mowy, więc nie zapisano pliku napisów.',
     errorModelIntegrity:
       'Plik lokalnego modelu tłumaczenia był uszkodzony i został usunięty. Uruchom ponownie, aby pobrać go od nowa.',
@@ -3885,6 +3889,7 @@ const I18N = {
     translationDone: (names) => `Tłumaczenie zakończone: ${names}`,
     translationLinesUntranslated: (lang, n) =>
       `${lang}: nieprzetłumaczone wiersze: ${n} (pozostawiono tekst oryginalny)`,
+    srtReadLegacyEncoding: (encoding) => `Plik napisów nie jest w UTF-8, więc odczytano go jako ${encoding}`,
     autoProcessError: (msg) => `Błąd automatycznego przetwarzania: ${msg}`,
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 wymaga Compute 5.0+. Tryb GPU niedostępny. Automatyczne przełączenie na CPU.`,

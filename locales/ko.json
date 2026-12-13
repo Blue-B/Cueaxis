@@ -71,7 +71,7 @@
   "errorUnknown": "알 수 없는 오류",
   "errorDiskSpace": "디스크 공간이 부족해요. 필요: {required}GB, 남은 공간: {free}GB",
   "errorNoDialogue": "번역할 대사가 없어요. 모든 자막 줄이 길게 끌거나 반복되는 소리라서 번역 파일을 만들지 않았어요.",
-  "errorSrtEncoding": "이 SRT 파일은 UTF-8로 저장되지 않아서 읽을 수 없어요. 메모장 등에서 UTF-8로 다시 저장한 뒤 시도하세요.",
+  "errorSrtEncoding": "이 SRT 파일이 어떤 인코딩으로 저장됐는지 알 수 없어서 읽을 수 없어요. 메모장 등에서 UTF-8로 다시 저장한 뒤 시도하세요.",
   "errorNoSpeech": "이 파일에서 말소리를 찾지 못해서 자막 파일을 만들지 않았어요.",
   "errorModelIntegrity": "이 PC 번역 모델 파일이 손상되어 지웠어요. 다시 실행하면 새로 받아요.",
   "errorLocalUnsupportedLanguage": "이 PC에서 하는 번역(Hy-MT3)은 {langs}를(을) 지원하지 않아요. 이 언어는 다른 번역 방식(GPT, Gemini, DeepL 등)을 골라 주세요. 나머지 언어는 그대로 번역돼요.",
