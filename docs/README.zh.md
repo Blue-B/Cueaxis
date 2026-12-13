@@ -241,7 +241,7 @@ API 密钥在可用时使用操作系统安全存储 (见上方 Linux 密钥环�
 
 ### 便携数据布局
 
-Windows 默认将设置、历史记录和模型保存在 `%APPDATA%\Cueaxis`。要随应用一起携带这些数据，请在启动前在 `Cueaxis.exe` 旁创建 `portable-data/` 文件夹。若设置了环境变量 `WHISPER_PORTABLE_DATA`，其路径优先。
+Windows 默认将设置、历史记录和模型保存在 `%APPDATA%\Cueaxis`。要随应用一起携带这些数据，请在启动前在 `Cueaxis.exe` 旁创建 `portable-data/` 文件夹。若设置了环境变量 `WHISPER_PORTABLE_DATA`，其路径优先。应用文件夹内有 `portable-data/` 时，应用内更新会关闭；手动替换应用文件夹时，需要把 `portable-data/` 移到新的应用文件夹中。
 
 ### 卸载与清理
 

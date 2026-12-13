@@ -246,7 +246,7 @@ API 키는 사용 가능한 경우 OS 보안 저장소를 이용합니다 (위 L
 
 ### 포터블 데이터 구성
 
-Windows에서는 기본적으로 `%APPDATA%\Cueaxis`에 설정, 기록, 모델을 저장합니다. 앱과 함께 보관하려면 실행 전에 `Cueaxis.exe` 옆에 `portable-data/` 폴더를 만드세요. `WHISPER_PORTABLE_DATA` 환경 변수를 설정했다면 그 경로를 우선 사용합니다.
+Windows에서는 기본적으로 `%APPDATA%\Cueaxis`에 설정, 기록, 모델을 저장합니다. 앱과 함께 보관하려면 실행 전에 `Cueaxis.exe` 옆에 `portable-data/` 폴더를 만드세요. `WHISPER_PORTABLE_DATA` 환경 변수를 설정했다면 그 경로를 우선 사용합니다. 앱 폴더 안에 `portable-data/`가 있으면 앱 안의 자동 업데이트는 꺼지며, 앱 폴더를 직접 바꿀 때는 `portable-data/` 폴더를 새 앱 폴더로 옮겨야 합니다.
 
 ### 삭제와 정리
 

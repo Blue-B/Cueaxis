@@ -241,7 +241,7 @@ API キーは利用可能な場合に OS のセキュア保存を使います (�
 
 ### ポータブルデータレイアウト
 
-Windows の既定の保存先は `%APPDATA%\Cueaxis` です。設定、履歴、モデルをアプリと一緒に持ち運ぶには、起動前に `Cueaxis.exe` の隣に `portable-data/` を作成します。環境変数 `WHISPER_PORTABLE_DATA` を設定している場合はそちらが優先されます。
+Windows の既定の保存先は `%APPDATA%\Cueaxis` です。設定、履歴、モデルをアプリと一緒に持ち運ぶには、起動前に `Cueaxis.exe` の隣に `portable-data/` を作成します。環境変数 `WHISPER_PORTABLE_DATA` を設定している場合はそちらが優先されます。アプリのフォルダー内に `portable-data/` があるとアプリ内アップデートは無効になり、アプリのフォルダーを手動で置き換えるときは `portable-data/` を新しいフォルダーへ移す必要があります。
 
 ### アンインストールと後片付け
 
