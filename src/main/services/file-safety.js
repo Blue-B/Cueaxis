@@ -43,6 +43,35 @@ function outputDestination(input, options = {}, suffix = '') {
   return { path: path.join(directory, `${name}${suffix}.srt`), policy };
 }
 
+// Outputs written in the current batch (the renderer's run, its sessionId) and the input each belongs to. Two inputs
+// with one name (clip.mp4 and clip.mp3, or S01/E01.mkv and S02/E01.mkv into one output folder) never write the same
+// file: the later input gets the rename treatment (name (1).srt) whatever the policy; the first keeps the policy.
+const batchOutputs = { id: undefined, owners: new Map() };
+const batchOutputKey = (filePath) => path.resolve(filePath).toLowerCase();
+
+function batchOutputOwners(batchId) {
+  if (batchId !== batchOutputs.id) {
+    batchOutputs.id = batchId;
+    batchOutputs.owners.clear();
+  }
+  return batchOutputs.owners;
+}
+
+// The input that claimed filePath in this batch; undefined when none did or there is no batch id.
+function batchOutputOwner(batchId, filePath) {
+  return batchId == null ? undefined : batchOutputOwners(batchId).get(batchOutputKey(filePath));
+}
+
+// The policy owner writes filePath with: 'rename' when another input of the batch already claimed that path.
+function batchPolicy(batchId, owner, filePath, policy) {
+  const claimedBy = batchOutputOwner(batchId, filePath);
+  return claimedBy !== undefined && claimedBy !== owner ? 'rename' : policy;
+}
+
+function claimBatchOutput(batchId, owner, filePath) {
+  if (batchId != null && filePath) batchOutputOwners(batchId).set(batchOutputKey(filePath), owner);
+}
+
 function isCompleteWavFile(wavPath, fileSize) {
   if (fileSize < 44) return false;
   const header = Buffer.alloc(64);
@@ -70,4 +99,11 @@ function isCompleteWavFile(wavPath, fileSize) {
   return false;
 }
 
-module.exports = { isCompleteWavFile, writeFileAtomic, outputDestination };
+module.exports = {
+  batchOutputOwner,
+  batchPolicy,
+  claimBatchOutput,
+  isCompleteWavFile,
+  writeFileAtomic,
+  outputDestination,
+};

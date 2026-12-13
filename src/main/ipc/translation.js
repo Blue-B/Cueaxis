@@ -2,13 +2,36 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const C = require('../../shared/ipc-channels');
-const { outputDestination, writeFileAtomic } = require('../services/file-safety');
+const {
+  batchOutputOwner,
+  batchPolicy,
+  claimBatchOutput,
+  outputDestination,
+  writeFileAtomic,
+} = require('../services/file-safety');
 const localTranslator = require('../services/local-translator');
 const { isFatalTranslationError } = require('../services/translator');
 const TARGET_LANG_RE = /^[a-z]{2,8}$/i;
 // Source and target languages offered in the app. Only these are taken for a language suffix in an input name.
 const APP_LANGS = new Set('ko en ja zh es fr de it pt ru hu ar pl uk tr fa'.split(' '));
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const isAbsoluteSrt = (value) =>
+  typeof value === 'string' &&
+  !value.includes('\0') &&
+  path.isAbsolute(value) &&
+  path.extname(value).toLowerCase() === '.srt';
+
+// The renderer sends an absolute .srt input. playerPath, the transcript an extraction wrote (removed when "Also save the
+// original subtitles" is off), is that input or, on a retry, sits next to the name.<lang>.srt (or name.<lang> (n).srt)
+// the transcript moved to: a request can never point the removal at another file.
+function isSubtitleRequest(filePath, playerPath) {
+  if (!isAbsoluteSrt(filePath)) return false;
+  if (playerPath == null || samePath(filePath, playerPath)) return true;
+  if (!isAbsoluteSrt(playerPath) || !samePath(path.dirname(filePath), path.dirname(playerPath))) return false;
+  const base = path.basename(playerPath, path.extname(playerPath)).toLowerCase();
+  const name = path.basename(filePath).toLowerCase();
+  return name.startsWith(`${base}.`) && /^\.[a-z]{2,8}(?: \(\d+\))?\.srt$/.test(name.slice(base.length));
+}
 
 // Players load name.srt and list name.<lang>.srt as a language track. Video runs name every file after the
 // transcript the extraction wrote (playerPath); an SRT input drops a known .<lang> suffix (movie.en.srt -> movie).
@@ -78,6 +101,7 @@ function registerTranslationHandlers(ipcMain, translator) {
     // Languages without a saved file: a retry after a stop or a fatal error translates these, not only failedLangs.
     const pendingLangs = () => langs.filter((lang) => !Object.hasOwn(outputs, lang));
     let transcriptPath = null; // where the transcript moved to, so a retry reads it from there
+    let replacedByTranscript = null; // the user's own file the moved transcript took the place of (overwrite policy)
     const send = (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
     };
@@ -96,7 +120,10 @@ function registerTranslationHandlers(ipcMain, translator) {
         )
       )
         throw new Error('Invalid target language code');
-      if (playerPath != null && typeof playerPath !== 'string') throw new Error('Invalid subtitle path');
+      if (!isSubtitleRequest(filePath, playerPath)) throw new Error('Invalid subtitle path');
+      // The input these files belong to in this batch: the video whose transcript this is, else the SRT itself.
+      const owner = batchOutputOwner(sessionId, playerPath || filePath) ?? (playerPath || filePath);
+      const claim = (saved) => claimBatchOutput(sessionId, owner, saved);
       translator.setCurrentFile(filePath);
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
@@ -111,11 +138,16 @@ function registerTranslationHandlers(ipcMain, translator) {
             playerLang,
             transcriptLang,
           });
+          // Another input of this batch with the same name already wrote one of these paths: never over it.
+          destination.policy = batchPolicy(sessionId, owner, destination.path, destination.policy);
+          if (transcriptDestination)
+            destination.policy = batchPolicy(sessionId, owner, transcriptDestination.path, destination.policy);
           const swap =
             !!transcriptDestination && !(destination.policy === 'skip' && fs.existsSync(transcriptDestination.path));
           if (!swap && destination.policy === 'skip' && fs.existsSync(destination.path)) {
             skippedLangs.push(lang);
             outputs[lang] = destination.path;
+            claim(destination.path);
             continue;
           }
           // The subtitles are already in this language: they are saved under its name instead of being sent to the
@@ -132,6 +164,7 @@ function registerTranslationHandlers(ipcMain, translator) {
             if (copied) outputPaths.push(copied);
             else skippedLangs.push(lang);
             outputs[lang] = copied || destination.path;
+            claim(outputs[lang]);
             continue;
           }
           const target = swap ? path.join(path.dirname(filePath), `.wst-${randomUUID()}.srt`) : destination.path;
@@ -178,6 +211,8 @@ function registerTranslationHandlers(ipcMain, translator) {
                 }
                 result = filePath;
                 transcriptPath = filePath = moved;
+                replacedByTranscript = previous;
+                claim(moved);
               } else {
                 // Skip policy and the transcript's new name appeared meanwhile: keep name.srt, save as name.<lang>.srt.
                 result = writeFileAtomic(destination.path, fs.readFileSync(target), destination.policy);
@@ -194,10 +229,15 @@ function registerTranslationHandlers(ipcMain, translator) {
             skippedLangs.push(lang);
             outputs[lang] = destination.path;
           }
+          claim(outputs[lang]);
         } catch (error) {
-          if (translator._aborted || String(error?.message || '').includes('ABORTED'))
+          // The local model download this job waited for was cancelled on the Models page: the job stops as with Stop,
+          // instead of downloading the model again for the next language.
+          const downloadCancelled = method === 'local' && /^(?:Download )?cancell?ed$/i.test(String(error?.message));
+          if (translator._aborted || downloadCancelled || String(error?.message || '').includes('ABORTED'))
             throw new Error('ABORTED: Translation stopped by user');
-          if (String(error?.message || '').startsWith('NO_DIALOGUE')) throw error; // same source for every language
+          // Same source for every language: no dialogue, or a file that is not UTF-8/UTF-16 text.
+          if (/^(?:NO_DIALOGUE|SRT_ENCODING)\b/.test(String(error?.message || ''))) throw error;
           console.error(`[Translate] Language ${lang} failed: ${error.message}`);
           failedLangs.push(lang);
           errors[lang] = String(error?.message || error);
@@ -219,7 +259,8 @@ function registerTranslationHandlers(ipcMain, translator) {
         );
       }
       // "Also save the original subtitles" off: the transcript this run wrote goes once every language is saved.
-      // Never on a failed or partial run, and never when the transcript is itself one of the saved files.
+      // Never on a failed or partial run, and never when the transcript is itself one of the saved files. Where the
+      // transcript took the place of a file the run did not create, that file is put back instead.
       let originalRemoved = false;
       if (
         removeOriginal === true &&
@@ -229,7 +270,8 @@ function registerTranslationHandlers(ipcMain, translator) {
         !outputPaths.some((saved) => samePath(saved, filePath))
       ) {
         try {
-          fs.rmSync(filePath, { force: true });
+          if (replacedByTranscript) writeFileAtomic(filePath, replacedByTranscript);
+          else fs.rmSync(filePath, { force: true });
           originalRemoved = true;
         } catch (error) {
           console.warn(`[Translate] Could not remove the original subtitles: ${error.message}`);

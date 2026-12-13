@@ -2,7 +2,20 @@ const path = require('path');
 const fs = require('fs');
 const C = require('../../shared/ipc-channels');
 const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('../services/srt-cleanup');
-const { outputDestination, writeFileAtomic } = require('../services/file-safety');
+const { batchPolicy, claimBatchOutput, outputDestination, writeFileAtomic } = require('../services/file-safety');
+
+// The media the renderer's queue accepts (queue.js SUPPORTED_EXTENSIONS; a test keeps the two lists equal).
+const MEDIA_EXTENSIONS = new Set([
+  ...['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.ts', '.mts', '.m2ts', '.mpg', '.mpeg', '.3gp'],
+  ...['.mp3', '.m4a', '.aac', '.opus', '.ogg', '.flac', '.wav', '.ac3', '.eac3', '.mka', '.wma'],
+]);
+
+// extract-subtitles hands the path to ffmpeg: a local file at an absolute path with a media extension, never a URL.
+const isMediaPath = (value) =>
+  typeof value === 'string' &&
+  !value.includes('\0') &&
+  path.isAbsolute(value) &&
+  MEDIA_EXTENSIONS.has(path.extname(value).toLowerCase());
 
 function registerTranscriptionHandlers(ipcMain, transcription) {
   // Stop returns at once, but the stopped job still has to unwind (the CUDA pause between segments, the audio split,
@@ -22,8 +35,13 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
     return job;
   });
   const extractFiles = async (event, payload = {}, stoppedWhileWaiting = false) => {
-    const { filePaths, filePath, model, language, device, cleanup, outputOptions } = payload;
+    const { filePaths, filePath, model, language, device, cleanup, outputOptions, sessionId } = payload;
     const filesToProcess = filePaths || (filePath ? [filePath] : []);
+    if (!Array.isArray(filesToProcess) || !filesToProcess.every(isMediaPath))
+      return { success: false, results: [], failures: [], error: 'Invalid media path' };
+    // The model id becomes a file name (ggml-<model>.bin): only the speech models the app offers.
+    if (typeof transcription.isKnownSpeechModel === 'function' && !transcription.isKnownSpeechModel(model))
+      return { success: false, results: [], failures: [], error: 'Invalid speech model' };
     if (!filesToProcess.length) return { success: true, results: [] };
     if (stoppedWhileWaiting) return { success: false, results: [], failures: [], userStopped: true };
     transcription.configureExtraction(payload);
@@ -42,7 +60,10 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
       let staging;
       try {
         const destination = outputDestination(currentFile, outputOptions);
+        // Another input of this batch with the same name already wrote this path: never over it.
+        destination.policy = batchPolicy(sessionId, currentFile, destination.path, destination.policy);
         if (destination.policy === 'skip' && fs.existsSync(destination.path)) {
+          claimBatchOutput(sessionId, currentFile, destination.path);
           results.push({ source: currentFile, skipped: true });
           continue;
         }
@@ -70,6 +91,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
         content = wrapCuesForDisplay(content) || content;
         if (transcription.isStopped()) throw new Error('Stopped by user');
         const saved = writeFileAtomic(destination.path, content, destination.policy);
+        claimBatchOutput(sessionId, currentFile, saved || destination.path);
         results.push({ source: currentFile, srtPath: saved, skipped: !saved, language: transcriptLang });
         if (saved) send(C.OUTPUT_UPDATE, `Completed: ${path.basename(currentFile)}\n`);
       } catch (error) {
@@ -102,4 +124,4 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
   });
 }
 
-module.exports = { registerTranscriptionHandlers };
+module.exports = { MEDIA_EXTENSIONS, registerTranscriptionHandlers };

@@ -86,6 +86,8 @@ const I18N = {
     errorUnknown: '알 수 없는 오류',
     errorDiskSpace: '디스크 공간이 부족해요. 필요: {required}GB, 남은 공간: {free}GB',
     errorNoDialogue: '번역할 대사가 없어요. 모든 자막 줄이 길게 끌거나 반복되는 소리라서 번역 파일을 만들지 않았어요.',
+    errorSrtEncoding:
+      '이 SRT 파일은 UTF-8로 저장되지 않아서 읽을 수 없어요. 메모장 등에서 UTF-8로 다시 저장한 뒤 시도하세요.',
     errorModelIntegrity: '이 PC 번역 모델 파일이 손상되어 지웠어요. 다시 실행하면 새로 받아요.',
     errorLocalUnsupportedLanguage:
       '이 PC에서 하는 번역(Hy-MT3)은 {langs}를(을) 지원하지 않아요. 이 언어는 다른 번역 방식(GPT, Gemini, DeepL 등)을 골라 주세요. 나머지 언어는 그대로 번역돼요.',
@@ -131,6 +133,8 @@ const I18N = {
     translationLangsSucceeded: '(언어 {total}개 중 {done}개 완료)',
     errorTranslationAuth: '{provider} API 키가 맞지 않거나 권한이 없어요. 설정에서 키를 확인하세요',
     errorTranslationNetwork: '번역 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요',
+    errorEngineRejected:
+      '번역 서비스({provider})가 요청을 계속 거절했어요 (HTTP {status}). 설정에서 모델 이름과 언어를 확인하거나 다른 번역 방식을 고르세요.',
     toastDeleteFailed: '삭제 실패',
     toastOpenFailed: '파일을 열 수 없어요',
     confirmClearHistory: '기록을 모두 지울까요?',
@@ -862,6 +866,8 @@ const I18N = {
     errorDiskSpace: 'Not enough disk space. Required: {required} GB, free: {free} GB.',
     errorNoDialogue:
       'Nothing to translate: every subtitle line is a held or repeated vocal sound, so no translated file was written.',
+    errorSrtEncoding:
+      'This SRT file is not saved as UTF-8, so it cannot be read. Save it again as UTF-8 (for example in Notepad) and try again.',
     errorModelIntegrity:
       'The local translation model file was corrupted and has been removed. Run again to download it fresh.',
     errorLocalUnsupportedLanguage:
@@ -908,6 +914,8 @@ const I18N = {
     translationLangsSucceeded: '({done}/{total} languages succeeded)',
     errorTranslationAuth: 'The {provider} API key was rejected. Check the key in Settings',
     errorTranslationNetwork: "Couldn't reach the translation service. Check your internet connection",
+    errorEngineRejected:
+      '{provider} kept refusing the translation requests (HTTP {status}). Check the model name and the languages in Settings, or pick another translation method.',
     toastDeleteFailed: 'Delete failed',
     toastOpenFailed: 'Could not open the file',
     confirmClearHistory: 'Clear all history?',
@@ -1653,6 +1661,8 @@ const I18N = {
     errorDiskSpace: 'ディスクの空き容量が不足しています。必要: {required} GB、空き: {free} GB。',
     errorNoDialogue:
       '翻訳するセリフがありません。すべての字幕行が伸ばした声や繰り返しの声のため、翻訳ファイルは作成しませんでした。',
+    errorSrtEncoding:
+      'このSRTファイルはUTF-8で保存されていないため読み込めません。メモ帳などでUTF-8として保存し直してから、もう一度試してください。',
     errorModelIntegrity:
       'ローカル翻訳モデルのファイルが破損していたため削除しました。もう一度実行するとモデルを再ダウンロードします。',
     errorLocalUnsupportedLanguage:
@@ -1699,6 +1709,8 @@ const I18N = {
     translationLangsSucceeded: '({total}言語中{done}言語完了)',
     errorTranslationAuth: '{provider}のAPIキーが無効か、権限がありません。設定でキーを確認してください',
     errorTranslationNetwork: '翻訳サービスに接続できませんでした。インターネット接続を確認してください',
+    errorEngineRejected:
+      '{provider}が翻訳リクエストを拒否し続けました（HTTP {status}）。設定でモデル名と言語を確認するか、別の翻訳方式を選んでください。',
     toastDeleteFailed: '削除失敗',
     toastOpenFailed: 'ファイルを開けませんでした',
     confirmClearHistory: '履歴をすべて削除しますか？',
@@ -2427,6 +2439,7 @@ const I18N = {
     errorUnknown: '未知错误',
     errorDiskSpace: '磁盘空间不足。需要：{required} GB，可用：{free} GB。',
     errorNoDialogue: '没有可翻译的台词：所有字幕行都是拖长或重复的声音，因此未生成翻译文件。',
+    errorSrtEncoding: '此 SRT 文件不是以 UTF-8 保存的，无法读取。请用记事本等将其另存为 UTF-8 后重试。',
     errorModelIntegrity: '本地翻译模型文件已损坏，已将其删除。再次运行将重新下载模型。',
     errorLocalUnsupportedLanguage:
       '本地翻译不支持{langs}。请为该语言选择其他翻译引擎（如 GPT、Gemini 或 DeepL）。其余所选语言将正常翻译。',
@@ -2471,6 +2484,8 @@ const I18N = {
     translationLangsSucceeded: '({total} 种语言中 {done} 种完成)',
     errorTranslationAuth: '{provider} API 密钥无效或没有权限。请在设置中检查密钥',
     errorTranslationNetwork: '无法连接翻译服务。请检查网络连接',
+    errorEngineRejected:
+      '{provider} 一直拒绝翻译请求（HTTP {status}）。请在设置中检查模型名称和语言，或选择其他翻译方式。',
     toastDeleteFailed: '删除失败',
     toastOpenFailed: '无法打开文件',
     confirmClearHistory: '清除所有历史记录吗？',
@@ -3194,6 +3209,8 @@ const I18N = {
     errorDiskSpace: 'Za mało miejsca na dysku. Wymagane: {required} GB, dostępne: {free} GB.',
     errorNoDialogue:
       'Brak dialogów do przetłumaczenia: każda linia napisów to przeciągnięty lub powtarzany dźwięk, więc nie zapisano pliku tłumaczenia.',
+    errorSrtEncoding:
+      'Ten plik SRT nie jest zapisany w UTF-8, więc nie można go odczytać. Zapisz go ponownie jako UTF-8 (na przykład w Notatniku) i spróbuj jeszcze raz.',
     errorModelIntegrity:
       'Plik lokalnego modelu tłumaczenia był uszkodzony i został usunięty. Uruchom ponownie, aby pobrać go od nowa.',
     errorLocalUnsupportedLanguage:
@@ -3240,6 +3257,8 @@ const I18N = {
     translationLangsSucceeded: '(ukończono {done} z {total} języków)',
     errorTranslationAuth: 'Klucz API {provider} został odrzucony. Sprawdź klucz w Ustawieniach',
     errorTranslationNetwork: 'Nie udało się połączyć z usługą tłumaczenia. Sprawdź połączenie z internetem',
+    errorEngineRejected:
+      '{provider} stale odrzuca prośby o tłumaczenie (HTTP {status}). Sprawdź nazwę modelu i języki w Ustawieniach albo wybierz inną metodę tłumaczenia.',
     toastDeleteFailed: 'Usuwanie nieudane',
     toastOpenFailed: 'Nie można otworzyć pliku',
     confirmClearHistory: 'Wyczyścić całą historię?',

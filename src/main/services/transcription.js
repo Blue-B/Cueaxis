@@ -2434,6 +2434,14 @@ function isSyncEngineModel(model) {
   return model === SYNC_ENGINE_MODEL_ID || model === SYNC_ENGINE_LITE_MODEL_ID;
 }
 
+// The speech models the app offers (whisper.cpp, Cohere, the sync engine); extract-subtitles takes no other id.
+function isKnownSpeechModel(model) {
+  return (
+    typeof model === 'string' &&
+    (Object.hasOwn(GGML_MODEL_MANIFEST, model) || isCohereModel(model) || isSyncEngineModel(model))
+  );
+}
+
 function getFasterWhisperRootDir() {
   return modelDir(app.getPath('userData'), 'sync');
 }
@@ -4640,6 +4648,7 @@ module.exports = {
   getSpeakerDiarizationStatus,
   detectedLanguageFromJson,
   applyTokenTightTiming,
+  isKnownSpeechModel,
   isStopped,
   longGapChecker,
   skippedSpeechChecker,

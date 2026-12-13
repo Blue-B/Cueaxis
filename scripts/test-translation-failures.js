@@ -256,24 +256,32 @@ async function runSpokenLanguageTargetIsCopied(dir) {
   renderer.applyTranslationResult(file, result);
   assert.strictEqual(file.status, 'completed');
 
-  // An SRT the user added, with its language chosen: same rule, the input is never overwritten.
+  // An SRT the user added: the spoken-language select (hidden for SRT-only queues, maybe left from a video job) says
+  // nothing about it. Its language is not sent, and a target equal to that select is translated, not copied.
   for (const name of names()) fs.rmSync(path.join(dir, name));
   fs.writeFileSync(path.join(dir, 'talk.srt'), transcript);
   translated.length = 0;
-  const srtRequest = loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.srt'), 'deepl', 'en', false);
-  assert.strictEqual(srtRequest.spokenLang, 'en');
+  const srtRequest = loadRenderer(['ko']).translationRequest({}, path.join(dir, 'talk.srt'), 'deepl', 'ko', false);
+  assert.strictEqual(srtRequest.spokenLang, null);
+  assert.strictEqual(srtRequest.sourceLang, null);
   const srt = await translate(srtRequest);
   assert.strictEqual(srt.success, true, srt.error);
   assert.strictEqual(srt.skipped, false);
-  assert.deepStrictEqual(translated, []);
-  assert.deepStrictEqual(names(), ['talk.en.srt', 'talk.srt']);
-  // An input already named for that language is that file: no talk.en.en.srt copy, and it counts as saved.
+  assert.deepStrictEqual(translated, ['ko']);
+  assert.deepStrictEqual(names(), ['talk.ko.srt', 'talk.srt']);
+  assert.match(fs.readFileSync(path.join(dir, 'talk.ko.srt'), 'utf8'), /text in ko/);
+  // A transcript already named for its language is that file: no talk.en.en.srt copy, and it counts as saved.
   for (const name of names()) fs.rmSync(path.join(dir, name));
   fs.writeFileSync(path.join(dir, 'talk.en.srt'), transcript);
-  const named = await translate(
-    loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.en.srt'), 'deepl', 'en', false)
-  );
+  translated.length = 0;
+  const named = await translate({
+    filePath: path.join(dir, 'talk.en.srt'),
+    method: 'deepl',
+    targetLangs: ['en'],
+    spokenLang: 'en',
+  });
   assert.strictEqual(named.success, true, named.error);
+  assert.deepStrictEqual(translated, []);
   assert.deepStrictEqual(names(), ['talk.en.srt']);
   assert.strictEqual(named.outputs.en, path.join(dir, 'talk.en.srt'));
   // Auto and nothing known about the input: it is translated as before.
@@ -448,6 +456,535 @@ async function runUntranslatedLinesAreReported(dir) {
   console.log('[UntranslatedLines] lines kept in the source language are counted and reported (ok)');
 }
 
+// "Overwrite" with "Also save the original subtitles" off: the transcript moves to Movie.en.srt for the swap, over the
+// user's own file, and is removed at the end. The user's file is put back, never deleted.
+async function runRemovedTranscriptRestoresUserFile(dir) {
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async (texts, _method, lang) => texts.map(() => `text in ${lang}`);
+  const transcript = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n';
+  const own = '1\n00:00:01,000 --> 00:00:02,000\nMy own English subtitles\n';
+  const movie = path.join(dir, 'Movie.srt');
+  const english = path.join(dir, 'Movie.en.srt');
+  for (const existing of [own, null]) {
+    fs.writeFileSync(movie, transcript);
+    if (existing) fs.writeFileSync(english, existing);
+    const result = await makeIpc(translator)({
+      filePath: movie,
+      method: 'claude',
+      targetLangs: ['ko'],
+      playerPath: movie,
+      playerLang: 'ko',
+      transcriptLang: 'en',
+      removeOriginal: true,
+      outputOptions: { policy: 'overwrite' },
+    });
+    assert.strictEqual(result.success, true, result.error);
+    assert.strictEqual(result.originalRemoved, true);
+    assert.match(fs.readFileSync(movie, 'utf8'), /text in ko/);
+    if (existing) assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is put back');
+    else assert.strictEqual(fs.existsSync(english), false, 'a transcript the run moved there is removed');
+    fs.rmSync(movie);
+    fs.rmSync(english, { force: true });
+  }
+  console.log('[RemoveOriginal] a file the run did not create is put back, never deleted (ok)');
+}
+
+// Two inputs of one batch with the same name (S01/E01.mkv and S02/E01.mkv into one output folder, or two clip.srt): the
+// second never writes over the first one's subtitles or translations, whatever the policy. It gets "name (1)" files;
+// the first input keeps the policy.
+async function runSameNameInputsInOneBatch(dir) {
+  const { registerTranscriptionHandlers } = require('../src/main/ipc/transcription');
+  const handlers = new Map();
+  const ipc = { handle: (name, handler) => handlers.set(name, handler) };
+  registerTranscriptionHandlers(ipc, {
+    configureExtraction() {},
+    resetStop() {},
+    isStopped: () => false,
+    async extractSingleFile(file, _model, _language, _device, staging) {
+      fs.writeFileSync(staging, `1\n00:00:01,000 --> 00:00:02,000\nFrom ${path.basename(path.dirname(file))}\n`);
+      return staging;
+    },
+  });
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async (texts, _method, lang) => texts.map((text) => text.replace('From', `${lang} 번역`));
+  registerTranslationHandlers(ipc, translator);
+  const event = { sender: { isDestroyed: () => false, send() {} } };
+  const out = path.join(dir, 'same-name-out');
+  const read = (name) => fs.readFileSync(path.join(out, name), 'utf8');
+  let sessionId = 20;
+  for (const policy of ['overwrite', 'skip', 'rename']) {
+    fs.rmSync(out, { recursive: true, force: true });
+    fs.mkdirSync(out);
+    if (policy === 'overwrite') fs.writeFileSync(path.join(out, 'E01.srt'), 'old');
+    const outputOptions = { directory: out, policy };
+    sessionId++;
+    for (const season of ['S01', 'S02']) {
+      const extracted = await handlers.get(C.EXTRACT_SUBTITLES)(event, {
+        filePath: path.join(dir, season, 'E01.mkv'),
+        model: 'base',
+        language: 'en',
+        outputOptions,
+        sessionId,
+      });
+      assert.strictEqual(extracted.skipped, false, `${policy} ${season}: not skipped`);
+      const srtPath = extracted.results[0].srtPath;
+      const translated = await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
+        filePath: srtPath,
+        method: 'claude',
+        targetLangs: ['ko'],
+        playerPath: srtPath,
+        playerLang: 'ko',
+        transcriptLang: 'en',
+        spokenLang: 'en',
+        outputOptions,
+        sessionId,
+      });
+      assert.strictEqual(translated.success, true, translated.error);
+    }
+    assert.deepStrictEqual(
+      fs.readdirSync(out).sort(),
+      ['E01 (1).en.srt', 'E01 (1).srt', 'E01.en.srt', 'E01.srt'],
+      policy
+    );
+    assert.match(read('E01.srt'), /ko 번역 S01/, `${policy}: the first input keeps its files`);
+    assert.match(read('E01.en.srt'), /From S01/, policy);
+    assert.match(read('E01 (1).srt'), /ko 번역 S02/, policy);
+    assert.match(read('E01 (1).en.srt'), /From S02/, policy);
+  }
+  // Two SRT inputs named clip.srt translated into one folder with "Overwrite".
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out);
+  sessionId++;
+  for (const folder of ['a', 'b']) {
+    const input = path.join(dir, folder, 'clip.srt');
+    fs.mkdirSync(path.dirname(input), { recursive: true });
+    fs.writeFileSync(input, `1\n00:00:01,000 --> 00:00:02,000\nFrom ${folder}\n`);
+    const translated = await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
+      filePath: input,
+      method: 'claude',
+      targetLangs: ['ko'],
+      outputOptions: { directory: out, policy: 'overwrite' },
+      sessionId,
+    });
+    assert.strictEqual(translated.success, true, translated.error);
+  }
+  assert.deepStrictEqual(fs.readdirSync(out).sort(), ['clip.ko (1).srt', 'clip.ko.srt']);
+  assert.match(read('clip.ko.srt'), /ko 번역 a/);
+  assert.match(read('clip.ko (1).srt'), /ko 번역 b/);
+  // A new batch starts over: the same input with "Overwrite" replaces its own earlier file.
+  sessionId++;
+  await handlers.get(C.TRANSLATE_SUBTITLE)(event, {
+    filePath: path.join(dir, 'b', 'clip.srt'),
+    method: 'claude',
+    targetLangs: ['ko'],
+    outputOptions: { directory: out, policy: 'overwrite' },
+    sessionId,
+  });
+  assert.match(read('clip.ko.srt'), /ko 번역 b/);
+  fs.rmSync(out, { recursive: true, force: true });
+  for (const folder of ['a', 'b']) fs.rmSync(path.join(dir, folder), { recursive: true, force: true });
+
+  // The renderer sends its run id with the extraction, as it does with the translation.
+  let payload;
+  const renderer = loadProcessingRenderer({
+    files: ['/v/one.mp4'],
+    method: 'none',
+    electronAPI: {
+      extractSubtitles: async (request) => {
+        payload = request;
+        return { success: true, srtFile: '/v/one.srt', results: [] };
+      },
+    },
+  });
+  renderer._processingEpoch = 9;
+  await renderer.continueProcessing();
+  assert.strictEqual(payload.sessionId, 9);
+  console.log('[SameNameInputs] a second input with the same name gets name (1) files whatever the policy (ok)');
+}
+
+// Defence in depth for the job IPC: translate-subtitle reads only absolute .srt paths, and playerPath (the transcript
+// whose removal "Also save the original subtitles" off allows) is the input or the name.<lang>.srt it moved to.
+// extract-subtitles takes only absolute paths with the queue's media extensions and the app's speech model ids.
+async function runJobIpcArgumentsAreChecked(dir) {
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  const translated = [];
+  translator.translateBatch = async (texts, _method, lang) => {
+    translated.push(lang);
+    return texts.map(() => `text in ${lang}`);
+  };
+  const translate = makeIpc(translator);
+  const secret = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secret, 'not subtitles');
+  const video = path.join(dir, 'video.srt');
+  fs.writeFileSync(video, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+  const outputOptions = { directory: dir, policy: 'overwrite' };
+  for (const [label, payload] of [
+    ['a file that is not .srt', { filePath: secret, spokenLang: 'en' }],
+    ['a relative path', { filePath: 'video.srt' }],
+    ['a path with a NUL', { filePath: `${video}\0.srt` }],
+    ['no path', {}],
+    ['a playerPath that is not the input', { filePath: video, playerPath: path.join(dir, 'other.srt') }],
+    ['a playerPath that is not .srt', { filePath: video, playerPath: secret, removeOriginal: true }],
+    [
+      'an input that is not where the transcript moved',
+      { filePath: path.join(dir, 'video.notes.txt.srt'), playerPath: video, removeOriginal: true },
+    ],
+  ]) {
+    translated.length = 0;
+    const result = await translate({ method: 'claude', targetLangs: ['en'], outputOptions, ...payload });
+    assert.strictEqual(result.success, false, label);
+    assert.strictEqual(result.error, 'Invalid subtitle path', label);
+    assert.deepStrictEqual(translated, [], label);
+  }
+  assert.strictEqual(fs.readFileSync(secret, 'utf8'), 'not subtitles');
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((name) => name.startsWith('secret')),
+    ['secret.txt']
+  );
+  // The real requests: the transcript itself, and a retry from where it moved (also after a batch rename).
+  for (const moved of ['video.srt', 'video.ja.srt', 'video.ja (1).srt']) {
+    fs.copyFileSync(video, path.join(dir, moved));
+    const result = await translate({
+      filePath: path.join(dir, moved),
+      playerPath: video,
+      playerLang: 'ko',
+      method: 'claude',
+      targetLangs: ['ko'],
+      outputOptions,
+    });
+    assert.strictEqual(result.success, true, `${moved}: ${result.error}`);
+  }
+
+  const { registerTranscriptionHandlers, MEDIA_EXTENSIONS } = require('../src/main/ipc/transcription');
+  const handlers = new Map();
+  const extracted = [];
+  const service = {
+    configureExtraction() {},
+    resetStop() {},
+    isStopped: () => false,
+    isKnownSpeechModel: (model) => ['base', 'cohere-2', 'large-v2-sync'].includes(model),
+    async extractSingleFile(file, _model, _language, _device, staging) {
+      extracted.push(file);
+      fs.writeFileSync(staging, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+      return staging;
+    },
+  };
+  registerTranscriptionHandlers({ handle: (name, handler) => handlers.set(name, handler) }, service);
+  const event = { sender: { isDestroyed: () => false, send() {} } };
+  const extract = (payload) =>
+    handlers.get(C.EXTRACT_SUBTITLES)(event, { model: 'base', outputOptions: { directory: dir }, ...payload });
+  for (const [label, payload] of [
+    ['a file that is not media', { filePath: secret }],
+    ['a URL', { filePath: 'https://example.test/a.mp4' }],
+    ['a relative path', { filePath: 'clip.mp4' }],
+    ['one bad path among several', { filePaths: [path.join(dir, 'a.mp4'), secret] }],
+    ['an unknown model', { filePath: path.join(dir, 'a.mp4'), model: '../../evil' }],
+  ]) {
+    const result = await extract(payload);
+    assert.strictEqual(result.success, false, label);
+    assert.match(result.error, /^Invalid (?:media path|speech model)/, label);
+  }
+  assert.deepStrictEqual(extracted, [], 'nothing was extracted');
+  for (const model of ['base', 'cohere-2', 'large-v2-sync']) {
+    const result = await extract({ filePath: path.join(dir, 'clip.MKV'), model });
+    assert.strictEqual(result.success, true, model);
+  }
+  // The list is the renderer queue's own.
+  const queue = vm.createContext({});
+  const queueList = vm.runInContext(
+    `${fs.readFileSync(path.join(__dirname, '../src/renderer/features/queue.js'), 'utf8')}; SUPPORTED_EXTENSIONS`,
+    queue
+  );
+  assert.deepStrictEqual([...MEDIA_EXTENSIONS].sort(), [...queueList].sort());
+  // The real service knows the model ids the app offers.
+  const transcription = require('../src/main/services/transcription');
+  for (const model of ['tiny', 'large-v3-turbo', 'cohere-2-nano', 'large-v2-sync-lite'])
+    assert.strictEqual(transcription.isKnownSpeechModel(model), true, model);
+  for (const model of ['', '../x', 'constructor', undefined])
+    assert.strictEqual(transcription.isKnownSpeechModel(model), false);
+  for (const name of fs.readdirSync(dir)) if (/^(?:video|secret|clip)/.test(name)) fs.rmSync(path.join(dir, name));
+  console.log('[JobIpcArguments] translate and extract take only the paths and models the app sends (ok)');
+}
+
+// processing.js and queue.js as the window runs them, with the other renderer scripts' helpers stubbed.
+function loadProcessingRenderer({ files, method, electronAPI, sleep = async () => {} }) {
+  const strings = new Proxy({}, { get: (_target, key) => (key === 'langNames' ? {} : () => String(key)) });
+  const context = vm.createContext({
+    console: { log() {}, error() {} },
+    document: {
+      getElementById: (id) => ({ value: { translationSelect: method, modelSelect: 'base' }[id] || 'auto' }),
+    },
+    localStorage: { getItem: () => null },
+    isProcessing: true,
+    shouldStop: false,
+    translationSessionActive: false,
+    currentProcessingIndex: -1,
+    _processingEpoch: 1,
+    _stoppedAt: 0,
+    lastProgress: 0,
+    fileQueue: files.map((file) => ({ path: file, status: 'pending' })),
+    currentUiLang: 'en',
+    I18N: { en: strings, ko: strings },
+    availableModels: { base: true },
+    MODEL_CATALOG: [],
+    window: { electronAPI: { stopCurrentProcess() {}, ...electronAPI } },
+    getSelectedTargetLangs: () => ['ko', 'en', 'ja'],
+    getOutputOptions: () => ({ policy: 'rename' }),
+    getCleanupOptions: () => ({}),
+    isSaveOriginalOn: () => true,
+    getTranslationLabel: () => method,
+    catalogDownloadInFlight: () => null,
+    sleep,
+  });
+  for (const file of ['queue.js', 'processing.js'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features', file), 'utf8'), context);
+  // Display and log helpers from other renderer scripts (queue.js defines its own display update).
+  for (const name of [
+    'updateQueueDisplay',
+    'updateUIMode',
+    'addOutput',
+    'setProgressTarget',
+    'resetProgress',
+    'startIndeterminate',
+    'stopIndeterminate',
+    'stopProgressAnimation',
+    'saveFileToHistory',
+    'updateModelSelect',
+    'showToast',
+    'playCompletionSound',
+  ])
+    context[name] = () => {};
+  return context;
+}
+
+// Stop during a multi-language translation: the stopped run's result comes back after Stop moved the epoch on. Its
+// saved languages, the languages still to do and the moved transcript stay on the file, so Retry translates only the
+// rest, from the transcript, instead of transcribing the video again or translating saved languages again.
+async function runStopKeepsTranslationProgress() {
+  for (const kind of ['video', 'srt']) {
+    const requests = [];
+    const context = loadProcessingRenderer({
+      files: [kind === 'video' ? '/v/movie.mp4' : '/v/movie.srt'],
+      method: 'claude',
+      electronAPI: {
+        extractSubtitles: async () => ({
+          success: true,
+          srtFile: '/v/movie.srt',
+          results: [{ srtPath: '/v/movie.srt', language: 'ja' }],
+        }),
+        translateSubtitle: async (request) => {
+          requests.push(request);
+          if (requests.length > 1) return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
+          // Stop pressed while Korean was saved (as movie.srt, the transcript moved to movie.ja.srt) and English ran.
+          context.stopProcessing();
+          return {
+            success: false,
+            userStopped: true,
+            error: 'Stopped by user',
+            outputs: { ko: '/v/movie.srt' },
+            outputPaths: ['/v/movie.srt'],
+            failedLangs: [],
+            pendingLangs: ['en', 'ja'],
+            transcriptPath: kind === 'video' ? '/v/movie.ja.srt' : null,
+          };
+        },
+      },
+    });
+    await context.continueProcessing();
+    const file = context.fileQueue[0];
+    assert.strictEqual(file.status, 'stopped', kind);
+    assert.deepStrictEqual(Array.from(file.pendingLangs), ['en', 'ja'], kind);
+    context.retryQueueItem(0);
+    assert.strictEqual(file.retryTranslation, true, `${kind}: Retry translates instead of starting over`);
+    context.isProcessing = true;
+    context.shouldStop = false;
+    await context.continueProcessing();
+    assert.strictEqual(requests.length, 2, kind);
+    assert.deepStrictEqual(Array.from(requests[1].targetLangs), ['en', 'ja'], `${kind}: only the unsaved languages`);
+    // The video's transcript moved to movie.ja.srt; movie.srt now holds the Korean translation.
+    assert.strictEqual(requests[1].filePath, kind === 'video' ? '/v/movie.ja.srt' : '/v/movie.srt', kind);
+  }
+  console.log('[StopKeepsProgress] Retry after Stop translates only unsaved languages from the transcript (ok)');
+}
+
+// Stop and Start again during the 2 s pause after a file without translation: the old loop wakes up in a new run and
+// must not go on next to it (it would process the next file twice and announce the end while that file still runs).
+async function runPauseBetweenFilesChecksTheRun() {
+  const extracted = [];
+  let context;
+  context = loadProcessingRenderer({
+    files: ['/v/one.mp4', '/v/two.mp4'],
+    method: 'none',
+    electronAPI: {
+      extractSubtitles: async ({ filePath }) => {
+        extracted.push(filePath);
+        return { success: true, srtFile: filePath.replace('.mp4', '.srt'), results: [] };
+      },
+    },
+    sleep: async () => {
+      if (extracted.length > 1) return;
+      context.stopProcessing();
+      context._processingEpoch++; // Start pressed again: startProcessing begins a new run
+      context.isProcessing = true;
+      context.shouldStop = false;
+    },
+  });
+  await context.continueProcessing();
+  assert.deepStrictEqual(extracted, ['/v/one.mp4'], 'the old loop stops after the pause');
+  console.log('[PauseBetweenFiles] the loop of a stopped run does not continue after its pause (ok)');
+}
+
+// An SRT the user added is read as UTF-16 when its byte-order mark says so, otherwise as strict UTF-8. A legacy code
+// page (CP949 here) is not guessed: the job stops with SRT_ENCODING instead of sending U+FFFD text to the engine.
+async function runSrtEncodings(dir) {
+  const text = '1\n00:00:01,000 --> 00:00:02,000\n안녕하세요\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n';
+  const utf16le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+  const utf16be = Buffer.from(utf16le).swap16();
+  // "안녕" in CP949 (EUC-KR): not valid UTF-8.
+  const cp949 = Buffer.concat([
+    Buffer.from('1\n00:00:01,000 --> 00:00:02,000\n'),
+    Buffer.from([0xbe, 0xc8, 0xb3, 0xe7]),
+  ]);
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  const sent = [];
+  translator.translateBatch = async (texts) => {
+    sent.push(...texts);
+    return texts.map((_, index) => `번역 ${index}`);
+  };
+  const { readSrtText } = require('../src/main/ipc/files');
+  for (const [name, bytes] of [
+    ['le.srt', utf16le],
+    ['be.srt', utf16be],
+  ]) {
+    const input = path.join(dir, name);
+    fs.writeFileSync(input, bytes);
+    sent.length = 0;
+    const output = path.join(dir, `${name}.ko.srt`);
+    await translator.translateSRTFile(input, output, 'claude', 'ko');
+    assert.deepStrictEqual(sent, ['안녕하세요', 'Bye'], name);
+    assert.strictEqual(fs.readFileSync(output, 'utf8').match(/-->/g).length, 2, name);
+    assert.strictEqual((await readSrtText(input)).text, text, `${name}: the processing view shows it too`);
+    fs.rmSync(output);
+    fs.rmSync(input);
+  }
+  const legacy = path.join(dir, 'legacy.srt');
+  fs.writeFileSync(legacy, cp949);
+  sent.length = 0;
+  const result = await makeIpc(translator)({ filePath: legacy, method: 'claude', targetLangs: ['ko', 'en'] });
+  assert.strictEqual(result.success, false);
+  assert.match(result.error, /^SRT_ENCODING/);
+  assert.deepStrictEqual(sent, [], 'nothing reaches the engine');
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((name) => name.startsWith('legacy')),
+    ['legacy.srt'],
+    'no file is written'
+  );
+  assert.strictEqual((await readSrtText(legacy)).success, false);
+  fs.rmSync(legacy);
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    logs.currentUiLang = lang;
+    assert.ok(I18N[lang].errorSrtEncoding, lang);
+    assert.strictEqual(logs.getLocalizedError(result.error), I18N[lang].errorSrtEncoding, lang);
+  }
+  console.log('[SrtEncodings] UTF-16 by BOM is read; other non-UTF-8 files stop with SRT_ENCODING (ok)');
+}
+
+// The display wrap after translation: unspaced Japanese or Chinese is cut by characters, never inside a tag (</i>,
+// {\an8}) or a surrogate pair, and cues written without a blank line between them stay separate cues.
+async function runDisplayWrapKeepsCues(dir) {
+  const { wrapCuesForDisplay } = require('../src/main/services/srt-cleanup');
+  const time = '00:00:01,000 --> 00:00:02,000';
+  const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  for (const text of [
+    `${'あ'.repeat(40)}</i>`,
+    `<i>${'あ'.repeat(41)}</i>`,
+    `${'あ'.repeat(39)}{\\an8}いう`,
+    `あ${'𠀋'.repeat(30)}`,
+    `${'あ'.repeat(85)}</i>`,
+  ]) {
+    const lines = wrapCuesForDisplay(`1\n${time}\n${text}\n`).trim().split('\n').slice(2);
+    assert.strictEqual(lines.join(''), text, 'nothing is lost or changed');
+    for (const line of lines) {
+      assert.doesNotMatch(line, loneSurrogate, text);
+      assert.doesNotMatch(line, /<[^>]*$|^[^<]*>|\{[^}]*$|^[^{]*\}/, `a tag is cut: ${lines.join(' | ')}`);
+      assert.ok([...line.replace(/<[^>]*>|\{[^}]*\}/g, '')].length <= 42, line);
+    }
+  }
+  const packed = `1\n${time}\nHello\n2\n00:00:03,000 --> 00:00:04,000\nBye\n3\n00:00:05,000 --> 00:00:06,000\n42\n`;
+  assert.strictEqual(
+    wrapCuesForDisplay(packed),
+    `1\n${time}\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n\n3\n00:00:05,000 --> 00:00:06,000\n42\n`
+  );
+  // The same file through translation keeps one block per cue.
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async (texts) => texts.map((text) => ({ Hello: '안녕', Bye: '잘 가' })[text]);
+  const input = path.join(dir, 'packed.srt');
+  const output = path.join(dir, 'packed.ko.srt');
+  fs.writeFileSync(input, packed);
+  await translator.translateSRTFile(input, output, 'claude', 'ko');
+  const blocks = fs
+    .readFileSync(output, 'utf8')
+    .trim()
+    .split(/\n[ \t]*\n/);
+  assert.deepStrictEqual(
+    blocks.map((block) => block.split('\n')[2]),
+    ['안녕', '잘 가', '42'],
+    blocks.join('|')
+  );
+  fs.rmSync(input);
+  fs.rmSync(output);
+  console.log('[DisplayWrap] no tag or surrogate pair is cut; cues without blank lines stay apart (ok)');
+}
+
+// Three small ones: a wholly quoted source cue keeps its quotes in the translation; a bracketed cue in Thai, Hebrew,
+// Devanagari or Greek is dialogue; a local model download cancelled on the Models page stops the job instead of
+// starting the download again for the next language.
+async function runQuotedBracketedAndCancelledDownload(dir) {
+  const keys = { claude: 'c-key', deepl: 'deepl-key' };
+  const translator = quietTranslator(keys);
+  translator.callLLM = async (_provider, { user }) => ({
+    content: user.includes('To be') ? '"사느냐 죽느냐."' : '"달려!"',
+  });
+  const provider = translator.resolveProvider('claude');
+  assert.strictEqual(await translator.translateWithLLM('"To be or not to be."', 'ko', provider), '"사느냐 죽느냐."');
+  assert.strictEqual(await translator.translateWithLLM('Run!', 'ko', provider), '달려!');
+  translator.callLLM = async () => ({ content: JSON.stringify({ translations: ['"사느냐 죽느냐."', '"달려!"'] }) });
+  assert.deepStrictEqual(
+    await translator.translateContextAwareBatch(['“To be or not to be.”', 'Run!'], 'claude', 'ko'),
+    ['"사느냐 죽느냐."', '달려!']
+  );
+  translator.deeplTranslator = { translateText: async () => ({ text: '「生きるべきか」' }) };
+  assert.strictEqual(await translator.translateWithDeepL('"To be?"', 'JA'), '「生きるべきか」');
+  assert.strictEqual(await translator.translateWithDeepL('To be?', 'JA'), '生きるべきか');
+
+  for (const cue of ['[สวัสดี]', '(שלום)', '[नमस्ते]', '(Γειά σου)', '[გამარჯობა]'])
+    assert.strictEqual(translator.isNonDialogue(cue), false, cue);
+  for (const cue of ['[♪]', '(123)', '[...]']) assert.strictEqual(translator.isNonDialogue(cue), true, cue);
+
+  const input = path.join(dir, 'local.srt');
+  fs.writeFileSync(input, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+  const local = quietTranslator();
+  const attempted = [];
+  local.translateBatch = async (_texts, _method, lang) => {
+    attempted.push(lang);
+    throw new Error('cancelled'); // the download this job waited for was cancelled on the Models page
+  };
+  const result = await makeIpc(local)({ filePath: input, method: 'local', targetLangs: ['ko', 'en'] });
+  assert.strictEqual(result.userStopped, true);
+  assert.deepStrictEqual(attempted, ['ko'], 'the next language does not download the model again');
+  assert.deepStrictEqual(Array.from(result.pendingLangs), ['ko', 'en']);
+  fs.rmSync(input);
+  console.log('[SmallFixes] quoted cues keep quotes; bracketed cues in any script; cancelled download stops (ok)');
+}
+
 async function runQuotesAndLineBreaks(dir) {
   const translator = quietTranslator();
   for (const [raw, expected] of [
@@ -620,6 +1157,115 @@ async function runRateLimitsAreWaitedFor() {
   );
 }
 
+// Errors that no retry can fix: a used-up credit balance is a quota error at once, and the same HTTP 4xx (not a rate
+// limit) on ten lines in a row (a retired model id, a source language DeepL refuses) stops as ENGINE_REJECTED instead of
+// retrying every line and ending as "not translated". A JSON parse error that quotes "429" or "quota" is neither.
+async function runPermanentEngineErrorsStop() {
+  const keys = { claude: 'c-key', deepl: 'deepl-key' };
+  const credit = () =>
+    httpError(400, {
+      type: 'error',
+      error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' },
+    });
+  const broke = quietTranslator(keys);
+  let calls = 0;
+  broke.callLLM = async () => {
+    calls++;
+    throw credit();
+  };
+  await assert.rejects(
+    () => broke.translateContextAwareBatch(['a', 'b', 'c'], 'claude', 'ko'),
+    /^Error: API_QUOTA_EXCEEDED: /
+  );
+  assert.strictEqual(calls, 1, 'no per-line fallback after a used-up credit balance');
+  calls = 0;
+  broke.translateWithLLM = async () => {
+    calls++;
+    throw credit();
+  };
+  await assert.rejects(() => broke.translateAuto('Hello', 'claude', 'ko'), /^Error: API_QUOTA_EXCEEDED: /);
+  assert.strictEqual(calls, 1, 'a used-up credit balance is not retried');
+
+  // A retired model id: every request is a 404.
+  const lines = Array.from({ length: 40 }, (_, index) => `line ${index}`);
+  const retired = quietTranslator(keys);
+  let requests = 0;
+  retired.callLLM = async () => {
+    requests++;
+    throw httpError(404, { error: { type: 'not_found_error', message: 'model: claude-old' } });
+  };
+  await assert.rejects(
+    () => retired.translateContextAwareBatch(lines, 'claude', 'ko'),
+    /^Error: ENGINE_REJECTED: Claude \(HTTP 404\)/
+  );
+  assert.ok(requests <= 2 + 10 * retired.maxRetries, `stopped after about ten lines (${requests} requests)`);
+  assert.strictEqual(Translator.isFatalTranslationError(new Error('ENGINE_REJECTED: Claude (HTTP 404)')), true);
+  // Both batch paths of the line-by-line engines, with deepl-node's own error (it has no HTTP status field).
+  for (const batchTranslation of [true, false]) {
+    const deepl = quietTranslator({ ...keys, batchTranslation, maxConcurrent: 2 });
+    let deeplCalls = 0;
+    deepl.translateWithDeepL = async () => {
+      deeplCalls++;
+      throw new Error("Bad request, message: Value for 'source_lang' not supported.");
+    };
+    await assert.rejects(
+      () => deepl.translateBatch(lines, 'deepl', 'ko'),
+      /^Error: ENGINE_REJECTED: DeepL \(HTTP 400\)/,
+      `batchTranslation=${batchTranslation}`
+    );
+    assert.ok(deeplCalls < lines.length * deepl.maxRetries, `batchTranslation=${batchTranslation}: ${deeplCalls}`);
+  }
+  // A refusal that a working line in between resets, or a 403 for flagged lines, keeps the lines and goes on.
+  for (const [label, fail] of [
+    ['every other line', (text) => Number(text.split(' ')[1]) % 2 === 0 && httpError(400)],
+    ['flagged lines', () => httpError(403, { error: { message: 'Input flagged by moderation' } })],
+  ]) {
+    const mixed = quietTranslator({ ...keys, batchTranslation: false });
+    mixed.translateWithLLM = async (text) => {
+      const error = fail(text);
+      if (error) throw error;
+      return `번역 ${text}`;
+    };
+    const result = await mixed.translateBatch(lines, 'claude', 'ko');
+    assert.strictEqual(result.length, lines.length, label);
+  }
+
+  // A malformed batch answer whose parse error says "position 429": per-line fallback, no rate-limit waits.
+  const malformed = quietTranslator(keys);
+  const waits = [];
+  malformed.sleep = async (ms) => waits.push(ms);
+  let batchCalls = 0;
+  malformed.callLLM = async () => {
+    batchCalls++;
+    return { content: `{"a":"${'b'.repeat(422)}"x quota per day}` };
+  };
+  malformed.translateAuto = async (text) => `번역 ${text}`;
+  assert.deepStrictEqual(await malformed.translateContextAwareBatch(['a', 'b'], 'claude', 'ko'), ['번역 a', '번역 b']);
+  assert.strictEqual(batchCalls, 1);
+  assert.deepStrictEqual(waits, []);
+  let parseError;
+  try {
+    malformed.parseContextAwareJson(`{"a":"${'b'.repeat(422)}"x}`);
+  } catch (error) {
+    parseError = error;
+  }
+  assert.match(parseError.message, /^Invalid context-aware translation response/);
+  assert.strictEqual(Translator.isFatalTranslationError(parseError), false);
+
+  // The log names the engine and the HTTP status in every interface language.
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    logs.currentUiLang = lang;
+    const text = logs.getLocalizedError('ENGINE_REJECTED: Claude (HTTP 404)');
+    assert.strictEqual(text, I18N[lang].errorEngineRejected.replace('{provider}', 'Claude').replace('{status}', '404'));
+  }
+  console.log(
+    '[PermanentErrors] used-up credit is a quota error; ten lines refused alike stop as ENGINE_REJECTED (ok)'
+  );
+}
+
 module.exports = async function runTranslationFailureTests() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-translation-failures-'));
   // The translator logs every failed attempt: keep the test output to the result lines.
@@ -629,11 +1275,20 @@ module.exports = async function runTranslationFailureTests() {
   try {
     await runChosenEngineIsNeverSwapped();
     await runRateLimitsAreWaitedFor();
+    await runPermanentEngineErrorsStop();
     await runOfflineStopsAtOnce();
     await runMyMemoryLengthIsNotQuota();
     await runSpokenLanguageTargetIsCopied(dir);
     await runFailureReasonsReachTheUser(dir);
     await runUntranslatedLinesAreReported(dir);
+    await runSrtEncodings(dir);
+    await runRemovedTranscriptRestoresUserFile(dir);
+    await runStopKeepsTranslationProgress();
+    await runPauseBetweenFilesChecksTheRun();
+    await runSameNameInputsInOneBatch(dir);
+    await runJobIpcArgumentsAreChecked(dir);
+    await runDisplayWrapKeepsCues(dir);
+    await runQuotedBracketedAndCancelledDownload(dir);
     await runQuotesAndLineBreaks(dir);
     await runPromptsAndModelLists();
   } finally {

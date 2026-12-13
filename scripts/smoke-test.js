@@ -1466,13 +1466,16 @@ function runRendererSourceLangPayload() {
     getOutputOptions: () => ({ directory: '/output', policy: 'rename' }),
     // The setting changed after the job started: the request uses the job's snapshot, not this value.
     localStorage: { getItem: (key) => (key === 'speakerDashes' ? 'false' : null) },
+    isSaveOriginalOn: () => true,
     _processingEpoch: 7,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), renderer);
   for (const language of ['auto', 'en']) {
     const file = {};
-    const payload = renderer.translationRequest(file, '/movie.srt', 'local', language, true);
+    // A video run's transcript: the chosen spoken language is its source. An SRT the user added has none (T1).
+    const payload = renderer.translationRequest(file, '/movie.srt', 'local', language, true, { language: null });
     assert.strictEqual(payload.sourceLang, language === 'auto' ? null : language);
+    assert.strictEqual(renderer.translationRequest({}, '/talk.srt', 'local', language, true).sourceLang, null);
     assert.strictEqual(payload.sessionId, 7);
     assert.strictEqual(payload.device, 'cpu');
     assert.strictEqual(payload.localProcessingMode, 'sequential');
