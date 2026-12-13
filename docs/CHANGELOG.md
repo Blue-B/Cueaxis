@@ -18,6 +18,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Your own `.wav` next to a video is left alone:** a file such as `interview.wav` next to `interview.mp4` (for example a separate recorder track) was transcribed instead of the video's audio, so the subtitles could belong to different audio. The app now always takes the audio from the video, and a `.wav` it did not create is never used, overwritten or deleted.
 - **Videos in read-only folders:** a video in a folder the app cannot write to failed even with a separate output folder set, because the app put its temporary audio file next to the video. It now uses its own temp folder then.
 - **Stop while the NVIDIA acceleration pack installs:** a job started while the pack was being installed first waits for the installation to pause; Stop pressed during that wait was lost, and the job ran anyway once the wait ended. Stop now cancels it.
+- **SRT files are no longer judged by the hidden spoken language:** for an SRT you added, the app used the spoken-language choice of the last video job, which is hidden when only SRT files are queued. An English SRT with Korean left there and Korean as the target was copied as `movie.ko.srt` without translation, and engines were told the wrong source language. An SRT you add is now always translated, and its language is detected by the translation engine.
 
 ## [2.6.1] - 2026-12-13
 

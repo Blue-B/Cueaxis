@@ -256,24 +256,32 @@ async function runSpokenLanguageTargetIsCopied(dir) {
   renderer.applyTranslationResult(file, result);
   assert.strictEqual(file.status, 'completed');
 
-  // An SRT the user added, with its language chosen: same rule, the input is never overwritten.
+  // An SRT the user added: the spoken-language select (hidden for SRT-only queues, maybe left from a video job) says
+  // nothing about it. Its language is not sent, and a target equal to that select is translated, not copied.
   for (const name of names()) fs.rmSync(path.join(dir, name));
   fs.writeFileSync(path.join(dir, 'talk.srt'), transcript);
   translated.length = 0;
-  const srtRequest = loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.srt'), 'deepl', 'en', false);
-  assert.strictEqual(srtRequest.spokenLang, 'en');
+  const srtRequest = loadRenderer(['ko']).translationRequest({}, path.join(dir, 'talk.srt'), 'deepl', 'ko', false);
+  assert.strictEqual(srtRequest.spokenLang, null);
+  assert.strictEqual(srtRequest.sourceLang, null);
   const srt = await translate(srtRequest);
   assert.strictEqual(srt.success, true, srt.error);
   assert.strictEqual(srt.skipped, false);
-  assert.deepStrictEqual(translated, []);
-  assert.deepStrictEqual(names(), ['talk.en.srt', 'talk.srt']);
-  // An input already named for that language is that file: no talk.en.en.srt copy, and it counts as saved.
+  assert.deepStrictEqual(translated, ['ko']);
+  assert.deepStrictEqual(names(), ['talk.ko.srt', 'talk.srt']);
+  assert.match(fs.readFileSync(path.join(dir, 'talk.ko.srt'), 'utf8'), /text in ko/);
+  // A transcript already named for its language is that file: no talk.en.en.srt copy, and it counts as saved.
   for (const name of names()) fs.rmSync(path.join(dir, name));
   fs.writeFileSync(path.join(dir, 'talk.en.srt'), transcript);
-  const named = await translate(
-    loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.en.srt'), 'deepl', 'en', false)
-  );
+  translated.length = 0;
+  const named = await translate({
+    filePath: path.join(dir, 'talk.en.srt'),
+    method: 'deepl',
+    targetLangs: ['en'],
+    spokenLang: 'en',
+  });
   assert.strictEqual(named.success, true, named.error);
+  assert.deepStrictEqual(translated, []);
   assert.deepStrictEqual(names(), ['talk.en.srt']);
   assert.strictEqual(named.outputs.en, path.join(dir, 'talk.en.srt'));
   // Auto and nothing known about the input: it is translated as before.

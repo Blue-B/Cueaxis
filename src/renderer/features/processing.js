@@ -97,9 +97,11 @@ function translationRequest(file, input, method, language, speakerDashes, transc
           ...(transcript && { playerPath: input, playerLang: targetLangs[0], transcriptLang }),
           // Only a transcript this run wrote can be removed; an SRT the user added is never touched.
           removeOriginal: !!transcript && !isSaveOriginalOn(),
-          sourceLang: language === 'auto' ? null : language,
-          // The language the subtitles are in: a target equal to it is saved as a copy instead of translated.
-          spokenLang: transcript?.language || (language === 'auto' ? null : language),
+          // The spoken-language choice is about media (and hidden for an SRT-only queue): an SRT the user added has no
+          // known language, so the engine detects it.
+          sourceLang: transcript && language !== 'auto' ? language : null,
+          // The language of a transcript this run made: a target equal to it is saved as a copy instead of translated.
+          spokenLang: transcript ? transcript.language || (language === 'auto' ? null : language) : null,
           device: document.getElementById('deviceSelect')?.value || 'auto',
           // The model fixed when the file started (its download was agreed to then), not the one selected now.
           localModelId:
