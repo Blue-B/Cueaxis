@@ -18,6 +18,20 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Your own `.wav` next to a video is left alone:** a file such as `interview.wav` next to `interview.mp4` (for example a separate recorder track) was transcribed instead of the video's audio, so the subtitles could belong to different audio. The app now always takes the audio from the video, and a `.wav` it did not create is never used, overwritten or deleted.
 - **Videos in read-only folders:** a video in a folder the app cannot write to failed even with a separate output folder set, because the app put its temporary audio file next to the video. It now uses its own temp folder then.
 - **Stop while the NVIDIA acceleration pack installs:** a job started while the pack was being installed first waits for the installation to pause; Stop pressed during that wait was lost, and the job ran anyway once the wait ended. Stop now cancels it.
+- **Setup with an online translator:** choosing "Use an online translator" opened Settings > Translation and closed it again at once for the guided tour, so there was no chance to enter a key. Settings now stays open; the tour starts when you close it.
+- **Settings search:** searching for DeepL, OpenAI, prompt or version found nothing, because the API key section and the About card were never searched. They are now. A match only in a hidden section shows "No matching settings" instead of an empty page.
+- **Key test says why:** the connection test showed only "Failed". Each failed row now says why in short words: wrong API key, model not found, no connection or timed out, or the HTTP status for other errors.
+- **Custom provider hint:** the hint said a base URL and a model were enough, but a key is needed too. It now says so, and that any text works as the key when the server needs none (Ollama, LM Studio).
+- **Failed model downloads explain themselves:** when the speech model a job needed could not be downloaded, the file showed "Failed" with no reason and no "Report a problem" button. The reason and the button are now shown, as for other failures.
+- **Saying no to a model download:** cancelling the download question after pressing Create left the processing view open with the file waiting. You now return to the file list.
+- **Setup chooser:** a level left on a dial without pressing "Choose this" stayed there after Back, so the chooser showed one model and confirmed another. The dials now open on the confirmed choice.
+- **History:** the search text stayed in the box after switching pages or the language, but the list was no longer filtered; it now is. A skipped file (its subtitles already existed) no longer shows the failure mark, and the marks' tooltips are in your language.
+- **Keyboard:** the arrow keys now move through the language menu, and "Add more files" can be reached with Tab.
+- **Sidebar during a run:** the file list there was rebuilt at every progress step, which dropped the keyboard focus and could lose a click. The rows are now updated in place.
+- **Language switch:** the finished batch's title and counts, the "This file" values and the output policy help now change with the interface language.
+- **Save in Settings > Translation:** Save was on right after opening the page with nothing changed, and stayed off after "Reset to default prompt". It now follows real changes.
+- **Wording:** the speaker-dash option no longer says "(experimental)" next to its Experimental chip; Appearance says "Match system" instead of naming Windows; Korean log lines from the local translator use the same polite style as the rest of the app.
+- **Readability and screen readers:** the "new version available" line on the About page uses the darker coral of other coral text (better contrast in the light theme); the search fields have labels in your language, the progress bar reports its value and messages at the bottom are announced.
 
 ## [2.6.1] - 2026-12-13
 
