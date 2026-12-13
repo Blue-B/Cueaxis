@@ -806,10 +806,17 @@ function initLanguageMenu() {
     if (!menu.hidden && !menu.contains(event.target)) closeLanguageMenu();
   });
   document.addEventListener('keydown', (event) => {
+    if (menu.hidden) return;
     // Tab closes the menu too, so it is not left open behind the focus.
-    if ((event.key === 'Escape' || event.key === 'Tab') && !menu.hidden) {
+    if (event.key === 'Escape' || event.key === 'Tab') {
       closeLanguageMenu();
       button.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      // The arrow keys move through the languages; Enter or Space picks the focused one.
+      event.preventDefault();
+      const items = [...menu.querySelectorAll('button')];
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      items[(items.indexOf(document.activeElement) + step + items.length) % items.length]?.focus();
     }
   });
   window.addEventListener('resize', () => closeLanguageMenu());

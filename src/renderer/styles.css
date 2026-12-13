@@ -926,6 +926,7 @@ textarea:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  width: 100%;
   height: 100%;
   color: var(--text-2);
   font-weight: 500;
