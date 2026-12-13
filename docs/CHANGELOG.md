@@ -24,6 +24,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Retry after Stop continues the translation:** Stop while a file was being translated lost what was already done, so Retry transcribed the whole video again (or, for an SRT file, translated the saved languages again as `movie.ko (1).srt`), and after an earlier partial failure it could even translate a finished translation. Retry now translates only the languages without a file, from the transcript.
 - **Stop and Start right after a file:** pressing Stop and then Start during the short pause after a file without translation let the old run carry on next to the new one, which could announce "all done" while a file was still running. The old run now ends there.
 - **Your own `movie.en.srt` is no longer deleted:** with "Overwrite" and "Also save the original subtitles" off, translating an English video that already had your own `movie.en.srt` put the transcript there for a moment and then deleted it, so your file was gone. Your file is now put back.
+- **Files with the same name in one job:** two inputs with the same name, such as `S01/E01.mkv` and `S02/E01.mkv` with one output folder, or `clip.mp4` and `clip.mp3` side by side, wrote the same subtitle files: with "Overwrite" the second replaced the first one's subtitles and translations, and with "Skip" the second was never made. Within one job the second file now gets its own `name (1)` files, whatever the setting.
 
 ## [2.6.1] - 2026-12-13
 

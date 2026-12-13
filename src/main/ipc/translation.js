@@ -2,7 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const C = require('../../shared/ipc-channels');
-const { outputDestination, writeFileAtomic } = require('../services/file-safety');
+const {
+  batchOutputOwner,
+  batchPolicy,
+  claimBatchOutput,
+  outputDestination,
+  writeFileAtomic,
+} = require('../services/file-safety');
 const localTranslator = require('../services/local-translator');
 const { isFatalTranslationError } = require('../services/translator');
 const TARGET_LANG_RE = /^[a-z]{2,8}$/i;
@@ -98,6 +104,9 @@ function registerTranslationHandlers(ipcMain, translator) {
       )
         throw new Error('Invalid target language code');
       if (playerPath != null && typeof playerPath !== 'string') throw new Error('Invalid subtitle path');
+      // The input these files belong to in this batch: the video whose transcript this is, else the SRT itself.
+      const owner = batchOutputOwner(sessionId, playerPath || filePath) ?? (playerPath || filePath);
+      const claim = (saved) => claimBatchOutput(sessionId, owner, saved);
       translator.setCurrentFile(filePath);
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
@@ -112,11 +121,16 @@ function registerTranslationHandlers(ipcMain, translator) {
             playerLang,
             transcriptLang,
           });
+          // Another input of this batch with the same name already wrote one of these paths: never over it.
+          destination.policy = batchPolicy(sessionId, owner, destination.path, destination.policy);
+          if (transcriptDestination)
+            destination.policy = batchPolicy(sessionId, owner, transcriptDestination.path, destination.policy);
           const swap =
             !!transcriptDestination && !(destination.policy === 'skip' && fs.existsSync(transcriptDestination.path));
           if (!swap && destination.policy === 'skip' && fs.existsSync(destination.path)) {
             skippedLangs.push(lang);
             outputs[lang] = destination.path;
+            claim(destination.path);
             continue;
           }
           // The subtitles are already in this language: they are saved under its name instead of being sent to the
@@ -133,6 +147,7 @@ function registerTranslationHandlers(ipcMain, translator) {
             if (copied) outputPaths.push(copied);
             else skippedLangs.push(lang);
             outputs[lang] = copied || destination.path;
+            claim(outputs[lang]);
             continue;
           }
           const target = swap ? path.join(path.dirname(filePath), `.wst-${randomUUID()}.srt`) : destination.path;
@@ -180,6 +195,7 @@ function registerTranslationHandlers(ipcMain, translator) {
                 result = filePath;
                 transcriptPath = filePath = moved;
                 replacedByTranscript = previous;
+                claim(moved);
               } else {
                 // Skip policy and the transcript's new name appeared meanwhile: keep name.srt, save as name.<lang>.srt.
                 result = writeFileAtomic(destination.path, fs.readFileSync(target), destination.policy);
@@ -196,6 +212,7 @@ function registerTranslationHandlers(ipcMain, translator) {
             skippedLangs.push(lang);
             outputs[lang] = destination.path;
           }
+          claim(outputs[lang]);
         } catch (error) {
           if (translator._aborted || String(error?.message || '').includes('ABORTED'))
             throw new Error('ABORTED: Translation stopped by user');

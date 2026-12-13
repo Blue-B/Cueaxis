@@ -542,6 +542,8 @@ async function continueProcessing() {
       device: device,
       cleanup: getCleanupOptions(),
       outputOptions: getOutputOptions(),
+      // The run this file belongs to: two inputs of one run with the same name never write the same output file.
+      sessionId: _processingEpoch,
       // 메이저장 안 key면 기본 ON (whisper 반복/환각 억제)
       reduceRepetition: localStorage.getItem('reduceRepetition') !== 'false',
       // 실험 기능(기본 꺼짐): 화자가 바뀐 줄 앞에 '-'. main이 Windows x64가 아니면 무시한다.

@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const C = require('../../shared/ipc-channels');
 const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('../services/srt-cleanup');
-const { outputDestination, writeFileAtomic } = require('../services/file-safety');
+const { batchPolicy, claimBatchOutput, outputDestination, writeFileAtomic } = require('../services/file-safety');
 
 function registerTranscriptionHandlers(ipcMain, transcription) {
   // Stop returns at once, but the stopped job still has to unwind (the CUDA pause between segments, the audio split,
@@ -22,7 +22,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
     return job;
   });
   const extractFiles = async (event, payload = {}, stoppedWhileWaiting = false) => {
-    const { filePaths, filePath, model, language, device, cleanup, outputOptions } = payload;
+    const { filePaths, filePath, model, language, device, cleanup, outputOptions, sessionId } = payload;
     const filesToProcess = filePaths || (filePath ? [filePath] : []);
     if (!filesToProcess.length) return { success: true, results: [] };
     if (stoppedWhileWaiting) return { success: false, results: [], failures: [], userStopped: true };
@@ -42,7 +42,10 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
       let staging;
       try {
         const destination = outputDestination(currentFile, outputOptions);
+        // Another input of this batch with the same name already wrote this path: never over it.
+        destination.policy = batchPolicy(sessionId, currentFile, destination.path, destination.policy);
         if (destination.policy === 'skip' && fs.existsSync(destination.path)) {
+          claimBatchOutput(sessionId, currentFile, destination.path);
           results.push({ source: currentFile, skipped: true });
           continue;
         }
@@ -70,6 +73,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
         content = wrapCuesForDisplay(content) || content;
         if (transcription.isStopped()) throw new Error('Stopped by user');
         const saved = writeFileAtomic(destination.path, content, destination.policy);
+        claimBatchOutput(sessionId, currentFile, saved || destination.path);
         results.push({ source: currentFile, srtPath: saved, skipped: !saved, language: transcriptLang });
         if (saved) send(C.OUTPUT_UPDATE, `Completed: ${path.basename(currentFile)}\n`);
       } catch (error) {
