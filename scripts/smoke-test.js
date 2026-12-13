@@ -1176,9 +1176,9 @@ function runSyncPreflightOrdering() {
     'Sync engine install must announce the extracting stage before unpacking'
   );
   assert.match(source, /\(\) => emit\(32, 'extracting'\)/, 'Sync engine extraction stage must reach the listeners');
-  assert.match(source, /Preserving stale sibling WAV/, 'stale sibling WAVs must stay in place');
+  assert.match(source, /fs\.openSync\(wavPath, 'wx'\)/, 'an existing sibling WAV must stay in place (runSiblingWav)');
   assert.doesNotMatch(source, /backupStaleWav/, 'conversion must not create accumulating stale WAV backups');
-  console.log('[SyncDiskPreflight] install peak, partial cleanup, and stale WAV preservation are wired (ok)');
+  console.log('[SyncDiskPreflight] install peak, partial cleanup, and sibling WAV preservation are wired (ok)');
 }
 
 function runWhisperDeviceRouting() {
@@ -3899,6 +3899,90 @@ function sandboxMainFunction(name, stubs) {
   );
 }
 
+// The sibling movie.wav is the app's only when this run created it: a WAV the user keeps next to the video is never
+// transcribed in place of the video, overwritten or deleted, and a folder the app cannot write to converts into temp.
+async function runSiblingWav() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-sibling-wav-'));
+  const folder = path.join(root, 'videos');
+  const temp = path.join(root, 'temp');
+  fs.mkdirSync(folder);
+  fs.mkdirSync(temp);
+  const input = path.join(folder, 'interview.mp4');
+  const sibling = path.join(folder, 'interview.wav');
+  fs.writeFileSync(input, 'video');
+  let spawnError = null;
+  const { run: convertToWav } = sandboxMainFunction('convertToWav', {
+    app: { isPackaged: false },
+    process,
+    SOURCE_ROOT: root,
+    ffmpegStaticPath: null,
+    childProcessIds: new Set(),
+    errLogger: { logError() {} },
+    sendToRenderer() {},
+    isCompleteWavFile,
+    isAsciiPath: (p) => /^[\x00-\x7F]*$/.test(p),
+    withoutExt: (p) => p.slice(0, p.length - path.extname(p).length),
+    getSafeTempDir: () => temp,
+    spawn: (_cmd, args) => {
+      const proc = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      proc.pid = 4242;
+      setImmediate(() => {
+        if (spawnError) return proc.emit('error', spawnError);
+        fs.writeFileSync(args.at(-1), 'converted');
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+  });
+  try {
+    // No WAV next to the video: the app makes it there.
+    let result = await convertToWav(input);
+    assert.strictEqual(result.wavPath, sibling);
+    assert.strictEqual(result.usingSafeTemp, false);
+    assert.strictEqual(fs.readFileSync(sibling, 'utf8'), 'converted');
+    fs.rmSync(sibling);
+
+    // The user's own interview.wav (newer than the video, complete): not used, not overwritten; the audio comes from
+    // the video into temp, and the caller's cleanup of that WAV never touches the user's file.
+    const recorderTrack = Buffer.alloc(44);
+    recorderTrack.write('RIFF', 0, 'latin1');
+    recorderTrack.writeUInt32LE(recorderTrack.length - 8, 4);
+    recorderTrack.write('WAVE', 8, 'latin1');
+    fs.writeFileSync(sibling, recorderTrack);
+    fs.utimesSync(sibling, new Date(), new Date(Date.now() + 60000));
+    result = await convertToWav(input);
+    assert.notStrictEqual(result.wavPath, sibling);
+    assert.strictEqual(path.dirname(result.wavPath), temp);
+    assert.strictEqual(result.reused, false);
+    assert.strictEqual(fs.readFileSync(result.wavPath, 'utf8'), 'converted');
+    assert.deepStrictEqual(fs.readFileSync(sibling), recorderTrack);
+    fs.rmSync(result.wavPath);
+    fs.rmSync(sibling);
+
+    // ffmpeg cannot start: the empty WAV the app claimed next to the video is removed.
+    spawnError = Object.assign(new Error('spawn ffmpeg ENOENT'), { code: 'ENOENT' });
+    await assert.rejects(convertToWav(input), /ffmpeg not found/);
+    assert.strictEqual(fs.existsSync(sibling), false);
+    spawnError = null;
+
+    // A read-only folder (a separate output folder is set): the WAV goes to temp instead of failing the file.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      fs.chmodSync(folder, 0o555);
+      try {
+        result = await convertToWav(input);
+        assert.strictEqual(path.dirname(result.wavPath), temp);
+        assert.strictEqual(result.usingSafeTemp, true);
+      } finally {
+        fs.chmodSync(folder, 0o755);
+      }
+    }
+    console.log('[SiblingWav] a WAV next to the video is never used or touched; read-only folders use temp (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function runSegmentedStopAndLanguage() {
   // Over 31 minutes the audio is transcribed in 30-minute segments. Stop during a segment ends the job: no
   // single-pass rerun of the whole file, and the sibling movie.wav the app made is removed (a reused one stays).
@@ -5632,6 +5716,7 @@ async function run() {
   await runCancelCohereDuringEngineExtraction();
   await runExtractWaitsForStoppedJob();
   await runSegmentedStopAndLanguage();
+  await runSiblingWav();
   await runSplitHonoursStop();
   runToolPathArgsAreAscii();
   await runOpenMediaFileAllowlist();

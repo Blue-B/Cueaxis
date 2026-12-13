@@ -20,7 +20,7 @@ const {
 } = require('./srt-cleanup');
 const { assertDownloadDiskSpace, assertSyncInstallDiskSpace, getReusablePartialSize } = require('./disk-space');
 const { downloadVerifiedFile, sha256File } = require('./verified-downloader');
-const { isCompleteWavFile, writeFileAtomic } = require('./file-safety');
+const { writeFileAtomic } = require('./file-safety');
 const { wordsToCues, cuesToSrt } = require('./word-cues');
 const errLogger = require('./error-logger');
 const { modelDir, migrateModelFolders } = require('./data-folder');
@@ -2030,30 +2030,21 @@ function convertToWav(inputPath) {
       );
     }
 
-    // WAV 파일이 이미 존재하면 완전하고 소스보다 최신인 경우에만 재사용한다.
-    // 손상되었거나 오래된 형제 WAV는 사용자 파일일 수 있으므로 이동·삭제하지 않고,
-    // 새 변환 결과를 safe temp에 만들어 추출 후 정리한다.
-    if (!usingSafeTemp && fs.existsSync(wavPath)) {
+    // The sibling movie.wav is used only when this run can create it as a new file. One that already exists may be the
+    // user's own recording: it is never transcribed in place of the video, overwritten or deleted. A folder the app
+    // cannot write to (read-only, or a separate output folder was chosen for that reason) cannot take it either.
+    // Both convert into safe temp instead.
+    if (!usingSafeTemp) {
       try {
-        const wavStat = fs.statSync(wavPath);
-        const srcStat = fs.statSync(inputPath);
-        // 전체 WAV를 메인 프로세스에 동기 로드하지 않고 고정 64바이트 헤더와
-        // stat 크기만 검증한다. 긴 영상의 수백 MB 메모리 급증을 막고, 4GB를
-        // 넘는 RF64도 Buffer 최대 크기에 막히지 않고 ds64 크기를 확인한다.
-        const wavComplete = isCompleteWavFile(wavPath, wavStat.size);
-        if (wavComplete && wavStat.mtimeMs >= srcStat.mtimeMs) {
-          console.log(`[Audio] WAV already exists: ${path.basename(wavPath)}`);
-          // reused: 기존 형제 WAV를 재사용한 경우. 앱이 만든 게 아니라 사용자가 둔
-          // 파일일 수 있으므로 추출 후 정리 단계에서 삭제하지 않는다 (F3).
-          resolve({ wavPath, usingSafeTemp, originalWavPath, reused: true });
-          return;
-        }
-        console.log(`[Audio] Preserving stale sibling WAV: ${path.basename(wavPath)}`);
-      } catch (statErr) {
-        console.log(`[Audio] WAV validation failed, preserving sibling: ${statErr.message}`);
+        fs.closeSync(fs.openSync(wavPath, 'wx'));
+      } catch (claimErr) {
+        console.log(
+          `[Audio] ${claimErr.code === 'EEXIST' ? 'Keeping the existing' : 'Cannot write the'} sibling WAV ` +
+            `${path.basename(wavPath)} (${claimErr.code || claimErr.message}); using safe temp`
+        );
+        wavPath = path.join(getSafeTempDir(), `whisper_${Date.now()}.wav`);
+        usingSafeTemp = true;
       }
-      wavPath = path.join(getSafeTempDir(), `whisper_${Date.now()}.wav`);
-      usingSafeTemp = true;
     }
 
     // A non-ASCII input is hard-linked into safe temp and ffmpeg gets the link. Without a hard link (another drive,
@@ -2195,6 +2186,7 @@ function convertToWav(inputPath) {
 
     ffmpegProcess.on('error', (err) => {
       cleanupStagedInput();
+      fs.rmSync(wavPath, { force: true }); // the empty sibling claimed above, or nothing
       if (err.code === 'ENOENT') {
         reject(
           new Error(

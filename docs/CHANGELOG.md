@@ -15,6 +15,8 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Two speakers stay on two lines:** a subtitle with one line per speaker (`-Hi.` / `-Hello.`) came out of translation as one line (`-안녕. -안녕하세요.`). Each speaker's line is now translated on its own and keeps its own line.
 - **Partly translated files say so:** when some lines could not be translated (they keep the original text), the file was still reported as simply done. The log now says how many lines of which language were left untranslated; the file is still saved.
 - **Empty translation results are explained:** when the translation engine returned no text for some lines, the log showed only an internal code (`EMPTY_TRANSLATION`). It now says in plain words that the subtitles in that language were not saved and what to try.
+- **Your own `.wav` next to a video is left alone:** a file such as `interview.wav` next to `interview.mp4` (for example a separate recorder track) was transcribed instead of the video's audio, so the subtitles could belong to different audio. The app now always takes the audio from the video, and a `.wav` it did not create is never used, overwritten or deleted.
+- **Videos in read-only folders:** a video in a folder the app cannot write to failed even with a separate output folder set, because the app put its temporary audio file next to the video. It now uses its own temp folder then.
 
 ## [2.6.1] - 2026-12-13
 
