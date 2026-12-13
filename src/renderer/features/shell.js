@@ -281,9 +281,17 @@ function filterSettings(query) {
   pages.forEach((page) => {
     let pageMatches = false;
     page.querySelectorAll('.set-section').forEach((section) => {
-      let sectionMatches = false;
+      // A section the app hides (the offline model while translation is not local) never matches.
+      section.hidden = false;
+      if (getComputedStyle(section).display === 'none') {
+        section.hidden = true;
+        return;
+      }
       const heading = section.querySelector('.set-heading')?.textContent.toLowerCase() || '';
-      section.querySelectorAll('.row').forEach((row) => {
+      const rows = section.querySelectorAll('.row');
+      // A section without rows (the API keys, the About card) is searched as one block.
+      let sectionMatches = !rows.length && section.textContent.toLowerCase().includes(q);
+      rows.forEach((row) => {
         const hit = heading.includes(q) || row.textContent.toLowerCase().includes(q);
         row.hidden = !hit;
         if (hit) sectionMatches = true;
