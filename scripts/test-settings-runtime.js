@@ -184,6 +184,8 @@ async function testCleanup() {
     'applyGpuSelection',
     'configureExtraction',
     'getWhisperCppSettings',
+    'isAsciiPath',
+    'relativeArgPath',
     'getWhisperVadArgs',
     'buildFasterWhisperArgs',
   ];
@@ -204,7 +206,7 @@ async function testCleanup() {
       const args = context.getWhisperCppSettings(device);
       assert.strictEqual(args.includes('-mc'), enabled);
       if (enabled) assert.strictEqual(args[args.indexOf('-mc') + 1], '0');
-      assert.strictEqual(context.getWhisperVadArgs().includes('--vad'), enabled);
+      assert.strictEqual(context.getWhisperVadArgs('/fixture/whisper-cpp').includes('--vad'), enabled);
     }
     for (const gpu of [false, true]) {
       const args = context.buildFasterWhisperArgs('fixture.wav', '/out', 'en', gpu);

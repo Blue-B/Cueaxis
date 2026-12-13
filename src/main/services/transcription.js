@@ -237,7 +237,7 @@ function secondVadSegments(wavPath) {
     '-t',
     String(Math.max(1, Math.min(os.cpus().length, 2))),
     '-vm',
-    model,
+    relativeArgPath(whisperDir, model),
     // 본 VAD(getWhisperVadArgs)와 같은 값
     '-vt',
     '0.3',
@@ -502,6 +502,9 @@ let childProcessIds = new Set();
 // ===== Download cancellation state (모델 다운로드 취소 관리) =====
 let activeDownloads = new Set(); // { controller, writer, destPath, cancelled }
 let downloadsCancelled = false;
+// Models whose card Cancel was pressed. A flow clears its own key when it starts and checks it between steps, so a
+// Cancel during a phase with nothing to abort (engine extraction, the gap between steps) still ends the flow.
+const cancelledModelKeys = new Set();
 
 // Hugging Face LFS metadata is pinned so chunked/proxy responses can be checked
 // without trusting Content-Length. `large` is the upstream large-v1 filename.
@@ -600,7 +603,8 @@ async function hasPinnedHash(filePath, manifest) {
     'output-update',
     `Verifying ${path.basename(filePath)} (${(stat.size / 1024 ** 3).toFixed(2)} GB, once per file)...\n`
   );
-  const tracker = { controller: new AbortController() };
+  // destPath: a model card's Cancel finds the hash of its own file (cancelModelDownload).
+  const tracker = { controller: new AbortController(), destPath: filePath };
   activeDownloads.add(tracker);
   try {
     if ((await sha256File(filePath, tracker.controller.signal)) !== manifest.sha256) return false;
@@ -660,7 +664,9 @@ function isInsideDir(filePath, dir) {
 
 function downloadBelongsTo(modelKey, destPath) {
   if (typeof destPath !== 'string') return false;
-  if (Object.hasOwn(GGML_MODEL_MANIFEST, modelKey)) return path.basename(destPath) === `ggml-${modelKey}.bin.partial`;
+  // ggml-<key>.bin is hashed in place; ggml-<key>.bin.partial is downloaded or copied from the legacy folder.
+  if (Object.hasOwn(GGML_MODEL_MANIFEST, modelKey))
+    return [`ggml-${modelKey}.bin`, `ggml-${modelKey}.bin.partial`].includes(path.basename(destPath));
   if (isCohereModel(modelKey)) {
     const name = path.basename(destPath);
     // The engine zip is shared by both Cohere sizes; whichever card started it can stop it.
@@ -675,6 +681,8 @@ function downloadBelongsTo(modelKey, destPath) {
 
 function cancelModelDownload(modelKey) {
   if (typeof modelKey !== 'string' || !modelKey) return false;
+  if (Object.hasOwn(GGML_MODEL_MANIFEST, modelKey) || isCohereModel(modelKey) || modelKey === 'sync')
+    cancelledModelKeys.add(modelKey);
   const trackers = [...activeDownloads].filter((tracker) => downloadBelongsTo(modelKey, tracker.destPath));
   abortDownloadTrackers(trackers);
   return trackers.length > 0;
@@ -1127,6 +1135,14 @@ function isAsciiPath(filePath) {
   return /^[\x00-\x7F]*$/.test(filePath);
 }
 
+// whisper.cpp-based tools read their arguments in the ANSI code page, so a non-ASCII path (an app unpacked under
+// C:\Users\홍길동\Desktop, a non-ASCII account's userData) cannot be opened (issue #22). The tool's working folder
+// usually shares that part with the file, so a path relative to it is ASCII. Another drive keeps the absolute path.
+function relativeArgPath(cwd, target) {
+  const relative = path.relative(cwd, target);
+  return relative && !path.isAbsolute(relative) && isAsciiPath(relative) ? relative : target;
+}
+
 // 비ASCII 계정(C:\Users\홍길동)의 userData 경로는 whisper-cli와 ffmpeg에 넘기면 깨진다(issue #22).
 // 예전 폴백인 C:\Users\Public 아래 새 폴더는 INTERACTIVE 사용자 모두에게 수정 권한이 상속된다.
 // 그래서 1) 같은 userData의 8.3 짧은 경로, 2) 소유자가 현재 사용자인지 확인하고 ACL을
@@ -1424,6 +1440,8 @@ async function splitAudioToSegments(wavPath, duration) {
       console.log(`[Split] Next segment starts at quiet ${nextStart}s (30-min mark ${nominalNext}s)`);
 
     try {
+      // Stop (also one that killed the quiet-point probe above) ends the split; the caller does not go on.
+      if (isUserStopped) throw new Error('Stopped by user');
       await new Promise((res, rej) => {
         const args = [
           '-y',
@@ -1502,6 +1520,7 @@ async function splitAudioToSegments(wavPath, duration) {
       } catch (_e) {
         /* ignore */
       }
+      if (isUserStopped) throw new Error('Stopped by user');
       return [{ path: wavPath, startTime: 0, isOriginal: true }];
     }
   }
@@ -1785,7 +1804,7 @@ function processSegment(
     outputDir = getSafeTempDir(),
     recoverSkipped = null,
     recoverMissed = null,
-    vadArgs = getWhisperVadArgs(),
+    vadArgs = getWhisperVadArgs(whisperDir),
     quickDecode = false,
   } = {}
 ) {
@@ -2006,9 +2025,8 @@ function convertToWav(inputPath) {
       usingSafeTemp = true;
     }
 
-    // 입력 미디어 경로 자체도 비ASCII면 ffmpeg에 바로 넘기지 않고
-    // safe temp에 하드링크해서 전달한다 (hardlink 실패 시 copyFile fallback).
-    // 한글/일본어/중국어 Windows 계정에서 ffmpeg argv 인코딩 이슈 회피.
+    // A non-ASCII input is hard-linked into safe temp and ffmpeg gets the link. Without a hard link (another drive,
+    // exFAT, a network share) nothing is copied and ffmpeg gets the original path (see below).
     let ffmpegInputPath = inputPath;
     let stagedInputPath = null;
     if (!isAsciiPath(inputPath)) {
@@ -2072,7 +2090,7 @@ function convertToWav(inputPath) {
     const ffmpegArgs = [
       '-y', // 덮어쓰기
       '-i',
-      ffmpegInputPath, // 입력 파일 (ASCII 보장)
+      ffmpegInputPath, // the input, or its ASCII hard link; may be the original Unicode path (ffmpeg opens it)
       '-ar',
       '16000', // 16kHz (Whisper 요구사항)
       '-ac',
@@ -2107,8 +2125,7 @@ function convertToWav(inputPath) {
 
     ffmpegProcess.on('close', (code) => {
       currentProcess = null;
-      // ffmpeg 종료 시점에서는 입력 파일이 더 이상 필요 없으므로
-      // 하드링크/채 복사본이 있으면 정리.
+      // ffmpeg no longer needs the input: remove the hard link, if one was made.
       cleanupStagedInput();
       if (isUserStopped) {
         // 임시 WAV 정리 — safeTemp가 아니어도(원본 옆에 앱이 만든 형제 wav이므로)
@@ -2208,7 +2225,7 @@ async function migrateLegacyModel(modelName, targetPath) {
   const partialPath = `${targetPath}.partial`;
   assertDownloadDiskSpace(partialPath, manifest.size);
   sendToRenderer('output-update', `Copying ${modelName} model from the previous version's folder: ${legacyPath}\n`);
-  const tracker = { controller: new AbortController() };
+  const tracker = { controller: new AbortController(), destPath: partialPath };
   activeDownloads.add(tracker);
   const hash = createHash('sha256');
   let copied = 0;
@@ -2607,6 +2624,8 @@ async function detectSpeakerTurns(
     );
     return null;
   }
+  // The hash check takes about a second; a Stop during it must not start the detector.
+  if (isUserStopped) return null;
   sendToRenderer('output-update', `Detecting speaker changes${label}...\n`);
   const started = Date.now();
   let child = null;
@@ -2764,6 +2783,12 @@ async function downloadFileWithProgress(
   });
 }
 
+// Sync downloads stop on Stop (cancelActiveDownloads) and on the sync card's Cancel (cancelModelDownload('sync')).
+const syncDownloadCancel = {
+  trackers: activeDownloads,
+  isCancelled: () => downloadsCancelled || cancelledModelKeys.has('sync'),
+};
+
 async function hasVerifiedFasterWhisperArchive(archivePath) {
   if (!fs.existsSync(archivePath)) return false;
   let verified = false;
@@ -2803,12 +2828,17 @@ async function ensureFasterWhisperEngine(onPercent, archiveReady = false, onExtr
       'output-update',
       'Preparing GPU sync engine (Faster-Whisper-XXL, ~1.4GB). This first-time download can take a while...\n'
     );
-    await downloadFileWithProgress(FASTER_WHISPER_ZIP_URL, partialPath, 'Sync engine (XXL)', onPercent, {
-      size: FASTER_WHISPER_ZIP_SIZE,
-      sha256: FASTER_WHISPER_ZIP_SHA256,
-    });
+    await downloadFileWithProgress(
+      FASTER_WHISPER_ZIP_URL,
+      partialPath,
+      'Sync engine (XXL)',
+      onPercent,
+      { size: FASTER_WHISPER_ZIP_SIZE, sha256: FASTER_WHISPER_ZIP_SHA256 },
+      syncDownloadCancel
+    );
     fs.renameSync(partialPath, archivePath);
   }
+  if (syncDownloadCancel.isCancelled()) throw new Error('cancelled');
 
   sendToRenderer('output-update', 'Extracting GPU sync engine (this can take a minute)...\n');
   // 압축 파일과 추출 결과가 동시에 존재한다. 실제 압축률을 알 수 없으므로
@@ -2820,6 +2850,8 @@ async function ensureFasterWhisperEngine(onPercent, archiveReady = false, onExtr
   try {
     fs.unlinkSync(archivePath);
   } catch (_e) {}
+  // Extraction cannot be aborted; a Cancel during it stops the flow before the 3 GB model download.
+  if (syncDownloadCancel.isCancelled()) throw new Error('cancelled');
 
   _cachedFwExePath = null;
   exePath = getFasterWhisperExePath();
@@ -2842,7 +2874,7 @@ async function ensureFasterWhisperModel(emit = () => {}) {
     const dest = path.join(modelDir, name);
     if (!(await hasPinnedHash(dest, manifest))) {
       const partial = dest + '.partial';
-      await downloadFileWithProgress(`${baseUrl}/${name}`, partial, name, null, manifest);
+      await downloadFileWithProgress(`${baseUrl}/${name}`, partial, name, null, manifest, syncDownloadCancel);
       fs.renameSync(partial, dest);
     }
     emit(35 + i);
@@ -2857,7 +2889,8 @@ async function ensureFasterWhisperModel(emit = () => {}) {
       'model.bin',
       // 다 받은 뒤 해시 확인(약 3GB, 30초쯤) 동안 100%로 멈춰 보이지 않게 단계 이름을 보낸다.
       (pct) => (pct < 100 ? emit(38 + pct * 0.62) : emit(99, 'verifying')),
-      SYNC_FILE_MANIFEST['model.bin']
+      SYNC_FILE_MANIFEST['model.bin'],
+      syncDownloadCancel
     );
     fs.renameSync(partial, binDest);
   }
@@ -2877,6 +2910,7 @@ async function ensureFasterWhisperAssets(onProgress) {
 
   if (!syncAssetsPromise) {
     downloadsCancelled = false;
+    cancelledModelKeys.delete('sync');
     syncAssetsPromise = (async () => {
       // 엔진 다운로드, 압축 해제 피크, model.bin까지 필요한 최대 공간을 첫
       // 네트워크 요청 전에 검사한다. 단계별 Content-Length 검사는 아래에서도 유지한다.
@@ -2992,6 +3026,11 @@ async function runFasterWhisperExtraction(
 
   const outputSrt = path.join(outputDir, `${path.basename(wavPath, path.extname(wavPath))}.srt`);
   const finalSrtPath = srtOutputOverride || srtOutputPathFor(filePath);
+  // The time limit grows with the audio like whisper.cpp's (CPU int8 on a 2-hour film can need more than 3 hours).
+  // An unknown length keeps the old 3 hours.
+  const durationSec = await getMediaDuration(wavPath).catch(() => 0);
+  const timeoutMsFor = (useGpu) =>
+    durationSec > 0 ? extractionTimeoutMs(durationSec, useGpu ? 'cuda' : 'cpu') : 3 * 60 * 60 * 1000;
 
   // Sync는 CUDA/CPU 전용이다. CPU 요청은 CPU만 사용하고, CUDA가 없으면
   // 자동/GPU 요청도 CPU로 전환한다. CUDA가 있으면 GPU 실패 시 CPU로 폴백한다.
@@ -3056,15 +3095,15 @@ async function runFasterWhisperExtraction(
       proc.once('close', () => childProcessIds.delete(proc.pid));
       proc.once('error', () => childProcessIds.delete(proc.pid));
 
-      const timeout = setTimeout(
-        () => {
-          if (proc && !proc.killed) {
-            console.log('[FasterWhisper TIMEOUT] exceeded 3 hours');
-            proc.kill('SIGKILL');
-          }
-        },
-        3 * 60 * 60 * 1000
-      );
+      const timeoutMs = timeoutMsFor(useGpu);
+      let timedOut = false;
+      const timeout = setTimeout(() => {
+        if (proc && !proc.killed) {
+          console.log(`[FasterWhisper TIMEOUT] exceeded ${Math.round(timeoutMs / 60000)} min`);
+          timedOut = true;
+          proc.kill('SIGKILL');
+        }
+      }, timeoutMs);
 
       let lastLoggedPct = -1;
       let lastProgressLogAt = 0;
@@ -3107,7 +3146,9 @@ async function runFasterWhisperExtraction(
         const outputComplete = outputExists && isCompleteSrt(outputSrt);
         if (code === 0 && (outputEmpty || outputComplete)) return resolve();
         if (outputComplete) return resolve();
-        reject(new Error(`Faster-Whisper failed (exit ${code})`));
+        const failure = new Error(`Faster-Whisper failed (exit ${code})`);
+        if (timedOut) failure.timedOut = true;
+        reject(failure);
       });
       proc.on('error', (err) => {
         clearTimeout(timeout);
@@ -3128,7 +3169,8 @@ async function runFasterWhisperExtraction(
         break;
       } catch (e) {
         lastErr = e;
-        if (isUserStopped) throw e;
+        // A timeout would only run out again on the slower attempts (float32, CPU).
+        if (isUserStopped || e.timedOut) throw e;
         // GPU 실패 → 다음 시도가 남아있으면(float32 또는 CPU) 계속.
         if (ai < attempts.length - 1) {
           const next = attempts[ai + 1];
@@ -3254,6 +3296,11 @@ async function ensureCohereAssets(model, onProgress) {
   };
   if (!cohereAssetsPromises.has(model)) {
     downloadsCancelled = false;
+    cancelledModelKeys.delete(model);
+    const cancel = {
+      trackers: activeDownloads,
+      isCancelled: () => downloadsCancelled || cancelledModelKeys.has(model),
+    };
     const promise = (async () => {
       const root = getCrispRootDir();
       const engineDir = path.join(root, 'engine');
@@ -3265,13 +3312,15 @@ async function ensureCohereAssets(model, onProgress) {
           `${zipPath}.partial`,
           'Cohere engine (CrispASR)',
           (pct) => emit(pct * 0.03),
-          CRISP_ENGINE
+          CRISP_ENGINE,
+          cancel
         );
         fs.renameSync(`${zipPath}.partial`, zipPath);
         emit(3, 'extracting');
         await extract7z(zipPath, engineDir);
         fs.rmSync(zipPath, { force: true });
         if (!getCrispExePath()) throw new Error(`CrispASR extraction failed (${CRISP_ENGINE.exe} not found)`);
+        if (cancel.isCancelled()) throw new Error('cancelled');
       }
       const modelPath = getCohereModelPath(model);
       if (!(await hasPinnedHash(modelPath, manifest))) {
@@ -3280,7 +3329,8 @@ async function ensureCohereAssets(model, onProgress) {
           `${modelPath}.partial`,
           manifest.label,
           (pct) => (pct < 100 ? emit(4 + pct * 0.95) : emit(99, 'verifying')),
-          manifest
+          manifest,
+          cancel
         );
         fs.renameSync(`${modelPath}.partial`, modelPath);
       }
@@ -3332,11 +3382,12 @@ function deleteCohere(model) {
   }
 }
 
-function buildCrispArgs(model, wavPath, outBase, language, useGpu) {
+// cwd: crispasr.exe's working folder (its own folder). The model path is given relative to it (relativeArgPath).
+function buildCrispArgs(model, wavPath, outBase, language, useGpu, cwd) {
   const threads = String(Math.max(1, Math.min(8, (os.cpus()?.length || 4) - 2)));
   return [
     '-m',
-    getCohereModelPath(model),
+    relativeArgPath(cwd, getCohereModelPath(model)),
     '-f',
     wavPath,
     '-l',
@@ -3377,13 +3428,14 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
 
   const runOnce = (useGpu) =>
     new Promise((resolve, reject) => {
-      const args = buildCrispArgs(model, wavPath, outBase, lang, useGpu);
+      const cwd = path.dirname(exePath);
+      const args = buildCrispArgs(model, wavPath, outBase, lang, useGpu, cwd);
       sendToRenderer('output-update', `Starting Cohere Transcribe 2 (${useGpu ? 'GPU' : 'CPU'})\n`);
       console.log(`[Cohere] ${exePath} ${args.join(' ')}`);
       const proc = spawn(exePath, args, {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
-        cwd: path.dirname(exePath),
+        cwd,
       });
       currentProcess = proc;
       if (proc?.pid) childProcessIds.add(proc.pid);
@@ -3447,10 +3499,11 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
 // reduceRepetition 토글이 켜져 있고 silero 모델이 존재하면, 말소리 구간만 처리하도록
 // --vad 인자를 돌려준다. 이것이 무음/음악 구간의 반복·환각을 원천 차단하는 핵심이다.
 // 모델이 없으면(설치 전/다운로드 실패) 빈 배열 → 추출은 그대로 동작(우아한 degrade).
+// cwd: whisper-cli's working folder. The model path is given relative to it (relativeArgPath).
 // -vt 0.3: 임계값(낮을수록 더 많은 소리를 음성으로 인정). 실측상 0.3이 진짜 대사는
 //          보존하면서 환각 구간은 제거하는 균형점. -vsd 200: 200ms 이상 무음에서 분할.
 //          -vp 100: 분할 경계에 100ms 패딩(단어 끝 잘림 방지).
-function getWhisperVadArgs() {
+function getWhisperVadArgs(cwd) {
   if (!reduceRepetition) return [];
   const basePath = app.isPackaged ? process.resourcesPath : SOURCE_ROOT;
   const vadModel = path.join(basePath, 'whisper-cpp', VAD_MODEL_NAME);
@@ -3462,7 +3515,19 @@ function getWhisperVadArgs() {
   // -vmsd 30: VAD 세그먼트 최대 30초. 기본값이 'unlimited'라 다화자 교대를 한 큐로
   // 통째로 삼키던 문제(이슈 #46) 해결. 30초면 일반 발화는 안 쪼개면서도
   // 길게 이어지는 대화 교대는 분리해준다.
-  return ['--vad', '--vad-model', vadModel, '-vt', '0.3', '-vsd', '200', '-vp', '100', '-vmsd', '30'];
+  return [
+    '--vad',
+    '--vad-model',
+    relativeArgPath(cwd, vadModel),
+    '-vt',
+    '0.3',
+    '-vsd',
+    '200',
+    '-vp',
+    '100',
+    '-vmsd',
+    '30',
+  ];
 }
 
 const STDERR_TAIL_CHARS = 8192;
@@ -3559,15 +3624,20 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
         return reject(convErr);
       }
 
+      // Removes the WAV this run made: a temp WAV or the sibling movie.wav next to an ASCII input. A reused sibling
+      // may be the user's own file and stays.
+      const removeOwnWav = () => {
+        if (wavPath === filePath || wavReused || !fs.existsSync(wavPath)) return;
+        try {
+          fs.unlinkSync(wavPath);
+        } catch (_e) {
+          /* ignore */
+        }
+      };
+
       // WAV 변환 후 사용자 중지 체크
       if (isUserStopped) {
-        if (usingSafeTemp && fs.existsSync(wavPath)) {
-          try {
-            fs.unlinkSync(wavPath);
-          } catch (_e) {
-            /* ignore */
-          }
-        }
+        removeOwnWav();
         return reject(new Error('Stopped by user'));
       }
 
@@ -3692,7 +3762,12 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
           }
         }
       } catch (err) {
-        console.log('[Split] Duration check failed, proceeding without split:', err.message);
+        if (!isUserStopped) console.log('[Split] Duration check failed, proceeding without split:', err.message);
+      }
+      // Stop during the length probe or the split must not go on to the single-pass method.
+      if (isUserStopped) {
+        removeOwnWav();
+        return reject(new Error('Stopped by user'));
       }
 
       // 분할 처리가 필요하면 각 세그먼트 처리 후 합치기
@@ -3729,11 +3804,13 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             sendToRenderer('output-update', `\n=== Processing segment ${i + 1}/${segments.length} ===\n`);
 
             // 각 세그먼트에 대해 whisper.cpp 실행
+            // With Auto, segments 2..N use the language segment 1 detected, so a segment that opens with a song in
+            // another language is not transcribed in that language (segment 1 has none yet and detects it).
             const segmentSrt = await processSegment(
               segment.path,
               modelPath,
               chosenDevice,
-              language,
+              clipLanguage(language, detectedLanguage),
               exeCwd,
               exePath,
               // 세그먼트 N개 중 i번째: 전체 진행률 = (완료 세그먼트 + 현재 세그먼트 진행률)/전체
@@ -3768,10 +3845,12 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             // 메모리 정리
             await forceMemoryCleanup(chosenDevice, true);
 
-            // GPU 모드면 잠시 대기
+            // GPU 모드면 잠시 대기 (Stop ends the wait early: a new Start waits for this job to settle)
             if (chosenDevice === 'cuda' && i < segments.length - 1 && !isUserStopped) {
               sendToRenderer('output-update', `Cleaning memory before next segment...\n`);
-              await new Promise((r) => setTimeout(r, 5000));
+              for (let waited = 0; waited < 5000 && !isUserStopped; waited += 250) {
+                await new Promise((r) => setTimeout(r, 250));
+              }
             }
           }
 
@@ -3809,9 +3888,6 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
 
           return resolve(originalSrtPath);
         } catch (segErr) {
-          // 분할 처리 실패 시 원본 방식으로 재시도
-          console.error('[Split] Segmented processing failed:', segErr.message);
-          sendToRenderer('output-update', `Segmented processing failed, trying standard method...\n`);
           // 세그먼트 임시 파일 정리
           for (const seg of segments) {
             if (!seg.isOriginal && fs.existsSync(seg.path)) {
@@ -3822,6 +3898,14 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
               }
             }
           }
+          // A stop is not a failure: no single-pass rerun of the whole file.
+          if (isUserStopped) {
+            removeOwnWav();
+            return reject(new Error('Stopped by user'));
+          }
+          // 분할 처리 실패 시 원본 방식으로 재시도
+          console.error('[Split] Segmented processing failed:', segErr.message);
+          sendToRenderer('output-update', `Segmented processing failed, trying standard method...\n`);
           // 아래 일반 처리로 계속 진행
         }
       }
@@ -3852,7 +3936,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
         '-of',
         outputBase, // 출력 파일 기본 이름 (확장자 제외)
         ...getWhisperCppSettings(chosenDevice),
-        ...getWhisperVadArgs(),
+        ...getWhisperVadArgs(exeCwd),
       ];
 
       // 언어 설정 (whisper.cpp는 'auto' 지원!)
@@ -3867,13 +3951,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
 
       // whisper 실행 직전 사용자 중지 체크
       if (isUserStopped) {
-        if (usingSafeTemp && wavPath && fs.existsSync(wavPath)) {
-          try {
-            fs.unlinkSync(wavPath);
-          } catch (_e) {
-            /* ignore */
-          }
-        }
+        removeOwnWav();
         return reject(new Error('Stopped by user'));
       }
 
@@ -4334,8 +4412,10 @@ async function downloadModel(modelName) {
     if (!manifest) throw new Error(`Unknown model: ${modelName}`);
     const modelUrl = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${GGML_MODEL_REVISION}/${manifest.file}`;
     downloadsCancelled = false;
+    cancelledModelKeys.delete(modelName);
+    const isCancelled = () => downloadsCancelled || cancelledModelKeys.has(modelName);
     await prepareAsciiUserDataDir();
-    if (downloadsCancelled) throw new Error('cancelled');
+    if (isCancelled()) throw new Error('cancelled');
     const targetDir = getGgmlModelsDir();
     fs.mkdirSync(targetDir, { recursive: true });
     const targetPath = path.join(targetDir, `ggml-${modelName}.bin`);
@@ -4349,13 +4429,14 @@ async function downloadModel(modelName) {
       sendToRenderer('output-update', `Model already prepared: ${modelName}\n`);
       return { success: true };
     }
+    if (isCancelled()) throw new Error('cancelled');
     if (await migrateLegacyModel(modelName, targetPath)) return { success: true };
     sendToRenderer('output-update', `Starting GGML model download: ${modelName}\n`);
     await downloadVerifiedFile({
       axios,
       assertDownloadDiskSpace,
       activeDownloads,
-      isCancelled: () => downloadsCancelled,
+      isCancelled,
       url: modelUrl,
       partialPath,
       label: `GGML ${modelName}`,
