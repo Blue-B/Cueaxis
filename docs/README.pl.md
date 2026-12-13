@@ -2,6 +2,8 @@
 
 > Cueaxis do wersji 2.6.0 nazywała się **WhisperSubTranslate**. Ustawienia, modele i historia zostają: przy pierwszym uruchomieniu folder danych sam przenosi się z `%APPDATA%\WhisperSubTranslate` do `%APPDATA%\Cueaxis`.
 
+> **Używasz 2.6.0?** Jej aktualizacja w aplikacji nie zainstaluje nowej wersji. Pobierz raz [2.6.1](https://github.com/Blue-B/Cueaxis/releases/tag/v2.6.1) i zastąp folder aplikacji; ustawienia i modele zostają w `%APPDATA%\Cueaxis`. Od 2.6.1 aktualizacje instalują się same.
+
 [English](../README.md) | [한국어](./README.ko.md) | [日本語](./README.ja.md) | [中文](./README.zh.md) | Polski
 
 Twórz napisy SRT z filmów i nagrań na swoim komputerze. Do rozpoznawania mowy służy Whisper, a w Windows możesz też wybrać Cohere Transcribe 2. Zapisz napisy w oryginale albo przetłumacz je offline za pomocą Hy-MT3 lub przez usługę online.

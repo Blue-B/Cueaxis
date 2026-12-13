@@ -2,7 +2,9 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.6.1] - 2026-12-13
+
+Fixes for 2.6.0: Hy-MT3 7B Q4/Q6 downloads (#86), the in-app update that could not install, speech recognition in folders with non-English names, API keys erased from the Models page, and translation failures that silently switched engines. Users of 2.6.0 need to download 2.6.1 by hand once, because the 2.6.0 updater cannot install it.
 
 ### Fixed
 

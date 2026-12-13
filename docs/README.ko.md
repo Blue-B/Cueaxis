@@ -2,6 +2,8 @@
 
 > Cueaxis는 2.6.0 전까지 **WhisperSubTranslate**라는 이름이었습니다. 설정, 모델, 기록은 그대로 이어집니다. 처음 실행할 때 데이터 폴더가 `%APPDATA%\WhisperSubTranslate`에서 `%APPDATA%\Cueaxis`로 저절로 옮겨집니다.
 
+> **2.6.0을 쓰고 있다면** 앱 안 업데이트가 설치되지 않습니다. [2.6.1](https://github.com/Blue-B/Cueaxis/releases/tag/v2.6.1)을 한 번 직접 받아 앱 폴더를 바꿔 주세요. 설정과 모델은 `%APPDATA%\Cueaxis`에 그대로 남습니다. 2.6.1부터는 다시 자동으로 업데이트됩니다.
+
 [English](../README.md) | 한국어 | [日本語](./README.ja.md) | [中文](./README.zh.md) | [Polski](./README.pl.md)
 
 영상이나 오디오를 내 PC에서 받아써 SRT 자막을 만듭니다. 음성 인식 모델은 Whisper와 Cohere Transcribe 2(Windows 전용) 중에서 고릅니다. 원문만 저장하거나 Hy-MT3로 오프라인 번역할 수 있습니다. 온라인 번역기도 지원합니다.

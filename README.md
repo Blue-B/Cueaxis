@@ -2,6 +2,8 @@
 
 > Cueaxis was called **WhisperSubTranslate** until 2.6.0. Your settings, models and history carry over: on first start the data folder moves from `%APPDATA%\WhisperSubTranslate` to `%APPDATA%\Cueaxis` by itself.
 
+> **Using 2.6.0?** Its in-app updater cannot install updates. Download [2.6.1](https://github.com/Blue-B/Cueaxis/releases/tag/v2.6.1) once and replace the app folder; settings and models stay in `%APPDATA%\Cueaxis`. From 2.6.1 on, updates install by themselves.
+
 English | [한국어](./docs/README.ko.md) | [日本語](./docs/README.ja.md) | [中文](./docs/README.zh.md) | [Polski](./docs/README.pl.md)
 
 Turn video or audio into SRT subtitles on your computer. Transcribe with Whisper, or choose Cohere Transcribe 2 on Windows. Keep the original subtitles, translate them offline with Hy-MT3, or use an online translator.
