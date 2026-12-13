@@ -3194,6 +3194,44 @@ function runMergeSrtFilesKeepsRepeatsWithinChunk() {
   }
 }
 
+function runRecoveredCueInsideCue() {
+  // A recovered line that falls inside an existing cue has no room of its own: it became a 1 ms cue at that cue's end
+  // (20,000 --> 20,001), sharing its start with the next cue. It is dropped now; a short line in a real gap is kept.
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-recovered-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    delete require.cache[servicePath];
+    const { insertRecoveredCues } = require(servicePath);
+    const srt = [
+      '1\n00:00:10,000 --> 00:00:20,000\nA long line',
+      '2\n00:00:20,000 --> 00:00:22,000\nThe next line',
+    ].join('\n\n');
+    const result = insertRecoveredCues(srt, [
+      { startMs: 12000, endMs: 14000, text: 'Inside the first cue' },
+      { startMs: 19800, endMs: 21500, text: 'Across the cue change' },
+      { startMs: 23000, endMs: 23250, text: 'Yes.' },
+      { startMs: 24000, endMs: 26000, text: 'After a gap' },
+    ]);
+    assert.strictEqual(
+      result,
+      [
+        '1\n00:00:10,000 --> 00:00:20,000\nA long line\n',
+        '2\n00:00:20,000 --> 00:00:22,000\nThe next line\n',
+        '3\n00:00:23,000 --> 00:00:23,250\nYes.\n',
+        '4\n00:00:24,000 --> 00:00:26,000\nAfter a gap\n',
+      ].join('\n')
+    );
+    console.log('[RecoveredCueInsideCue] a recovered line inside a cue is dropped, not a 1 ms cue (ok)');
+  } finally {
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 function runMergeSrtFilesNoOverlapAcrossCut() {
   // 42분 파일 실측: 조각 1(0~1816.74초)의 마지막 큐 'じゃあしてるってことですか'가 30:10.65에서 시작해 30:15.20까지 늘어나
   // 조각 2(1811.74초 시작)의 첫 큐(30:13.14)와 겹쳤다. 두 큐는 서로 다른 대사다(조각 2 음성은 앞 대사가 끝난 뒤에 시작).
@@ -5944,6 +5982,7 @@ async function run() {
   await runMissedSpeechCheck();
   runMergeSrtFilesKeepsRepeatsWithinChunk();
   runMergeSrtFilesNoOverlapAcrossCut();
+  runRecoveredCueInsideCue();
   runSplitCutsAtQuietPoint();
   runWavHeaderSafety();
   runWhisperInstallCheck();

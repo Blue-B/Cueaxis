@@ -22,6 +22,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **A running job no longer breaks a model install:** a job, or Stop on a job, ended the unpacking of a model install running at the same time (speaker change marks, the Sync engine, Cohere), so the install failed and its download was thrown away. The unpacking is now left to finish; only quitting the app ends it.
 - **One download per speech model:** when a job was downloading a Whisper model and you pressed Get for the same model on the Models page, both wrote the same file, failed the check and started over. The second request now joins the running download. Since you asked for it too, Stop on the job no longer cancels it.
 - **Files without speech are not saved as empty subtitles:** a file in which no speech was found (music, for example) was saved as an empty `.srt` and shown as completed, and with "Overwrite" it replaced an existing subtitle file. No file is written now, and the file fails with a plain message saying no speech was found.
+- **No more one-millisecond subtitles:** a line found again by the second speech check that fell inside an existing subtitle was added as a subtitle lasting one millisecond at that subtitle's end. Such a line is now left out; recovered lines in real gaps are kept as before.
 
 ## [2.6.1] - 2026-12-13
 

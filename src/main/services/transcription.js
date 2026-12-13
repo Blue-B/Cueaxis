@@ -1753,7 +1753,7 @@ function mergeSrtFiles(srtContents, startTimes) {
 
   // 조각 경계에서 앞 큐의 끝이 뒤 큐의 시작을 넘지 않게 한다. 조각의 음성은 다음 조각 시작 + 오버랩(5초)에서 끝나므로 그 뒤로도 못 간다.
   // (30:10.65에서 시작한 큐가 whisper 타임스탬프 때문에 30:15.20까지 늘어나 30:13.14의 다음 조각 큐와 겹쳤다.)
-  // 같은 조각 안의 큐는 건드리지 않는다. 최소 길이는 1ms (insertRecoveredCues와 같다).
+  // 같은 조각 안의 큐는 건드리지 않는다. 최소 길이는 1ms.
   const setEndMs = (entry, endMs) => {
     entry.endMs = endMs;
     entry.timestamp = `${formatSrtTime(entry.startMs)} --> ${formatSrtTime(endMs)}`;
@@ -1785,6 +1785,9 @@ function mergeSrtFiles(srtContents, startTimes) {
 
 // 다시 받아쓴 큐(recovered: skippedSpeechChecker 결과)를 SRT에 시간순으로 끼워 번호를 다시 매긴다. 원래 큐는 바꾸지 않는다.
 // 1.5초 안에서 시작하는 원래 큐와 글이 같으면(mergeSrtFiles의 중복 기준) 버리고, 앞 큐 끝과 다음 큐 시작 사이에 들어가게 자른다.
+// A recovered cue left with under MIN_RECOVERED_CUE_MS (or under its own length if shorter) is dropped: it lies inside
+// an existing cue and would otherwise become a 1 ms cue at that cue's end.
+const MIN_RECOVERED_CUE_MS = 300;
 function insertRecoveredCues(srtContent, recovered) {
   const original = parseSrtEntries(srtContent);
   const fresh = recovered.filter(
@@ -1795,19 +1798,21 @@ function insertRecoveredCues(srtContent, recovered) {
   );
   const cues = [...original, ...fresh].sort((a, b) => a.startMs - b.startMs);
   let prevEndMs = 0;
-  return cues
-    .map((cue, i) => {
-      let timestamp = cue.timestamp;
-      let endMs = cue.endMs;
-      if (!timestamp) {
-        const startMs = Math.max(cue.startMs, prevEndMs);
-        endMs = Math.max(startMs + 1, Math.min(cue.endMs, cues[i + 1] ? cues[i + 1].startMs : Infinity));
-        timestamp = `${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}`;
-      }
-      prevEndMs = endMs;
-      return `${i + 1}\n${timestamp}\n${cue.text}\n`;
-    })
-    .join('\n');
+  const blocks = [];
+  cues.forEach((cue, i) => {
+    let timestamp = cue.timestamp;
+    let endMs = cue.endMs;
+    if (!timestamp) {
+      const startMs = Math.max(cue.startMs, prevEndMs);
+      const roomMs = Math.min(cue.endMs, cues[i + 1] ? cues[i + 1].startMs : Infinity) - startMs;
+      if (roomMs < Math.min(MIN_RECOVERED_CUE_MS, cue.endMs - cue.startMs)) return;
+      endMs = Math.max(startMs + 1, startMs + roomMs);
+      timestamp = `${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}`;
+    }
+    prevEndMs = endMs;
+    blocks.push(`${blocks.length + 1}\n${timestamp}\n${cue.text}\n`);
+  });
+  return blocks.join('\n');
 }
 
 // SRT 엔트리 파싱 헬퍼
@@ -4712,6 +4717,7 @@ module.exports = {
   processSegment,
   resetStop,
   mergeSrtFiles,
+  insertRecoveredCues,
   quietestCutOffsetSec,
   setMainWindow,
   srtOutputPathFor,
