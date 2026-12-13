@@ -914,6 +914,299 @@ async function runStopKeepsTranslationProgress() {
   console.log('[StopKeepsProgress] Retry after Stop translates only unsaved languages from the transcript (ok)');
 }
 
+// "Skip if it exists" on a finished video: the languages it lacks are added from its original subtitles
+// (movie.<spoken language>.srt), through the real extraction and translation handlers and the renderer's queue. Nothing
+// is transcribed again and no existing file changes; a language movie.srt may already hold is never made twice.
+async function runSkipAddsMissingLanguages(dir) {
+  const { registerTranscriptionHandlers } = require('../src/main/ipc/transcription');
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const en = I18N.en;
+  const transcript =
+    '1\n00:00:01,000 --> 00:00:02,000\nHello there\n\n2\n00:00:03,000 --> 00:00:04,000\nSee you soon\n';
+  const sample = { ko: '안녕하세요 여러분', ja: 'こんにちは、みなさん', fr: 'Bonjour à tous', de: 'Hallo zusammen' };
+  const handlers = new Map();
+  const ipc = { handle: (name, handler) => handlers.set(name, handler) };
+  const extracted = [];
+  registerTranscriptionHandlers(ipc, {
+    configureExtraction() {},
+    resetStop() {},
+    isStopped: () => false,
+    async extractSingleFile(file, _model, _language, _device, staging) {
+      extracted.push(file);
+      fs.writeFileSync(staging, transcript);
+      return staging;
+    },
+  });
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  const engine = []; // every language sent to the engine, with the lines it got
+  let onEngine = null;
+  translator.translateBatch = async (texts, _method, lang) => {
+    engine.push({ lang, texts: [...texts] });
+    if (onEngine) await onEngine(lang);
+    return texts.map((_text, index) => `${sample[lang] || `text in ${lang}`} ${index + 1}`);
+  };
+  registerTranslationHandlers(ipc, translator);
+  const progressEvents = [];
+  const event = {
+    sender: {
+      isDestroyed: () => false,
+      send: (channel, message) => channel === C.TRANSLATION_PROGRESS && progressEvents.push(message),
+    },
+  };
+  let batch = 100;
+
+  // One Start of the queue as the window runs it. The translation-progress handler (progress.js) is not loaded: drive()
+  // picks up the next row the way its 'completed' event does.
+  function start(videos, { targets, language = 'en', method = 'claude', saveOriginal = true, directory } = {}) {
+    const session = { logs: [], requests: [], history: [], timers: [] };
+    const context = loadProcessingRenderer({
+      files: videos,
+      method,
+      electronAPI: {
+        extractSubtitles: (payload) => handlers.get(C.EXTRACT_SUBTITLES)(event, payload),
+        translateSubtitle: (payload) => {
+          session.requests.push(payload);
+          return handlers.get(C.TRANSLATE_SUBTITLE)(event, payload);
+        },
+        stopCurrentProcess: () => translator.abort(),
+      },
+    });
+    const values = { translationSelect: method, modelSelect: 'base', languageSelect: language };
+    Object.assign(context, {
+      I18N: { en, ko: I18N.ko },
+      _outputBatchId: `batch-${++batch}`,
+      document: { getElementById: (id) => ({ value: values[id] || 'auto' }) },
+      getSelectedTargetLangs: () => targets,
+      getOutputOptions: () => ({ policy: 'skip', ...(directory && { directory }) }),
+      isSaveOriginalOn: () => saveOriginal,
+      addOutput: (text) => session.logs.push(text),
+      saveFileToHistory: (file) => session.history.push(`${path.basename(file.path)} ${file.status}`),
+      setTimeout: (callback) => session.timers.push(callback),
+    });
+    session.context = context;
+    session.drive = async () => {
+      for (let round = 0; round < 10; round++) {
+        await context.continueProcessing();
+        while (session.timers.length) await session.timers.shift()();
+        if (!context.fileQueue.some((file) => file.status === 'pending')) return;
+      }
+    };
+    return session;
+  }
+  const run = async (videos, options) => {
+    const session = start(videos, options);
+    await session.drive();
+    return session;
+  };
+  const folder = (name) => {
+    const at = path.join(dir, name);
+    fs.mkdirSync(at, { recursive: true });
+    return at;
+  };
+  const video = (at, name = 'movie') => {
+    fs.writeFileSync(path.join(at, `${name}.mp4`), '');
+    return path.join(at, `${name}.mp4`);
+  };
+  const read = (file) => fs.readFileSync(file);
+  const names = (at) =>
+    fs
+      .readdirSync(at)
+      .filter((name) => name.endsWith('.srt'))
+      .sort();
+  const statuses = (session) => session.context.fileQueue.map((file) => file.status);
+  const reset = () => {
+    engine.length = 0;
+    extracted.length = 0;
+    progressEvents.length = 0;
+  };
+
+  // A finished run [ko] that kept the original, then [ko, ja] with "Also save the original" now off: only Japanese is
+  // translated, from movie.en.srt. movie.srt (Korean, from the first run) and movie.en.srt stay byte for byte. Two
+  // videos, so the queue goes on after each. Then the same batch again: every video is skipped without engine calls.
+  const main = folder('skip-main');
+  const videos = [video(main), video(main, 'talk')];
+  await run(videos, { targets: ['ko'] });
+  assert.deepStrictEqual(names(main), ['movie.en.srt', 'movie.srt', 'talk.en.srt', 'talk.srt']);
+  const before = { srt: read(path.join(main, 'movie.srt')), en: read(path.join(main, 'movie.en.srt')) };
+  assert.match(before.srt.toString(), /안녕하세요/);
+  reset();
+  const added = await run(videos, { targets: ['ko', 'ja'], saveOriginal: false });
+  assert.deepStrictEqual(extracted, [], 'nothing is transcribed again');
+  assert.deepStrictEqual(
+    engine.map((call) => call.lang),
+    ['ja', 'ja']
+  );
+  assert.deepStrictEqual(engine[0].texts, ['Hello there', 'See you soon'], 'translated from movie.en.srt');
+  assert.deepStrictEqual(names(main), [
+    'movie.en.srt',
+    'movie.ja.srt',
+    'movie.srt',
+    'talk.en.srt',
+    'talk.ja.srt',
+    'talk.srt',
+  ]);
+  assert.match(fs.readFileSync(path.join(main, 'movie.ja.srt'), 'utf8'), /こんにちは/);
+  assert.ok(read(path.join(main, 'movie.srt')).equals(before.srt), 'movie.srt is untouched');
+  assert.ok(read(path.join(main, 'movie.en.srt')).equals(before.en), 'the original stays, also with saving it off');
+  assert.deepStrictEqual(statuses(added), ['completed', 'completed']);
+  const movie = added.context.fileQueue[0];
+  assert.deepStrictEqual(
+    { ...movie.outputs },
+    { ko: path.join(main, 'movie.srt'), ja: path.join(main, 'movie.ja.srt') },
+    'the outputs list the existing and the new file'
+  );
+  const request = added.requests[0];
+  assert.strictEqual(request.addLanguages, true);
+  assert.strictEqual(request.filePath, path.join(main, 'movie.en.srt'));
+  assert.strictEqual(request.playerPath, path.join(main, 'movie.srt'));
+  assert.strictEqual(request.removeOriginal, false);
+  assert.strictEqual(request.sourceLang, 'en');
+  assert.ok(added.logs.some((line) => line.includes(en.translationDone('movie.ja.srt'))));
+  assert.ok(added.history.includes('movie.mp4 completed'));
+
+  // Resume: the same batch again ends every finished video as Skipped without a single engine call, no progress
+  // events, no history entry and no transcription.
+  reset();
+  const resumed = await run(videos, { targets: ['ko', 'ja'] });
+  assert.deepStrictEqual(statuses(resumed), ['skipped', 'skipped']);
+  assert.deepStrictEqual(engine, [], 'no engine call');
+  assert.deepStrictEqual(extracted, []);
+  assert.deepStrictEqual(progressEvents, []);
+  assert.deepStrictEqual(resumed.history, [], 'a row where nothing ran is not a job');
+  assert.ok(!resumed.logs.some((line) => line.includes('Starting translation')), resumed.logs.join(''));
+
+  // Translation off: the finished video is skipped as before, without a translation request.
+  const off = await run(videos.slice(0, 1), { targets: ['ko', 'ja'], method: 'none' });
+  assert.deepStrictEqual(statuses(off), ['skipped']);
+  assert.deepStrictEqual(off.requests, []);
+
+  // Japanese before Korean in the request: movie.srt is Korean by its script, whatever the order.
+  const order = folder('skip-order');
+  await run([video(order)], { targets: ['ko'] });
+  reset();
+  const reordered = await run([path.join(order, 'movie.mp4')], { targets: ['ja', 'ko'] });
+  assert.deepStrictEqual(
+    engine.map((call) => call.lang),
+    ['ja']
+  );
+  assert.deepStrictEqual(names(order), ['movie.en.srt', 'movie.ja.srt', 'movie.srt']);
+  assert.strictEqual(reordered.context.fileQueue[0].outputs.ko, path.join(order, 'movie.srt'));
+
+  // The original is not there ("Also save the original" was off, or the run only transcribed): nothing is translated,
+  // the row is skipped, and one log line says the original is missing.
+  for (const [name, firstRun] of [
+    ['skip-removed', { targets: ['ko'], saveOriginal: false }],
+    ['skip-transcript', { targets: ['ko'], method: 'none' }],
+  ]) {
+    const at = folder(name);
+    await run([video(at)], firstRun);
+    const files = names(at);
+    reset();
+    const missing = await run([path.join(at, 'movie.mp4')], { targets: ['ko', 'ja'] });
+    assert.deepStrictEqual(statuses(missing), ['skipped'], name);
+    assert.deepStrictEqual(engine, [], name);
+    assert.deepStrictEqual(extracted, [], name);
+    assert.deepStrictEqual(names(at), files, name);
+    const line = en.addLangsOriginalMissing('movie.en.srt');
+    assert.strictEqual(
+      missing.logs.filter((text) => text.includes(line)).length,
+      1,
+      `${name}: ${missing.logs.join('')}`
+    );
+    assert.deepStrictEqual(missing.history, [], name);
+  }
+
+  // Spoken language Auto: the original cannot be identified. No request, the row is skipped, the log says why.
+  reset();
+  const auto = await run([path.join(order, 'movie.mp4')], { targets: ['ko', 'ja', 'fr'], language: 'auto' });
+  assert.deepStrictEqual(statuses(auto), ['skipped']);
+  assert.deepStrictEqual(auto.requests, []);
+  assert.deepStrictEqual(engine, []);
+  assert.ok(
+    auto.logs.some((text) => text.includes(en.addLangsSpokenLanguageAuto)),
+    auto.logs.join('')
+  );
+
+  // movie.srt is French (Latin script) and French and German are both missing: it cannot be told which one it is, so
+  // neither is made (the log names them); Japanese, in another script, is translated.
+  const latin = folder('skip-latin');
+  await run([video(latin)], { targets: ['fr'] });
+  reset();
+  const undecided = await run([path.join(latin, 'movie.mp4')], { targets: ['ja', 'fr', 'de'] });
+  assert.deepStrictEqual(
+    engine.map((call) => call.lang),
+    ['ja']
+  );
+  assert.deepStrictEqual(names(latin), ['movie.en.srt', 'movie.ja.srt', 'movie.srt']);
+  assert.deepStrictEqual(statuses(undecided), ['completed']);
+  const left = en.addLangsUndecided('movie.srt', 'French, German');
+  assert.ok(
+    undecided.logs.some((text) => text.includes(left)),
+    undecided.logs.join('')
+  );
+
+  // The spoken language was a target, so movie.srt is the transcript itself (same text as movie.en.srt): German is
+  // missing and made, although movie.srt is in its script.
+  const same = folder('skip-same');
+  await run([video(same)], { targets: ['en', 'fr'] });
+  assert.deepStrictEqual(names(same), ['movie.en.srt', 'movie.fr.srt', 'movie.srt']);
+  reset();
+  await run([path.join(same, 'movie.mp4')], { targets: ['en', 'fr', 'de'] });
+  assert.deepStrictEqual(
+    engine.map((call) => call.lang),
+    ['de']
+  );
+  assert.match(fs.readFileSync(path.join(same, 'movie.de.srt'), 'utf8'), /Hallo/);
+
+  // A separate output folder: the files are looked for and added there.
+  const media = folder('skip-media');
+  const out = folder('skip-out');
+  await run([video(media)], { targets: ['ko'], directory: out });
+  reset();
+  const custom = await run([path.join(media, 'movie.mp4')], { targets: ['ko', 'ja'], directory: out });
+  assert.deepStrictEqual(statuses(custom), ['completed']);
+  assert.deepStrictEqual(names(out), ['movie.en.srt', 'movie.ja.srt', 'movie.srt']);
+  assert.deepStrictEqual(names(media), []);
+
+  // Stop while the added language is translated, then Retry: only that language, from the original, and nothing
+  // existing changes ("Also save the original" off).
+  const stop = folder('skip-stop');
+  await run([video(stop)], { targets: ['ko'] });
+  const kept = { srt: read(path.join(stop, 'movie.srt')), en: read(path.join(stop, 'movie.en.srt')) };
+  reset();
+  const stopped = start([path.join(stop, 'movie.mp4')], { targets: ['ko', 'ja', 'fr'], saveOriginal: false });
+  onEngine = (lang) => {
+    if (lang !== 'fr') return;
+    onEngine = null;
+    stopped.context.stopProcessing();
+    throw new Error('ABORTED: Translation stopped by user');
+  };
+  await stopped.drive();
+  const row = stopped.context.fileQueue[0];
+  assert.strictEqual(row.status, 'stopped');
+  assert.deepStrictEqual(Array.from(row.pendingLangs), ['fr']);
+  assert.deepStrictEqual(names(stop), ['movie.en.srt', 'movie.ja.srt', 'movie.srt']);
+  stopped.context.retryQueueItem(0);
+  stopped.context.isProcessing = true;
+  stopped.context.shouldStop = false;
+  await stopped.drive();
+  assert.strictEqual(row.status, 'completed');
+  assert.deepStrictEqual(extracted, []);
+  assert.deepStrictEqual(
+    engine.map((call) => call.lang),
+    ['ja', 'fr', 'fr']
+  );
+  const retry = stopped.requests[1];
+  assert.deepStrictEqual(Array.from(retry.targetLangs), ['fr']);
+  assert.strictEqual(retry.filePath, path.join(stop, 'movie.en.srt'));
+  assert.strictEqual(retry.removeOriginal, false);
+  assert.deepStrictEqual(names(stop), ['movie.en.srt', 'movie.fr.srt', 'movie.ja.srt', 'movie.srt']);
+  assert.ok(read(path.join(stop, 'movie.srt')).equals(kept.srt));
+  assert.ok(read(path.join(stop, 'movie.en.srt')).equals(kept.en));
+  console.log('[SkipAddsLanguages] "Skip" adds the missing languages from the original subtitles (ok)');
+}
+
 // Stop and Start again during the 2 s pause after a file without translation: the old loop wakes up in a new run and
 // must not go on next to it (it would process the next file twice and announce the end while that file still runs).
 async function runPauseBetweenFilesChecksTheRun() {
@@ -1488,6 +1781,7 @@ module.exports = async function runTranslationFailureTests() {
     await runSrtEncodings(dir);
     await runRemovedTranscriptRestoresUserFile(dir);
     await runStopKeepsTranslationProgress();
+    await runSkipAddsMissingLanguages(dir);
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);
     await runJobIpcArgumentsAreChecked(dir);
