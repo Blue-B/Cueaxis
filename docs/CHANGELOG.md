@@ -28,6 +28,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Stop during a stuck local translation:** when the translation model on this PC hung on the graphics card, Stop showed "stopped" but the next job waited silently until the stuck step ended. If the local translation has not stopped 10 seconds after Stop, the app now ends it, and the next job starts normally.
 - **A crash of local translation on the graphics card is remembered:** when the local translation crashed on the GPU, every retry loaded the model on the GPU again and crashed the same way. That model now runs on the CPU from then on (the log says so), until it is deleted on the Models page.
 - **Line wrapping no longer breaks subtitles:** long Japanese or Chinese lines are wrapped by characters, and the cut could fall inside a tag such as `</i>` or `{\an8}` or split a rare character into a broken one. An SRT without blank lines between subtitles also had the next subtitle's number and time joined into the text after translation. Tags and characters now stay whole, and every subtitle keeps its own number and time.
+- **Smaller translation fixes:** a subtitle that is wholly a quotation (`"To be or not to be."`) keeps its quotes in the translation; a subtitle in brackets in Thai, Hebrew, Hindi, Greek or another script is translated instead of being kept as a sound label; and cancelling the local model download on the Models page while a job waits for it stops that job instead of starting the download again for the next language.
 
 ## [2.6.1] - 2026-12-13
 

@@ -944,6 +944,47 @@ async function runDisplayWrapKeepsCues(dir) {
   console.log('[DisplayWrap] no tag or surrogate pair is cut; cues without blank lines stay apart (ok)');
 }
 
+// Three small ones: a wholly quoted source cue keeps its quotes in the translation; a bracketed cue in Thai, Hebrew,
+// Devanagari or Greek is dialogue; a local model download cancelled on the Models page stops the job instead of
+// starting the download again for the next language.
+async function runQuotedBracketedAndCancelledDownload(dir) {
+  const keys = { claude: 'c-key', deepl: 'deepl-key' };
+  const translator = quietTranslator(keys);
+  translator.callLLM = async (_provider, { user }) => ({
+    content: user.includes('To be') ? '"사느냐 죽느냐."' : '"달려!"',
+  });
+  const provider = translator.resolveProvider('claude');
+  assert.strictEqual(await translator.translateWithLLM('"To be or not to be."', 'ko', provider), '"사느냐 죽느냐."');
+  assert.strictEqual(await translator.translateWithLLM('Run!', 'ko', provider), '달려!');
+  translator.callLLM = async () => ({ content: JSON.stringify({ translations: ['"사느냐 죽느냐."', '"달려!"'] }) });
+  assert.deepStrictEqual(
+    await translator.translateContextAwareBatch(['“To be or not to be.”', 'Run!'], 'claude', 'ko'),
+    ['"사느냐 죽느냐."', '달려!']
+  );
+  translator.deeplTranslator = { translateText: async () => ({ text: '「生きるべきか」' }) };
+  assert.strictEqual(await translator.translateWithDeepL('"To be?"', 'JA'), '「生きるべきか」');
+  assert.strictEqual(await translator.translateWithDeepL('To be?', 'JA'), '生きるべきか');
+
+  for (const cue of ['[สวัสดี]', '(שלום)', '[नमस्ते]', '(Γειά σου)', '[გამარჯობა]'])
+    assert.strictEqual(translator.isNonDialogue(cue), false, cue);
+  for (const cue of ['[♪]', '(123)', '[...]']) assert.strictEqual(translator.isNonDialogue(cue), true, cue);
+
+  const input = path.join(dir, 'local.srt');
+  fs.writeFileSync(input, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+  const local = quietTranslator();
+  const attempted = [];
+  local.translateBatch = async (_texts, _method, lang) => {
+    attempted.push(lang);
+    throw new Error('cancelled'); // the download this job waited for was cancelled on the Models page
+  };
+  const result = await makeIpc(local)({ filePath: input, method: 'local', targetLangs: ['ko', 'en'] });
+  assert.strictEqual(result.userStopped, true);
+  assert.deepStrictEqual(attempted, ['ko'], 'the next language does not download the model again');
+  assert.deepStrictEqual(Array.from(result.pendingLangs), ['ko', 'en']);
+  fs.rmSync(input);
+  console.log('[SmallFixes] quoted cues keep quotes; bracketed cues in any script; cancelled download stops (ok)');
+}
+
 async function runQuotesAndLineBreaks(dir) {
   const translator = quietTranslator();
   for (const [raw, expected] of [
@@ -1247,6 +1288,7 @@ module.exports = async function runTranslationFailureTests() {
     await runSameNameInputsInOneBatch(dir);
     await runJobIpcArgumentsAreChecked(dir);
     await runDisplayWrapKeepsCues(dir);
+    await runQuotedBracketedAndCancelledDownload(dir);
     await runQuotesAndLineBreaks(dir);
     await runPromptsAndModelLists();
   } finally {

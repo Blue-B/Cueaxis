@@ -231,7 +231,10 @@ function registerTranslationHandlers(ipcMain, translator) {
           }
           claim(outputs[lang]);
         } catch (error) {
-          if (translator._aborted || String(error?.message || '').includes('ABORTED'))
+          // The local model download this job waited for was cancelled on the Models page: the job stops as with Stop,
+          // instead of downloading the model again for the next language.
+          const downloadCancelled = method === 'local' && /^(?:Download )?cancell?ed$/i.test(String(error?.message));
+          if (translator._aborted || downloadCancelled || String(error?.message || '').includes('ABORTED'))
             throw new Error('ABORTED: Translation stopped by user');
           // Same source for every language: no dialogue, or a file that is not UTF-8/UTF-16 text.
           if (/^(?:NO_DIALOGUE|SRT_ENCODING)\b/.test(String(error?.message || ''))) throw error;

@@ -276,15 +276,16 @@ function engineFailure(error, engine, hasApiKey = true) {
   return fatalTranslationError(error) || error;
 }
 
-// Removes one pair of quotes or brackets only when it wraps the whole text: 彼は「はい」 and the boys' keep theirs.
+// Removes one pair of quotes or brackets only when it wraps the whole text: 彼は「はい」 and the boys' keep theirs. When
+// the source cue is itself wholly quoted ("To be or not to be."), its translation keeps the quotes.
 const WRAPPING_QUOTE_PAIRS = { '"': '"', "'": "'", '「': '」', '『': '』', '\u201C': '\u201D', '\u2018': '\u2019' };
-function stripWrappingQuotes(text) {
-  const value = String(text ?? '').trim();
+function isWhollyQuoted(value) {
   const close = WRAPPING_QUOTE_PAIRS[value[0]];
-  if (close && value.length > 1 && value.endsWith(close) && !value.slice(1, -1).includes(close)) {
-    return value.slice(1, -1).trim();
-  }
-  return value;
+  return !!close && value.length > 1 && value.endsWith(close) && !value.slice(1, -1).includes(close);
+}
+function stripWrappingQuotes(text, source = '') {
+  const value = String(text ?? '').trim();
+  return isWhollyQuoted(value) && !isWhollyQuoted(String(source ?? '').trim()) ? value.slice(1, -1).trim() : value;
 }
 
 // 공식 OpenAI와 OpenAI 호환 서버는 받는 파라미터가 달라서 호스트로 갈라준다.
@@ -837,7 +838,7 @@ class EnhancedSubtitleTranslator {
       );
       let translation = result.text;
 
-      translation = stripWrappingQuotes(translation);
+      translation = stripWrappingQuotes(translation, text);
 
       const duration = Date.now() - startTime;
 
@@ -1151,7 +1152,7 @@ class EnhancedSubtitleTranslator {
         throw new Error(`${provider.label} returned empty translation (finish_reason: ${finishReason})`);
       }
 
-      const translation = this.sanitizeTranslationText(content);
+      const translation = this.sanitizeTranslationText(content, text);
 
       console.log(`[${provider.label} OK]`, {
         time: `${Date.now() - startTime}ms`,
@@ -1186,7 +1187,7 @@ class EnhancedSubtitleTranslator {
       let result = await this.myMemoryTranslator.translate(text, sourceLang, targetLang, this._requestAbort?.signal);
       this.throwIfAborted();
 
-      result = stripWrappingQuotes(result);
+      result = stripWrappingQuotes(result, text);
 
       // 결과 캐시
       this.setCachedTranslation(text, 'mymemory', targetLang, result, sourceLang);
@@ -1474,8 +1475,8 @@ ${lines}`;
     return trimmed;
   }
 
-  sanitizeTranslationText(text) {
-    return stripWrappingQuotes(text || '');
+  sanitizeTranslationText(text, source = '') {
+    return stripWrappingQuotes(text || '', source);
   }
 
   async translateContextAwareChunk(batch, method, targetLang, context, sourceLang = null) {
@@ -1547,11 +1548,11 @@ ${lines}`;
         }
 
         this.throwIfAborted();
-        const cleaned = translations.map((text) => {
+        const cleaned = translations.map((text, index) => {
           if (typeof text !== 'string' || !this.sanitizeTranslationText(text).trim()) {
             throw new Error('EMPTY_TRANSLATION: Missing translated dialogue');
           }
-          return this.sanitizeTranslationText(text);
+          return this.sanitizeTranslationText(text, batch[index]);
         });
         // 쓰기 경로만 유지: 같은 provider.cacheKey + ctx:1 플래그로 기록해
         // 읽기 재활성화 시(지문 추가 PR) 바로 사용할 수 있게 한다.
@@ -1879,14 +1880,8 @@ ${lines}`;
     const innerOnlyMatch = trimmed.match(/^[\[\(]([\s\S]*)[\]\)]$/);
     if (innerOnlyMatch) {
       const inner = innerOnlyMatch[1];
-      // 어떤 한국어/일본어/중국어/라틴/키릴/아랍 글자도 없으면 비대사로 간주
-      if (
-        !/[\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Arabic}]/u.test(
-          inner
-        )
-      ) {
-        return true;
-      }
+      // 어떤 문자의 글자도 없으면 비대사로 간주 (태국어, 히브리어, 데바나가리, 그리스어 등도 대사다)
+      if (!/\p{L}/u.test(inner)) return true;
     }
 
     return false;
