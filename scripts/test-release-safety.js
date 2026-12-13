@@ -1418,6 +1418,48 @@ async function runAppLifecycleTests() {
   console.log('[AppLifecycle] second launch opens a window, launch during exit with an update ready (ok)');
 }
 
+// The first `npm ci` on Linux and macOS builds whisper.cpp from source: the VAD models and the failure marker
+// still follow, whether the build worked or not.
+async function runPostinstallVadTests() {
+  const source = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
+  const overrides = `
+function ensureLlamaBinaries() { return []; }
+async function verifyFfmpegStatic() {}
+async function fetchPinnedWhisperRelease() { return { tag_name: WHISPER_CPP_VERSION, assets: [] }; }
+function hasCudaToolkit() { return false; }
+async function buildWhisperFromSource() { steps.push('build'); return built; }
+async function downloadVadModel() { steps.push('vad'); }
+async function ensureVulkanBundle() { steps.push('vulkan'); }
+module.exports.main = main;
+`;
+  for (const platform of ['linux', 'darwin']) {
+    for (const built of [true, false]) {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-postinstall-'));
+      try {
+        fs.mkdirSync(path.join(root, 'scripts'));
+        const steps = [];
+        const module = { exports: {} };
+        vm.runInNewContext(`${source}\n${overrides}`, {
+          require,
+          module,
+          __dirname: path.join(root, 'scripts'),
+          process: { platform, env: {}, arch: process.arch, pid: process.pid },
+          console: { log() {}, warn() {}, error() {} },
+          steps,
+          built,
+        });
+        await module.exports.main();
+        assert.deepStrictEqual(steps, ['build', 'vad', 'vulkan'], `${platform}, build ${built ? 'done' : 'failed'}`);
+        const marker = JSON.parse(fs.readFileSync(path.join(root, 'whisper-cpp', 'install-failed.txt'), 'utf8'));
+        assert.ok(marker.whisper, `${platform}: no working whisper-cli is reported in the failure marker`);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+  console.log('[Postinstall] VAD models and failure marker after a build from source (ok)');
+}
+
 // A minimal zip writer (deflate, no data descriptors), shaped like the 7za release zip the file list is built from.
 function writeTestZip(dir, zipPath) {
   const zlib = require('zlib');
@@ -1568,6 +1610,7 @@ async function runPartialUpdateTests() {
 async function run() {
   await runAppUpdaterTests();
   await runAppLifecycleTests();
+  await runPostinstallVadTests();
   await runPartialUpdateTests();
   await runUpdateWorkerTests();
   await runReportWorkerTests();

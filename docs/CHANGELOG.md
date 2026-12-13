@@ -23,6 +23,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Opening Cueaxis while it closes with an update ready:** the update was installed at exit but the app did not start again. It now starts the new version.
 - **The update banner opens only Cueaxis's own release page:** the page address the update server gives is now checked against this project's releases.
 - **macOS, run from source:** opening the app again after closing its window showed nothing, and the app then started again by itself after Quit. It now opens a window.
+- **Linux and macOS installs from source get the VAD models:** the first `npm ci` that built whisper.cpp from source did not download the voice activity models, so silent parts could get invented text until the next install. A failed build is now also noted in `whisper-cpp/install-failed.txt`.
 
 ## [2.6.1] - 2026-12-13
 
