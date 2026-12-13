@@ -1112,7 +1112,8 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
     });
   });
 
-  grid.querySelector('[data-model-action="online"]')?.addEventListener('click', () => openSettingsShell('translation'));
+  // showSettingsView loads the saved keys into the form first; saving an empty form would erase them.
+  grid.querySelector('[data-model-action="online"]')?.addEventListener('click', () => showSettingsView('translation'));
 
   grid.querySelector('[data-model-action="delete-hy-mt2"]')?.addEventListener('click', async (event) => {
     if (
@@ -1139,7 +1140,7 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
         if (m.category === 'translation' && window.electronAPI?.localModelCancel) {
           await window.electronAPI.localModelCancel(m.hyId);
         } else if ((m.whisperKey || m.syncEngine) && window.electronAPI?.whisperModelCancel) {
-          await window.electronAPI.whisperModelCancel();
+          await window.electronAPI.whisperModelCancel(m.syncEngine ? 'sync' : m.whisperKey);
         }
       } catch (_e) {}
       // 진행 플래그는 download 핸들러의 finally 에서 해제됨
@@ -1166,7 +1167,8 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
           delete availableModels['large-v2-sync-lite'];
           if (typeof updateModelSelect === 'function') updateModelSelect();
         } else if (m.whisperKey && window.electronAPI?.deleteWhisperModel) {
-          await window.electronAPI.deleteWhisperModel(m.whisperKey);
+          const result = await window.electronAPI.deleteWhisperModel(m.whisperKey);
+          if (result?.success === false) throw new Error(result.error || 'delete failed');
           delete availableModels[m.whisperKey];
           if (typeof updateModelSelect === 'function') updateModelSelect();
         }

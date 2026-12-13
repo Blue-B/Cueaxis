@@ -1653,7 +1653,8 @@ async function _translationPickGroups(rec = {}) {
         tone: option.disabled ? 'warn' : '',
         selected: method === option.value,
         onPick: () => {
-          if (option.disabled) return openSettingsShell('translation');
+          // showSettingsView fills the form with the saved keys; an empty form would erase them on save.
+          if (option.disabled) return showSettingsView('translation');
           _changeSelect('translationSelect', option.value);
           localStorage.removeItem('translationNotChosen');
           _afterEnginePick();

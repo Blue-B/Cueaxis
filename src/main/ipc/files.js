@@ -15,6 +15,8 @@ const ALLOWED_EXTERNAL_HOSTS = new Set([
   'aistudio.google.com',
   'deepl.com',
   'www.deepl.com',
+  // The Claude key help text links to the Anthropic console.
+  'console.anthropic.com',
 ]);
 
 function isAllowedExternalUrl(rawUrl) {
@@ -75,6 +77,30 @@ async function openPathSafely(targetPath) {
   }
 }
 
+// History opens its subtitle or source media file in the default app. Only these types: anything else (an .exe, a
+// shortcut, a script) would run instead of open.
+const OPENABLE_FILE_EXTENSIONS = new Set([
+  ...['.srt', '.vtt', '.ass', '.ssa'],
+  ...['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.ts', '.mts', '.m2ts', '.mpg', '.mpeg', '.3gp'],
+  ...['.mp3', '.m4a', '.aac', '.opus', '.ogg', '.flac', '.wav', '.ac3', '.eac3', '.mka', '.wma'],
+]);
+
+async function openMediaFile(filePath) {
+  if (!isSafeLocalPath(filePath) || !OPENABLE_FILE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+    return { success: false, error: 'not allowed' };
+  }
+  try {
+    if (!(await fs.promises.stat(filePath)).isFile()) return { success: false, error: 'not a file' };
+  } catch (_error) {
+    return { success: false, error: 'missing' };
+  }
+  try {
+    return (await openPathSafely(filePath)) ? { success: true } : { success: false, error: 'no handler available' };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
 const MAX_SRT_READ_BYTES = 8 * 1024 * 1024;
 
 // The processing view shows the subtitles a stage just wrote: only .srt files, only small ones.
@@ -117,6 +143,7 @@ function registerFileHandlers(ipcMain, getMainWindow) {
       return { success: false, error: error.message };
     }
   });
+  ipcMain.handle(C.OPEN_MEDIA_FILE, (_event, filePath) => openMediaFile(filePath));
   ipcMain.handle(C.READ_SRT_TEXT, (_event, filePath) => readSrtText(filePath));
   ipcMain.handle(C.OPEN_EXTERNAL, async (_event, url) => {
     if (!isAllowedExternalUrl(url)) return { success: false, error: 'URL not allowed' };
@@ -129,4 +156,4 @@ function registerFileHandlers(ipcMain, getMainWindow) {
   });
 }
 
-module.exports = { isAllowedExternalUrl, openPathSafely, readSrtText, registerFileHandlers };
+module.exports = { isAllowedExternalUrl, openMediaFile, openPathSafely, readSrtText, registerFileHandlers };

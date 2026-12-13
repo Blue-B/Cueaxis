@@ -111,6 +111,7 @@
   "btnDeleting": "Deleting…",
   "toastDownloadFailed": "Download failed",
   "toastDeleteFailed": "Delete failed",
+  "toastOpenFailed": "Could not open the file",
   "confirmClearHistory": "Clear all history?",
   "copyToastText": "Copied",
   "updateDownloadBtn": "Download",

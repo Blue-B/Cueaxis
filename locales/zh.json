@@ -111,6 +111,7 @@
   "btnDeleting": "删除中…",
   "toastDownloadFailed": "下载失败",
   "toastDeleteFailed": "删除失败",
+  "toastOpenFailed": "无法打开文件",
   "confirmClearHistory": "清除所有历史记录吗？",
   "copyToastText": "已复制",
   "updateDownloadBtn": "下载",

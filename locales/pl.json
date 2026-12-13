@@ -111,6 +111,7 @@
   "btnDeleting": "Usuwanie…",
   "toastDownloadFailed": "Pobieranie nieudane",
   "toastDeleteFailed": "Usuwanie nieudane",
+  "toastOpenFailed": "Nie można otworzyć pliku",
   "confirmClearHistory": "Wyczyścić całą historię?",
   "copyToastText": "Skopiowano",
   "updateDownloadBtn": "Pobierz",

@@ -3574,6 +3574,103 @@ async function runGgmlInstalledCheckHashes() {
   }
 }
 
+async function runCancelOneModelDownload() {
+  // Cancel on one Models card stops that model only; the other download keeps going until its own Cancel.
+  const axios = require('axios');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalAdapter = axios.defaults.adapter;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cancel-one-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    const started = new Set();
+    axios.defaults.adapter = async (config) => {
+      const data = new PassThrough();
+      const name = path.basename(new URL(config.url).pathname);
+      config.signal?.addEventListener('abort', () => data.destroy(new Error('canceled')), { once: true });
+      setImmediate(() => {
+        data.write(Buffer.alloc(1024));
+        started.add(name);
+      });
+      return { status: 200, statusText: 'OK', headers: {}, config, data };
+    };
+    const settled = new Map();
+    const track = (name) =>
+      transcription.downloadModel(name).then((result) => {
+        settled.set(name, result);
+        return result;
+      });
+    const tiny = track('tiny');
+    const base = track('base');
+    const deadline = Date.now() + 5000;
+    while (started.size < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.strictEqual(started.size, 2, 'both downloads must be running');
+    assert.strictEqual(transcription.cancelModelDownload('large-v3'), false, 'a model that is not downloading');
+    assert.strictEqual(transcription.cancelModelDownload('../tiny'), false, 'an unknown key cancels nothing');
+    assert.strictEqual(transcription.cancelModelDownload('tiny'), true);
+    assert.deepStrictEqual(await tiny, { success: false, error: 'cancelled' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(!settled.has('base'), 'cancelling tiny must leave the base download running');
+    assert.strictEqual(transcription.cancelModelDownload('base'), true);
+    assert.deepStrictEqual(await base, { success: false, error: 'cancelled' });
+    console.log('[CancelOneModelDownload] one card cancels only its own download (ok)');
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function runOpenMediaFileAllowlist() {
+  // History opens only subtitle and media files; an .exe or a shortcut would run instead of open.
+  const { openMediaFile } = require('../src/main/ipc/files');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-open-media-'));
+  try {
+    const exe = path.join(dir, 'video.exe');
+    fs.writeFileSync(exe, 'MZ');
+    assert.deepStrictEqual(await openMediaFile(exe), { success: false, error: 'not allowed' });
+    assert.deepStrictEqual(await openMediaFile(path.join(dir, 'a.lnk')), { success: false, error: 'not allowed' });
+    assert.deepStrictEqual(await openMediaFile(path.join(dir, 'gone.srt')), { success: false, error: 'missing' });
+    fs.mkdirSync(path.join(dir, 'folder.mp4'));
+    assert.deepStrictEqual(await openMediaFile(path.join(dir, 'folder.mp4')), { success: false, error: 'not a file' });
+    assert.deepStrictEqual(await openMediaFile(''), { success: false, error: 'not allowed' });
+    console.log('[OpenMediaFile] only existing subtitle and media files are opened (ok)');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function runUserPromptInContextBatches() {
+  // The Settings translation prompt must reach the context-aware batches every LLM job uses, not only the fallback.
+  const translator = new EnhancedSubtitleTranslator();
+  translator.apiKeys = {
+    ...translator.apiKeys,
+    openai: 'sk-test',
+    openaiModel: 'gpt-5.6-sol',
+    translationPrompt: 'Use polite speech for {{targetLang}}. Never shorten {{text}}.',
+  };
+  const systems = [];
+  translator.callLLM = async (_provider, { system }) => {
+    systems.push(system);
+    return { content: JSON.stringify({ translations: ['하나'], summary: '', glossary: {} }), finishReason: 'stop' };
+  };
+  translator.throttleRequest = async () => {};
+  await translator.translateContextAwareChunk(['one'], 'chatgpt', 'ko', { summary: '', glossary: {} }).catch(() => {});
+  assert.ok(systems.length > 0, 'the context-aware path must call the model');
+  assert.match(systems[0], /Return only strict JSON/, 'the JSON instructions stay');
+  assert.match(systems[0], /Use polite speech for Korean/, 'the user prompt is added with {{targetLang}} filled');
+  assert.doesNotMatch(systems[0], /\{\{text\}\}/, '{{text}} is never sent literally');
+  translator.apiKeys.translationPrompt = '';
+  systems.length = 0;
+  await translator.translateContextAwareChunk(['one'], 'chatgpt', 'ko', { summary: '', glossary: {} }).catch(() => {});
+  assert.doesNotMatch(systems[0], /translation instructions/, 'no user prompt, no extra section');
+  console.log('[UserPromptInContextBatches] the saved translation prompt reaches batch translation (ok)');
+}
+
 async function runNonAsciiWindowsModelsDir() {
   // 비ASCII 계정은 C:\Users\Public(다른 사용자도 수정 가능) 대신 같은 userData의 8.3 경로나
   // 소유자·ACL을 확인한 사용자별 폴더를 써야 한다. 찾는 동안 main 스레드를 막지 않고, 찾은 경로는 저장한다.
@@ -5004,6 +5101,9 @@ async function run() {
   await runModelResumeDiskSpace();
   await runModelDownloadAbort();
   await runGgmlInstalledCheckHashes();
+  await runCancelOneModelDownload();
+  await runOpenMediaFileAllowlist();
+  await runUserPromptInContextBatches();
   await runNonAsciiWindowsModelsDir();
   await runSyncModelInstalledCheckHashes();
   await runVerifiedHashPersists();

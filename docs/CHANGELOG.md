@@ -7,6 +7,14 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 ### Fixed
 
 - **Hy-MT3 7B Q4 and Q6 download again (#86):** the third-party repository that hosts them rewrote its history once more, so the pinned revision returned HTTP 404; the files themselves did not change. The app now pins the new revision, and when a pinned Hugging Face revision disappears it downloads the same file from the repository's current version instead, still checking the pinned size and SHA-256.
+- **In-app updates can install again:** when Cueaxis was started from Explorer, its own folder was the working directory of the helper that swaps in the new version, and Windows refuses to rename a folder in use, so the update stopped with "could not rename the app folder" and that version was not offered again. The helper now runs from the temp folder. 2.6.0 still has the old helper, so users of 2.6.0 need to download 2.6.1 from the releases page once. The previous version's folder is also kept for a minute after an update, so a rollback after a failed start always has it.
+- **Adding an API key no longer erases the others:** opening the translation settings from the Models page or from "API key needed" in the translation picker showed an empty form, and saving it cleared the saved DeepL, OpenAI, Gemini and Claude keys, custom providers and model names. The form now loads the saved values first.
+- **Saved settings are read after start-up:** on Windows the settings file cannot be decrypted before the app is ready, so the start-up update check used the defaults and could send the anonymous daily statistics or download an update even when they were turned off. The settings are read again once the app is ready.
+- **Your translation prompt is used:** the prompt in Settings (and a custom provider's prompt) only reached the one-line fallback; the batch translation every online job uses now follows it too, and `{{text}}` is no longer sent to the model literally.
+- **History "Open" works:** it did nothing for every entry; it now opens the subtitle or video in its default app (subtitle and media files only), and says so when the file is gone.
+- **Cancel stops only that model's download:** cancelling one speech model on the Models page also cancelled every other speech model download.
+- **No freeze with non-English file names on another drive:** a video with, for example, a Korean name on a different drive than the app was first copied in full while the window did not respond. ffmpeg now reads the original file.
+- **Smaller fixes:** a failed speech model delete shows an error instead of nothing, and the Anthropic Console link in the Claude key help opens.
 
 ## [2.6.0] - 2026-12-11
 

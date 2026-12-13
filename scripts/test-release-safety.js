@@ -1131,8 +1131,14 @@ async function runAppUpdaterTests() {
     assert.strictEqual(spawned.length, 2);
     const { args, options } = spawned[1];
     assert.ok(!options.detached && options.windowsHide && options.stdio === 'ignore');
+    // Started from Explorer the app's working directory is its own folder, which Windows then refuses to rename.
+    assert.strictEqual(options.cwd, os.tmpdir(), 'the short-lived powershell must not run in the app folder');
     const command = args[args.indexOf('-Command') + 1];
-    assert.match(command, /^Start-Process -FilePath '.*powershell\.exe' -WindowStyle Hidden -ArgumentList '/);
+    assert.match(
+      command,
+      /^Start-Process -FilePath '.*powershell\.exe' -WorkingDirectory '.+' -WindowStyle Hidden -ArgumentList '/
+    );
+    assert.ok(command.includes(`-WorkingDirectory ${updater.psLiteral(os.tmpdir())}`), 'the helper starts in temp');
     const scriptPath = command.match(/-File "([^"]+)"/)[1];
     const script = fs.readFileSync(scriptPath, 'utf8');
     assert.ok(script.startsWith('\ufeff'), 'PowerShell 5.1 needs a BOM');
@@ -1143,6 +1149,7 @@ async function runAppUpdaterTests() {
     assert.ok(script.includes(`$AppPid = ${process.pid}`) && script.includes("$Restart = '1'"));
     assert.strictEqual(quoted("it's"), "'it''s'");
     assert.match(script, /\[IO\.Directory\]::Delete/);
+    assert.match(script, /\[IO\.Directory\]::SetCurrentDirectory\(\[IO\.Path\]::GetTempPath\(\)\)/);
     assert.doesNotMatch(
       script,
       /Remove-Item -LiteralPath \$OldDir -Recurse/,

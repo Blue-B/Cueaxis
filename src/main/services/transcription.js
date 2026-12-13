@@ -651,6 +651,35 @@ function cancelActiveDownloads() {
   }
 }
 
+// Cancel from one Models card: only the downloads that write that model's files. Each tracker carries the path it
+// writes to, and every model writes to its own files, so the others keep going. An unknown key cancels nothing.
+function isInsideDir(filePath, dir) {
+  const relative = path.relative(dir, filePath);
+  return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+function downloadBelongsTo(modelKey, destPath) {
+  if (typeof destPath !== 'string') return false;
+  if (Object.hasOwn(GGML_MODEL_MANIFEST, modelKey)) return path.basename(destPath) === `ggml-${modelKey}.bin.partial`;
+  if (isCohereModel(modelKey)) {
+    const name = path.basename(destPath);
+    // The engine zip is shared by both Cohere sizes; whichever card started it can stop it.
+    return (
+      isInsideDir(destPath, getCrispRootDir()) &&
+      (name.startsWith(COHERE_MODELS[modelKey].file) || name.startsWith('crispasr'))
+    );
+  }
+  if (modelKey === 'sync') return isInsideDir(destPath, getFasterWhisperRootDir());
+  return false;
+}
+
+function cancelModelDownload(modelKey) {
+  if (typeof modelKey !== 'string' || !modelKey) return false;
+  const trackers = [...activeDownloads].filter((tracker) => downloadBelongsTo(modelKey, tracker.destPath));
+  abortDownloadTrackers(trackers);
+  return trackers.length > 0;
+}
+
 // ===== Device auto-selection helper (장치 자동 선택 헬퍼) =====
 // Platform-specific whisper-cli binary name
 const WHISPER_CLI_NAME = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli';
@@ -1991,14 +2020,14 @@ function convertToWav(inputPath) {
         fs.linkSync(inputPath, staged); // 동일 볼륨 NTFS면 즉시, 용량 추가 없음
         staged_ok = true;
         console.log(`[Audio] Unicode input hardlinked: ${staged}`);
-      } catch (_linkErr) {
-        try {
-          fs.copyFileSync(inputPath, staged); // 크로스볼륨 fallback
-          staged_ok = true;
-          console.log(`[Audio] Unicode input copied (cross-volume fallback): ${staged}`);
-        } catch (copyErr) {
-          console.warn(`[Audio] Unicode input staging failed (${copyErr.message}), passing original path`);
-        }
+      } catch (linkErr) {
+        // Another drive, exFAT or a network share: no hard link. The old fallback copied the whole video with
+        // copyFileSync on the main process, freezing the window for minutes on a multi-GB file. ffmpeg reads its
+        // arguments as UTF-16 on Windows and opens Unicode paths itself (checked with Korean, Japanese and emoji
+        // names on code page 949), so it gets the original path.
+        console.log(
+          `[Audio] Unicode input not hard-linked (${linkErr.code || linkErr.message}); using the original path`
+        );
       }
       if (staged_ok) {
         ffmpegInputPath = staged;
@@ -4454,6 +4483,7 @@ function getModelsStorage() {
 module.exports = {
   applyGpuSelection,
   cancelDownloads: cancelActiveDownloads,
+  cancelModelDownload,
   cancelSpeakerDiarizationDownload,
   checkModelStatus,
   configureExtraction,

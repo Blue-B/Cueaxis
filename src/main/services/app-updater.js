@@ -368,7 +368,10 @@ function disable() {
   if (updater.status && updater.status.state !== 'available') setStatus({ state: 'available' });
 }
 
+// Windows refuses to rename a folder that is any process's working directory. Started from Explorer, the app's working
+// directory is its own folder, and the helper would inherit it; so the helper starts in the temp folder and stays there.
 const SWAP_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
+try { [IO.Directory]::SetCurrentDirectory([IO.Path]::GetTempPath()); Set-Location -LiteralPath ([IO.Path]::GetTempPath()) } catch {}
 $Exe = Join-Path $AppDir 'Cueaxis.exe'
 $Log = "$PSCommandPath.log"
 $script:LastError = ''
@@ -446,8 +449,10 @@ function applyUpdate(restart, spawnProcess = spawn) {
         'powershell.exe'
       );
       const helperArgs = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}"`;
-      const command = `Start-Process -FilePath ${psLiteral(powershell)} -WindowStyle Hidden -ArgumentList ${psLiteral(helperArgs)}`;
+      const helperCwd = os.tmpdir();
+      const command = `Start-Process -FilePath ${psLiteral(powershell)} -WorkingDirectory ${psLiteral(helperCwd)} -WindowStyle Hidden -ArgumentList ${psLiteral(helperArgs)}`;
       const child = spawnProcess(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
+        cwd: helperCwd,
         stdio: 'ignore',
         windowsHide: true,
       });

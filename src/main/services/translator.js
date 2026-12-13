@@ -122,6 +122,20 @@ function renderPrompt(template, vars) {
   return String(template).replace(/\{\{(\w+)\}\}/g, (match, key) => (key in vars ? vars[key] : match));
 }
 
+// In a system prompt the subtitle text itself is not known yet: {{text}} points at the user message instead of being
+// sent to the model literally.
+const SYSTEM_TEXT_PLACEHOLDER = 'the subtitle text in the user message';
+
+// The user's own translation prompt (Settings, or a custom provider's prompt). Most jobs translate in context-aware
+// batches whose system prompt asks for JSON, so the user's prompt is added there as style instructions instead of
+// only reaching the one-line fallback.
+function withUserPrompt(system, userPrompt, targetLang) {
+  const extra = String(userPrompt || '').trim();
+  if (!extra) return system;
+  const rendered = renderPrompt(extra, { targetLang, text: SYSTEM_TEXT_PLACEHOLDER });
+  return `${system}\n\nThe user's translation instructions (follow them, but keep the JSON format above):\n${rendered}`;
+}
+
 // baseUrl 끝 슬래시를 정리해 `${baseUrl}/chat/completions` 조합이 항상 맞게 한다.
 function normalizeBaseUrl(url, fallback) {
   const value = String(url || '').trim() || fallback;
@@ -895,7 +909,10 @@ class EnhancedSubtitleTranslator {
     await this.throttleRequest(provider.format);
 
     const startTime = Date.now();
-    const system = renderPrompt(provider.prompt || DEFAULT_SYSTEM_PROMPT, { targetLang });
+    const system = renderPrompt(provider.prompt || DEFAULT_SYSTEM_PROMPT, {
+      targetLang,
+      text: SYSTEM_TEXT_PLACEHOLDER,
+    });
     const user = renderPrompt(DEFAULT_USER_PROMPT, { targetLang, text });
     // 소스 언어가 명시되면 자동 감지 대신 그 언어를 전달한다.
     const userPrompt =
@@ -1240,9 +1257,11 @@ ${lines}`;
 
     const humanTargetLang = this.mapToHumanLang(targetLang || 'ko');
     const prompt = this.buildContextAwarePrompt(batch, humanTargetLang, context);
-    const system = renderPrompt(provider.contextPrompt || DEFAULT_CONTEXT_SYSTEM_PROMPT, {
-      targetLang: humanTargetLang,
-    });
+    const system = withUserPrompt(
+      renderPrompt(provider.contextPrompt || DEFAULT_CONTEXT_SYSTEM_PROMPT, { targetLang: humanTargetLang }),
+      provider.prompt,
+      humanTargetLang
+    );
 
     const { content } = await this.callLLM(provider, {
       system,

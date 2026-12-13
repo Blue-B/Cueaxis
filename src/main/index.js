@@ -155,7 +155,10 @@ app.whenReady().then(async () => {
   }
   // 로컬 번역(CUDA)이 처음 초기화되기 전에 저장된 GPU 지정을 적용한다.
   try {
-    transcription.applyGpuSelection(transcription.translator.loadApiKeys()?.selectedDevice);
+    // The translator was built when this module loaded, before `ready`; on Windows safeStorage cannot decrypt until
+    // then, so it held the defaults (statistics and update download on, no API keys). Read the saved settings again.
+    transcription.translator.apiKeys = transcription.translator.loadApiKeys();
+    transcription.applyGpuSelection(transcription.translator.apiKeys?.selectedDevice);
   } catch (error) {
     console.warn('[GPU] Failed to apply saved GPU selection:', error.message);
   }
@@ -166,7 +169,9 @@ app.whenReady().then(async () => {
   transcription.warmGpuInfo().then(() => cudaPackInstance().start());
   openMainWindow();
   if (process.platform === 'win32' && app.isPackaged) {
-    appUpdater.cleanupLeftovers(path.dirname(process.execPath)).catch(() => {});
+    // The swap helper decides 10 s after starting this version whether to roll back to the old folder; removing that
+    // folder before then would leave nothing to roll back to.
+    setTimeout(() => appUpdater.cleanupLeftovers(path.dirname(process.execPath)).catch(() => {}), 60_000).unref?.();
   }
 });
 

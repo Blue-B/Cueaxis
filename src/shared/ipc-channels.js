@@ -15,6 +15,7 @@ module.exports = Object.freeze({
   WHISPER_MODEL_PROGRESS: 'whisper-model-progress',
   OPEN_FILE_LOCATION: 'open-file-location',
   OPEN_FOLDER: 'open-folder',
+  OPEN_MEDIA_FILE: 'open-media-file',
   READ_SRT_TEXT: 'read-srt-text',
   OPEN_MODELS_FOLDER: 'open-models-folder',
   GET_MODELS_STORAGE: 'get-models-storage',
