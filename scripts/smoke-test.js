@@ -373,6 +373,13 @@ async function runCudaPackManifest() {
   assert.match(release, /build-cuda-pack\.js dist2\/cuda-pack\r?\n/, 'the tree is verified on every tag');
   assert.match(release, /Cueaxis-cuda-pack-\*\.zip/);
   assert.match(release, /limit 2 GiB|2147483648/);
+  // Every VAD model postinstall downloads (main and second) must be required in the release zip.
+  const postinstall = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
+  const vadModels = [...new Set(postinstall.match(/ggml-silero-v[\d.]+\.bin/g))];
+  assert.ok(vadModels.length >= 2, 'postinstall provisions the main and second VAD models');
+  for (const vadModel of vadModels) {
+    assert.ok(release.includes(`"resources/whisper-cpp/${vadModel}"`), `release zip must require ${vadModel}`);
+  }
   // A built pack folder (Windows build) must match the manifest exactly.
   const packDir = process.env.WST_CUDA_PACK_DIR;
   if (packDir) {
