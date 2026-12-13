@@ -399,6 +399,8 @@ async function _wizardChooseStep(part) {
   const d = I18N[currentUiLang] || I18N.ko;
   let pending = _wiz.picks[part];
   const recommendedId = _wiz.recommended[part].id;
+  // The dials start at the confirmed pick again: a level left on a dial without confirming is not kept.
+  _wizFamilyPick.clear();
   const confirm = () => {
     _wiz.picks[part] = pending;
     _wiz.picks[`${part}Chosen`] = pending !== recommendedId;
