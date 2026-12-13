@@ -1286,6 +1286,34 @@ async function runPermanentEngineErrorsStop() {
     const result = await mixed.translateBatch(lines, 'claude', 'ko');
     assert.strictEqual(result.length, lines.length, label);
   }
+  // Per-line content refusals (DeepSeek's 400 "Content Exists Risk") come after lines that were translated: the
+  // breaker is armed only until the file's first translated line, so the file is saved with those lines kept.
+  const srt = (count) =>
+    Array.from({ length: count }, (_, index) => `${index + 1}\n00:00:01,000 --> 00:00:02,000\nline ${index}\n`).join(
+      '\n'
+    );
+  const refusing = quietTranslator({ ...keys, batchTranslation: false });
+  refusing.supportsContextAware = () => false;
+  let refuse = () => null;
+  refusing.translateWithLLM = async (text) => {
+    const error = refuse(text);
+    if (error) throw error;
+    return `번역 ${text.split(' ')[1]}`;
+  };
+  refuse = (text) => Number(text.split(' ')[1]) >= 20 && httpError(400, { error: { message: 'Content Exists Risk' } });
+  const saved = await refusing.translateSRTContent(srt(40), 'claude', 'ko');
+  assert.match(saved, /\n번역 19\n/);
+  assert.match(saved, /\nline 39\n/, 'refused lines keep their text');
+  assert.strictEqual(refusing.untranslatedLines, 20);
+  // The next file arms the breaker again; a short file (under ten lines) all refused with one status stops too.
+  refuse = () => httpError(404, { error: { message: 'model: claude-old' } });
+  await assert.rejects(
+    () => refusing.translateSRTContent(srt(3), 'claude', 'ko'),
+    /^Error: ENGINE_REJECTED: Claude \(HTTP 404\)/
+  );
+  // Refused with different statuses: not one engine refusal, the file fails as untranslated as before.
+  refuse = (text) => httpError(text.endsWith('1') ? 400 : 404);
+  await assert.rejects(() => refusing.translateSRTContent(srt(3), 'claude', 'ko'), /^Error: TRANSLATION_PASSTHROUGH/);
 
   // A malformed batch answer whose parse error says "position 429": per-line fallback, no rate-limit waits.
   const malformed = quietTranslator(keys);

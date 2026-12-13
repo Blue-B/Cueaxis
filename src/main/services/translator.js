@@ -235,7 +235,8 @@ function isFatalTranslationError(error) {
   return fatalTranslationError(error) !== null;
 }
 
-// Lines in a row that the engine refused with the same HTTP status before the job stops with ENGINE_REJECTED.
+// Lines in a row that the engine refused with the same HTTP status before the job stops with ENGINE_REJECTED. A shorter
+// file stops too when every one of its lines was refused that way.
 const ENGINE_REJECTED_LINES = 10;
 
 // The HTTP status of a refusal that no retry fixes: a 4xx other than a timeout or a rate limit (deepl-node gives 400 and
@@ -360,15 +361,20 @@ class EnhancedSubtitleTranslator {
     this.cacheMisses = 0;
     // Lines of the last translateSRTContent that kept their source text because translating them failed.
     this.untranslatedLines = 0;
-    // The HTTP status and count of the lines the engine refused in a row (noteRefusedLine).
+    // The HTTP status and count of the lines the engine refused in a row (noteRefusedLine), counted only until a line
+    // of the file is translated (_refusalsArmed).
     this._refusedStatus = null;
     this._refusedLines = 0;
+    this._refusalsArmed = true;
   }
 
   // A line failed and keeps its source text. Ten lines in a row refused with the same HTTP 4xx (a retired model id, a
   // source language the engine does not take) mean it refuses every line: the job stops with ENGINE_REJECTED instead of
-  // retrying the rest of the file line by line and then reporting it as not translated.
+  // retrying the rest of the file line by line and then reporting it as not translated. Such an engine fails from the
+  // file's first line; refusals after a translated line are about their content (DeepSeek's 400 "Content Exists Risk"),
+  // so they never stop the job.
   noteRefusedLine(error, method) {
+    if (!this._refusalsArmed) return;
     const status = rejectedStatus(error);
     this._refusedLines = status && status === this._refusedStatus ? this._refusedLines + 1 : status ? 1 : 0;
     this._refusedStatus = status;
@@ -377,10 +383,18 @@ class EnhancedSubtitleTranslator {
     }
   }
 
-  // A line was translated: the engine accepts requests, so earlier refusals were about their lines.
+  // A line was translated: the engine accepts requests, so earlier and later refusals are about their lines.
   noteTranslatedLine() {
     this._refusedStatus = null;
     this._refusedLines = 0;
+    this._refusalsArmed = false;
+  }
+
+  // A file's lines start: nothing refused or translated yet.
+  resetRefusedLines() {
+    this._refusedStatus = null;
+    this._refusedLines = 0;
+    this._refusalsArmed = true;
   }
 
   abort() {
@@ -1518,7 +1532,7 @@ ${lines}`;
     );
     const results = [];
     const context = { summary: '', glossary: {} };
-    this.noteTranslatedLine();
+    this.resetRefusedLines();
 
     console.log(`[Context-Aware Translation] method=${selectedMethod}, batchSize=${batchSize}, total=${texts.length}`);
 
@@ -1616,7 +1630,7 @@ ${lines}`;
     contexts = null
   ) {
     const preferredMethod = method || this.apiKeys.preferredService;
-    this.noteTranslatedLine();
+    this.resetRefusedLines();
 
     if (preferredMethod === 'local' || !this.apiKeys.batchTranslation || texts.length <= 1) {
       // The local engine owns its independent contexts and job-level lock.
@@ -2004,6 +2018,10 @@ ${lines}`;
       : await this.translateBatch(textsToTranslate, method, targetLang, sourceLang, progressCallback, deeplContexts);
 
     this.throwIfAborted();
+    // A file shorter than ENGINE_REJECTED_LINES whose every line the engine refused with one status.
+    if (textsToTranslate.length && this._refusedLines === textsToTranslate.length) {
+      throw new Error(`ENGINE_REJECTED: ${this.engineName(method)} (HTTP ${this._refusedStatus})`);
+    }
     if (
       translatedTexts.length !== textsToTranslate.length ||
       translatedTexts.some((text) => typeof text !== 'string' || !text.trim())
