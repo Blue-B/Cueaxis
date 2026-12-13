@@ -76,13 +76,20 @@ function migrateModelId(provider, id) {
   return dated ? table[dated[1]] : id;
 }
 
-// Per-model request settings that keep every preset valid (no live calls: covered by mocked tests).
+// Per-model request settings for api.openai.com that keep every preset valid (no live calls: covered by mocked tests).
+// max_completion_tokens counts reasoning tokens plus the visible answer, so a model that reasons gets a 4096 floor.
+// Dated snapshots and suffixes of an id (gpt-6.1-sol-2026-11-01) follow the id.
 function openAiReasoning(model) {
-  // gpt-6.2 rejects reasoning effort "none": use "low" and leave room for the reasoning tokens.
-  if (/^gpt-6\.2-/.test(model) || /^gpt-6-astra(?:-|$)/.test(model)) return { effort: 'low', minTokens: 4096 };
-  // gpt-6-sol/luna, gpt-6.1-terra and gpt-6.1-sol accept "none".
-  if (/^gpt-6(?:\.1)?-(?:sol|luna|terra)(?:-|$)/.test(model)) return { effort: 'none', minTokens: 0 };
-  return null;
+  // gpt-6.2-astra/sol and gpt-6.1-sol reject reasoning effort "none": use "low" and leave room for reasoning tokens.
+  if (/^gpt-6\.2-/.test(model) || /^(?:gpt-6-astra|gpt-6\.1-sol)(?:-|$)/.test(model)) {
+    return { effort: 'low', minTokens: 4096 };
+  }
+  // gpt-6-sol/luna, gpt-6.1-terra and gpt-5.6-sol accept "none" (their default is "medium").
+  if (/^(?:gpt-6-sol|gpt-6-luna|gpt-6\.1-terra|gpt-5\.6-sol)(?:-|$)/.test(model))
+    return { effort: 'none', minTokens: 0 };
+  // A model this table does not know (picked from the live list) may reason by default: no effort parameter, but
+  // enough room that reasoning cannot use up the whole budget.
+  return { effort: null, minTokens: 4096 };
 }
 
 const DEFAULT_SYSTEM_PROMPT = `You are a professional subtitle translator specializing in natural, contextual translation to {{targetLang}}.
@@ -1093,10 +1100,8 @@ class EnhancedSubtitleTranslator {
     if (isOfficialOpenAI(provider.baseUrl)) {
       body.max_completion_tokens = maxTokens;
       const reasoning = openAiReasoning(provider.model);
-      if (reasoning) {
-        body.reasoning_effort = reasoning.effort;
-        body.max_completion_tokens = Math.max(reasoning.minTokens, maxTokens);
-      }
+      if (reasoning.effort) body.reasoning_effort = reasoning.effort;
+      body.max_completion_tokens = Math.max(reasoning.minTokens, maxTokens);
     } else {
       body.max_tokens = maxTokens;
       if (typeof temperature === 'number') body.temperature = temperature;
@@ -2187,8 +2192,10 @@ ${lines}`;
           temperature: 0,
           timeout: 10000,
         });
-        // 빈 본문을 돌려주는 프록시/만료 키는 유효로 처리하지 않는다.
-        if (!ping || !ping.content || !ping.content.trim()) {
+        // 빈 본문을 돌려주는 프록시/만료 키는 유효로 처리하지 않는다. An OpenAI-format 200 that is empty because the
+        // tiny budget ran out (finish_reason "length", e.g. spent on reasoning) still proves the key and model work.
+        const budgetRanOut = provider.format === 'openai' && ping?.finishReason === 'length';
+        if (!budgetRanOut && (!ping || !ping.content || !ping.content.trim())) {
           throw new Error('Empty response from provider');
         }
         setResult(true);

@@ -53,17 +53,18 @@ async function testModels() {
       if (format === 'openai') {
         assert.ok(request.url.endsWith('/chat/completions'));
         assert.ok(!('max_tokens' in request.body), `${model}: official OpenAI takes max_completion_tokens`);
-        if (/^gpt-6\.2-/.test(model) || model === 'gpt-6-astra') {
-          // gpt-6.2-* rejects reasoning effort "none"; leave room for reasoning tokens.
-          assert.strictEqual(request.body.reasoning_effort, 'low', model);
-          assert.strictEqual(request.body.max_completion_tokens, 4096, model);
-        } else if (/^gpt-6(?:\.1)?-(?:sol|luna|terra)$/.test(model)) {
-          assert.strictEqual(request.body.reasoning_effort, 'none', model);
-          assert.strictEqual(request.body.max_completion_tokens, 100, model);
-        } else {
-          assert.ok(!('reasoning_effort' in request.body), `${model}: no reasoning field for older models`);
-          assert.strictEqual(request.body.max_completion_tokens, 100, model);
-        }
+        // The model pages (2026-12-13): gpt-6.2-astra/sol and gpt-6.1-sol reject effort "none"; the others accept it.
+        const effort = {
+          'gpt-6.2-astra': 'low',
+          'gpt-6.2-sol': 'low',
+          'gpt-6.1-sol': 'low',
+          'gpt-6.1-terra': 'none',
+          'gpt-6-luna': 'none',
+          'gpt-6-sol': 'none',
+          'gpt-5.6-sol': 'none',
+        }[model];
+        assert.strictEqual(request.body.reasoning_effort, effort, model);
+        assert.strictEqual(request.body.max_completion_tokens, effort === 'low' ? 4096 : 100, model);
       } else if (format === 'gemini') {
         assert.ok(request.url.endsWith(`/models/${model}:generateContent`), model);
         assert.deepStrictEqual(
@@ -84,6 +85,56 @@ async function testModels() {
         }
       }
     }
+    // Dated snapshots and suffixes follow their id; an official model the table does not know sends no effort but
+    // keeps the 4096 floor, so default reasoning cannot use up the whole budget.
+    for (const [model, effort, tokens] of [
+      ['gpt-6.1-sol-2026-11-20', 'low', 4096],
+      ['gpt-6.2-astra-2026-12-01', 'low', 4096],
+      ['gpt-6-sol-2026-06-10', 'none', 100],
+      ['gpt-5.6-sol-2026-03-01', 'none', 100],
+      ['gpt-6.1-terra-mini', 'none', 100],
+      ['gpt-6.1-solar', undefined, 4096],
+      ['gpt-7-nova', undefined, 4096],
+      ['o4-mini', undefined, 4096],
+    ]) {
+      await translator.callLLM(
+        { format: 'openai', baseUrl: 'https://api.openai.com/v1', model, apiKey: 'synthetic' },
+        { user: 'Hello.', maxTokens: 100, temperature: 0.7 }
+      );
+      assert.strictEqual(request.body.reasoning_effort, effort, model);
+      assert.strictEqual('reasoning_effort' in request.body, effort !== undefined, model);
+      assert.strictEqual(request.body.max_completion_tokens, tokens, model);
+      assert.ok(!('max_tokens' in request.body) && !('temperature' in request.body), model);
+    }
+    // The key test: a 200 whose text is empty because the budget ran out (finish_reason "length") proves the key and
+    // model work; an empty 200 that finished normally still does not.
+    for (const [finishReason, valid] of [
+      ['length', true],
+      ['stop', false],
+    ]) {
+      const checker = new Translator();
+      checker.apiKeys = { ...checker.apiKeys, openai: 'sk-test', openaiModel: 'gpt-7-nova' };
+      checker.logError = () => {};
+      axios.post = async (url, body) => {
+        request = { url, body };
+        return { data: { choices: [{ message: { content: '' }, finish_reason: finishReason }] } };
+      };
+      const error = console.error;
+      console.error = () => {};
+      let results;
+      try {
+        results = await checker.validateApiKeys();
+      } finally {
+        console.error = error;
+      }
+      assert.strictEqual(results.openai, valid, finishReason);
+      assert.strictEqual(Boolean(results.failures.openai), !valid, finishReason);
+      assert.strictEqual(request.body.max_completion_tokens, 4096, 'the key test leaves room for reasoning too');
+    }
+    axios.post = async (url, body) => {
+      request = { url, body };
+      return { data: { choices: [{ message: { content: '안녕하세요' }, finish_reason: 'stop' }] } };
+    };
     // Do not apply official OpenAI request settings to a compatible custom endpoint.
     await translator.callLLM(
       { format: 'openai', baseUrl: 'https://fixture.invalid/v1', model: 'gpt-6-sol', apiKey: 'synthetic' },
