@@ -15,6 +15,23 @@ const TARGET_LANG_RE = /^[a-z]{2,8}$/i;
 // Source and target languages offered in the app. Only these are taken for a language suffix in an input name.
 const APP_LANGS = new Set('ko en ja zh es fr de it pt ru hu ar pl uk tr fa'.split(' '));
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const isAbsoluteSrt = (value) =>
+  typeof value === 'string' &&
+  !value.includes('\0') &&
+  path.isAbsolute(value) &&
+  path.extname(value).toLowerCase() === '.srt';
+
+// The renderer sends an absolute .srt input. playerPath, the transcript an extraction wrote (removed when "Also save the
+// original subtitles" is off), is that input or, on a retry, sits next to the name.<lang>.srt (or name.<lang> (n).srt)
+// the transcript moved to: a request can never point the removal at another file.
+function isSubtitleRequest(filePath, playerPath) {
+  if (!isAbsoluteSrt(filePath)) return false;
+  if (playerPath == null || samePath(filePath, playerPath)) return true;
+  if (!isAbsoluteSrt(playerPath) || !samePath(path.dirname(filePath), path.dirname(playerPath))) return false;
+  const base = path.basename(playerPath, path.extname(playerPath)).toLowerCase();
+  const name = path.basename(filePath).toLowerCase();
+  return name.startsWith(`${base}.`) && /^\.[a-z]{2,8}(?: \(\d+\))?\.srt$/.test(name.slice(base.length));
+}
 
 // Players load name.srt and list name.<lang>.srt as a language track. Video runs name every file after the
 // transcript the extraction wrote (playerPath); an SRT input drops a known .<lang> suffix (movie.en.srt -> movie).
@@ -103,7 +120,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         )
       )
         throw new Error('Invalid target language code');
-      if (playerPath != null && typeof playerPath !== 'string') throw new Error('Invalid subtitle path');
+      if (!isSubtitleRequest(filePath, playerPath)) throw new Error('Invalid subtitle path');
       // The input these files belong to in this batch: the video whose transcript this is, else the SRT itself.
       const owner = batchOutputOwner(sessionId, playerPath || filePath) ?? (playerPath || filePath);
       const claim = (saved) => claimBatchOutput(sessionId, owner, saved);

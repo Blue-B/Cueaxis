@@ -604,6 +604,111 @@ async function runSameNameInputsInOneBatch(dir) {
   console.log('[SameNameInputs] a second input with the same name gets name (1) files whatever the policy (ok)');
 }
 
+// Defence in depth for the job IPC: translate-subtitle reads only absolute .srt paths, and playerPath (the transcript
+// whose removal "Also save the original subtitles" off allows) is the input or the name.<lang>.srt it moved to.
+// extract-subtitles takes only absolute paths with the queue's media extensions and the app's speech model ids.
+async function runJobIpcArgumentsAreChecked(dir) {
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  const translated = [];
+  translator.translateBatch = async (texts, _method, lang) => {
+    translated.push(lang);
+    return texts.map(() => `text in ${lang}`);
+  };
+  const translate = makeIpc(translator);
+  const secret = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secret, 'not subtitles');
+  const video = path.join(dir, 'video.srt');
+  fs.writeFileSync(video, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+  const outputOptions = { directory: dir, policy: 'overwrite' };
+  for (const [label, payload] of [
+    ['a file that is not .srt', { filePath: secret, spokenLang: 'en' }],
+    ['a relative path', { filePath: 'video.srt' }],
+    ['a path with a NUL', { filePath: `${video}\0.srt` }],
+    ['no path', {}],
+    ['a playerPath that is not the input', { filePath: video, playerPath: path.join(dir, 'other.srt') }],
+    ['a playerPath that is not .srt', { filePath: video, playerPath: secret, removeOriginal: true }],
+    [
+      'an input that is not where the transcript moved',
+      { filePath: path.join(dir, 'video.notes.txt.srt'), playerPath: video, removeOriginal: true },
+    ],
+  ]) {
+    translated.length = 0;
+    const result = await translate({ method: 'claude', targetLangs: ['en'], outputOptions, ...payload });
+    assert.strictEqual(result.success, false, label);
+    assert.strictEqual(result.error, 'Invalid subtitle path', label);
+    assert.deepStrictEqual(translated, [], label);
+  }
+  assert.strictEqual(fs.readFileSync(secret, 'utf8'), 'not subtitles');
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((name) => name.startsWith('secret')),
+    ['secret.txt']
+  );
+  // The real requests: the transcript itself, and a retry from where it moved (also after a batch rename).
+  for (const moved of ['video.srt', 'video.ja.srt', 'video.ja (1).srt']) {
+    fs.copyFileSync(video, path.join(dir, moved));
+    const result = await translate({
+      filePath: path.join(dir, moved),
+      playerPath: video,
+      playerLang: 'ko',
+      method: 'claude',
+      targetLangs: ['ko'],
+      outputOptions,
+    });
+    assert.strictEqual(result.success, true, `${moved}: ${result.error}`);
+  }
+
+  const { registerTranscriptionHandlers, MEDIA_EXTENSIONS } = require('../src/main/ipc/transcription');
+  const handlers = new Map();
+  const extracted = [];
+  const service = {
+    configureExtraction() {},
+    resetStop() {},
+    isStopped: () => false,
+    isKnownSpeechModel: (model) => ['base', 'cohere-2', 'large-v2-sync'].includes(model),
+    async extractSingleFile(file, _model, _language, _device, staging) {
+      extracted.push(file);
+      fs.writeFileSync(staging, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+      return staging;
+    },
+  };
+  registerTranscriptionHandlers({ handle: (name, handler) => handlers.set(name, handler) }, service);
+  const event = { sender: { isDestroyed: () => false, send() {} } };
+  const extract = (payload) =>
+    handlers.get(C.EXTRACT_SUBTITLES)(event, { model: 'base', outputOptions: { directory: dir }, ...payload });
+  for (const [label, payload] of [
+    ['a file that is not media', { filePath: secret }],
+    ['a URL', { filePath: 'https://example.test/a.mp4' }],
+    ['a relative path', { filePath: 'clip.mp4' }],
+    ['one bad path among several', { filePaths: [path.join(dir, 'a.mp4'), secret] }],
+    ['an unknown model', { filePath: path.join(dir, 'a.mp4'), model: '../../evil' }],
+  ]) {
+    const result = await extract(payload);
+    assert.strictEqual(result.success, false, label);
+    assert.match(result.error, /^Invalid (?:media path|speech model)/, label);
+  }
+  assert.deepStrictEqual(extracted, [], 'nothing was extracted');
+  for (const model of ['base', 'cohere-2', 'large-v2-sync']) {
+    const result = await extract({ filePath: path.join(dir, 'clip.MKV'), model });
+    assert.strictEqual(result.success, true, model);
+  }
+  // The list is the renderer queue's own.
+  const queue = vm.createContext({});
+  const queueList = vm.runInContext(
+    `${fs.readFileSync(path.join(__dirname, '../src/renderer/features/queue.js'), 'utf8')}; SUPPORTED_EXTENSIONS`,
+    queue
+  );
+  assert.deepStrictEqual([...MEDIA_EXTENSIONS].sort(), [...queueList].sort());
+  // The real service knows the model ids the app offers.
+  const transcription = require('../src/main/services/transcription');
+  for (const model of ['tiny', 'large-v3-turbo', 'cohere-2-nano', 'large-v2-sync-lite'])
+    assert.strictEqual(transcription.isKnownSpeechModel(model), true, model);
+  for (const model of ['', '../x', 'constructor', undefined])
+    assert.strictEqual(transcription.isKnownSpeechModel(model), false);
+  for (const name of fs.readdirSync(dir)) if (/^(?:video|secret|clip)/.test(name)) fs.rmSync(path.join(dir, name));
+  console.log('[JobIpcArguments] translate and extract take only the paths and models the app sends (ok)');
+}
+
 // processing.js and queue.js as the window runs them, with the other renderer scripts' helpers stubbed.
 function loadProcessingRenderer({ files, method, electronAPI, sleep = async () => {} }) {
   const strings = new Proxy({}, { get: (_target, key) => (key === 'langNames' ? {} : () => String(key)) });
@@ -1092,6 +1197,7 @@ module.exports = async function runTranslationFailureTests() {
     await runStopKeepsTranslationProgress();
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);
+    await runJobIpcArgumentsAreChecked(dir);
     await runQuotesAndLineBreaks(dir);
     await runPromptsAndModelLists();
   } finally {

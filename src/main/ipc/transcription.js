@@ -4,6 +4,19 @@ const C = require('../../shared/ipc-channels');
 const { applySrtCleanup, removeTrailingPeriods, wrapCuesForDisplay } = require('../services/srt-cleanup');
 const { batchPolicy, claimBatchOutput, outputDestination, writeFileAtomic } = require('../services/file-safety');
 
+// The media the renderer's queue accepts (queue.js SUPPORTED_EXTENSIONS; a test keeps the two lists equal).
+const MEDIA_EXTENSIONS = new Set([
+  ...['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.ts', '.mts', '.m2ts', '.mpg', '.mpeg', '.3gp'],
+  ...['.mp3', '.m4a', '.aac', '.opus', '.ogg', '.flac', '.wav', '.ac3', '.eac3', '.mka', '.wma'],
+]);
+
+// extract-subtitles hands the path to ffmpeg: a local file at an absolute path with a media extension, never a URL.
+const isMediaPath = (value) =>
+  typeof value === 'string' &&
+  !value.includes('\0') &&
+  path.isAbsolute(value) &&
+  MEDIA_EXTENSIONS.has(path.extname(value).toLowerCase());
+
 function registerTranscriptionHandlers(ipcMain, transcription) {
   // Stop returns at once, but the stopped job still has to unwind (the CUDA pause between segments, the audio split,
   // the speaker-file check). A new Start waits for it before it changes the extraction settings and clears the stop
@@ -24,6 +37,11 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
   const extractFiles = async (event, payload = {}, stoppedWhileWaiting = false) => {
     const { filePaths, filePath, model, language, device, cleanup, outputOptions, sessionId } = payload;
     const filesToProcess = filePaths || (filePath ? [filePath] : []);
+    if (!Array.isArray(filesToProcess) || !filesToProcess.every(isMediaPath))
+      return { success: false, results: [], failures: [], error: 'Invalid media path' };
+    // The model id becomes a file name (ggml-<model>.bin): only the speech models the app offers.
+    if (typeof transcription.isKnownSpeechModel === 'function' && !transcription.isKnownSpeechModel(model))
+      return { success: false, results: [], failures: [], error: 'Invalid speech model' };
     if (!filesToProcess.length) return { success: true, results: [] };
     if (stoppedWhileWaiting) return { success: false, results: [], failures: [], userStopped: true };
     transcription.configureExtraction(payload);
@@ -106,4 +124,4 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
   });
 }
 
-module.exports = { registerTranscriptionHandlers };
+module.exports = { MEDIA_EXTENSIONS, registerTranscriptionHandlers };
