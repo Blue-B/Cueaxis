@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer scripts share this global lexical state */
 let fileQueue = []; // processing queue (처리 대기열)
 let cachedApiConfig = {}; // 마지막으로 불러온 공급자 설정 (모델명 표시·옵션 구성용)
 let cachedDefaultPrompt = ''; // 기본 번역 프롬프트 (저장 시 기본값과 같으면 비워 저장)

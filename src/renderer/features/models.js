@@ -378,7 +378,6 @@ const _lastModelProgress = new Map();
 const _catalogDownloads = new Map();
 
 // The download of this catalogue entry that is running now (a promise of downloadCatalogModel's result), or null.
-// eslint-disable-next-line no-unused-vars -- a classic renderer global, used by processing.js
 function catalogDownloadInFlight(m) {
   return (m && _catalogDownloads.get(m.id)) || null;
 }

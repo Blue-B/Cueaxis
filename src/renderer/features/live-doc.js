@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals are shared across feature scripts */
 // Live subtitle document for the processing view.
 // Everything shown here comes from data the app really receives: transcript lines in the output stream while
 // whisper decodes, the .srt a stage has just written (read through the readSrtText IPC), and translation

@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals are shared across feature scripts */
 // Guided tour: a dimmed window with a cut-out around one area at a time and a small card (title, one sentence, n/N,
 // Back / Next / Skip). It runs once after the first-run setup and again from Settings > General. Finishing or
 // skipping saves 'tourDone'. Users who had the app before the redesign get a one-line offer once instead.

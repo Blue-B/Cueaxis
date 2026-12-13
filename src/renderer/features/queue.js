@@ -346,7 +346,6 @@ function retryQueueItem(index) {
   }
 }
 
-// eslint-disable-next-line no-unused-vars -- processing.js/progress.js batch completion
 function retryFailedAutomatically() {
   if (shouldStop || localStorage.getItem('autoRetryFailed') !== 'true') return false;
   let retried = false;

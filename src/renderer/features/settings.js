@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals are shared across feature scripts */
 // 모델 이름 현지화: 저장용 select의 옵션 글자. 이름과 용량만 짧게 쓴다.
 
 // 장치/번역 메서드 옵션 현지화

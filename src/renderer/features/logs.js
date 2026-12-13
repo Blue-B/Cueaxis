@@ -1,5 +1,4 @@
 // 번역 상태 문자열은 locales의 <strong>/<br>만 허용해 DOM으로 만든다.
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by settings.js
 function setStatusMarkup(element, markup) {
   const fragment = document.createDocumentFragment();
   let parent = fragment;
@@ -23,7 +22,6 @@ function setStatusMarkup(element, markup) {
   element.replaceChildren(fragment);
 }
 
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by settings.js, history.js, models.js and queue.js
 function setSafeHtml(element, markup) {
   const doc = new DOMParser().parseFromString(String(markup || ''), 'text/html');
   doc.querySelectorAll('script,iframe,object,embed,link,meta,style,base').forEach((node) => node.remove());
@@ -125,7 +123,6 @@ function _placeToast(toast) {
 }
 
 // Utility: sleep function for delays (지연용 sleep 함수)
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by processing.js
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -347,7 +344,6 @@ function closeLogMenu() {
   if (menu) menu.hidden = true;
 }
 
-// eslint-disable-next-line no-unused-vars -- shared classic-script API called from shell.js initShell
 function initActivityLogCopy() {
   const output = document.getElementById('output');
   const button = document.getElementById('logCopyAllBtn');
@@ -387,7 +383,6 @@ function initActivityLogCopy() {
   output.addEventListener('scroll', closeLogMenu);
 }
 
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by renderer/index.js E2E hook
 function clearOutput() {
   const output = document.getElementById('output');
   if (output) output.textContent = '';
@@ -960,7 +955,6 @@ const LOG_FROM_ENGLISH = [
 // "all translations failed" summary message, chosen by translation method.
 // Local translation has no API key, so never show the API key/quota hint here
 // (that wrong hint was the source of user confusion).
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by progress.js and processing.js
 function getAllFailedMsg() {
   const d = I18N[currentUiLang] || I18N.ko;
   const method = document.getElementById('translationSelect')?.value;
@@ -1079,7 +1073,6 @@ function getLocalizedError(errorMessage) {
 }
 
 // The friendly line for a failed file, plus the raw detail when it differs (unknown errors get a generic line).
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by live-doc.js
 function describeError(errorMessage) {
   const lang = I18N[currentUiLang] || I18N.ko;
   const raw = String(errorMessage || '').trim();
@@ -1112,7 +1105,6 @@ function localizeLog(text) {
 }
 
 // RAW 출력 함수(현지화 없이 실제 출력만 수행)
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by progress.js
 function appendOutputRaw(text) {
   // Route through the styled addOutput (defined earlier) so every log path
   // gets timestamp + icon + category color + group collapsing.
@@ -1123,7 +1115,6 @@ function appendOutputRaw(text) {
 // progress event rewrites in place. endTranslatingLine() closes it, so the next file's translation gets its own row at
 // the bottom instead of rewriting an old one higher up.
 let _translatingLineEl = null;
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by progress.js
 function updateTranslatingLine(text) {
   const output = document.getElementById('output');
   if (!output) return;
@@ -1151,7 +1142,6 @@ function updateTranslatingLine(text) {
   }
 }
 
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by progress.js
 function endTranslatingLine() {
   _translatingLineEl = null;
 }

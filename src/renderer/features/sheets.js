@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals are shared across feature scripts */
 // Sheets: a centred panel over the dimmed app. Used for the one-time confirmation before a model download
 // and for the first-run setup. Only one sheet is open at a time; Esc and the backdrop dismiss it.
 

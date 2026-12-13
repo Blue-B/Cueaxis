@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals are shared across feature scripts */
 // Provider settings UI: tabs, model combos, provider cards, temporary key tests, and save helpers.
 
 // ===== API 키 검증 및 저장 =====

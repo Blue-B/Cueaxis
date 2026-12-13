@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- feature scripts call these bootstrap helpers */
 // Queue-based renderer for multi-file processing (memory-leak safe) (대기열 기반 렌더러 - 다중 파일 처리)
 
 async function initApp() {

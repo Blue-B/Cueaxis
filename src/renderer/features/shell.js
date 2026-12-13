@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals are shared across feature scripts */
 // App shell: theme, navigation, settings page chrome, sidebar lists and status, inspector summaries.
 
 // ---------------------------------------------------------------------------------------------------------------

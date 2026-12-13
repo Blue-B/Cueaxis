@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars -- classic renderer globals used by sheets.js and models.js */
 // Which models the first-run setup picks for this PC. Pure: the same numbers always give the same answer.
 //
 // Inputs: vramGB (the graphics card's OWN memory; null when there is none, when it is unknown, or when the GPU
