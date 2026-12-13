@@ -979,6 +979,11 @@ async function runDisplayWrapKeepsCues(dir) {
     wrapCuesForDisplay(packed),
     `1\n${time}\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n\n3\n00:00:05,000 --> 00:00:06,000\n42\n`
   );
+  // Only a timecode starts a cue: a text line with an arrow in it stays in its cue.
+  assert.strictEqual(
+    wrapCuesForDisplay(`1\n${time}\nTurn left\nthen A --> B\n`),
+    `1\n${time}\nTurn left then A --> B\n`
+  );
   // The same file through translation keeps one block per cue.
   const translator = quietTranslator();
   translator.supportsContextAware = () => false;

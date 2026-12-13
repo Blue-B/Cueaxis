@@ -572,11 +572,13 @@ function splitSpeakerTurns(lines) {
 }
 
 // Cues written without a blank line between them: each timecode line (with the cue number before it) starts a cue, as
-// translateSRTContent reads them.
+// translateSRTContent reads them. A text line with an arrow in it (`A --> B`) is not a timecode.
+const TIMECODE_LINE_RE = /^\s*(?:\d+:)?\d+:\d\d[,.]\d+\s*-->/;
 function splitCueLines(lines) {
   const cues = [[]];
   lines.forEach((line, k) => {
-    const startsCue = line.includes('-->') || (/^\s*\d+\s*$/.test(line) && !!lines[k + 1]?.includes('-->'));
+    const startsCue =
+      TIMECODE_LINE_RE.test(line) || (/^\s*\d+\s*$/.test(line) && TIMECODE_LINE_RE.test(lines[k + 1] || ''));
     const current = cues[cues.length - 1];
     if (startsCue && current.some((l) => l.includes('-->'))) cues.push([line]);
     else current.push(line);
