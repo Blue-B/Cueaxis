@@ -336,6 +336,8 @@ class EnhancedSubtitleTranslator {
     this._sleepAborters = new Set();
     this.cacheHits = 0;
     this.cacheMisses = 0;
+    // Lines of the last translateSRTContent that kept their source text because translating them failed.
+    this.untranslatedLines = 0;
   }
 
   abort() {
@@ -1283,6 +1285,7 @@ class EnhancedSubtitleTranslator {
         throw finalErr;
       }
       // 정말 모든 방법이 실패한 경우에만 원문 반환
+      this.untranslatedLines++;
       return text;
     }
   }
@@ -1536,6 +1539,7 @@ ${lines}`;
             this.throwIfAborted();
             const fatal = fatalTranslationError(fallbackErr);
             if (fatal) throw fatal;
+            this.untranslatedLines++;
             results.push(text); // 폴백 실패 시 원문 유지 (기존 passthrough 안전망과 동일)
           }
         }
@@ -1648,6 +1652,7 @@ ${lines}`;
             }
             // Online engines are not swapped either: translateAuto already retried the chosen engine, and the line
             // keeps its original text (translateSRTContent fails the file when too many lines stay untranslated).
+            this.untranslatedLines++;
             results.push(texts[i]);
           }
         }
@@ -1745,6 +1750,7 @@ ${lines}`;
             }
             // The engine is not swapped: translateAuto already retried the chosen engine, so the line keeps its
             // original text (translateSRTContent fails the file when too many lines stay untranslated).
+            this.untranslatedLines++;
             batchResults.push(text);
           }
         }
@@ -1837,6 +1843,7 @@ ${lines}`;
     progressCallback = null,
     sourceLang = null
   ) {
+    this.untranslatedLines = 0;
     // Hy-MT cannot translate into every language the UI offers: refuse before any prompt is sent.
     if (method === 'local' && !localTranslator.isSupportedTargetLang(targetLang || 'ko'))
       throw new Error(`LOCAL_UNSUPPORTED_LANGUAGE: ${targetLang}`);
@@ -2004,6 +2011,9 @@ ${lines}`;
           `(translation engine likely failed or crashed). The subtitles were NOT translated.`
       );
     }
+    // Fewer failures than that still save the file, but the lines that kept their source text are counted and reported
+    // so a partly translated file does not look fully done.
+    if (this.untranslatedLines > 0) console.warn(`[Translate] ${this.untranslatedLines} lines left untranslated`);
 
     return translatedLines.join('\n');
   }

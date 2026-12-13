@@ -72,6 +72,7 @@ function registerTranslationHandlers(ipcMain, translator) {
     const unsupportedLangs = [];
     const outputs = {};
     const errors = {}; // the reason each failed language failed, shown to the user
+    const untranslatedLines = {}; // lines a saved language kept in the source language because translating them failed
     const failures = {};
     let langs = [];
     // Languages without a saved file: a retry after a stop or a fatal error translates these, not only failedLangs.
@@ -156,6 +157,7 @@ function registerTranslationHandlers(ipcMain, translator) {
               { policy: swap ? 'overwrite' : destination.policy }
             );
             if (translator._aborted) throw new Error('ABORTED: Translation stopped by user');
+            if (translator.untranslatedLines > 0) untranslatedLines[lang] = translator.untranslatedLines;
             if (swap) {
               // Copy the transcript first: name.srt is replaced only once its text is safe under the new name.
               const previous =
@@ -239,6 +241,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         outputs,
         failedLangs,
         errors,
+        untranslatedLines,
         pendingLangs: pendingLangs(),
         unsupportedLangs,
         skippedLangs,

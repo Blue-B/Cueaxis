@@ -52,6 +52,16 @@ function logPartialTranslation(result) {
   }
 }
 
+// Saved languages where some lines kept the source text because translating them failed: say how many, so a partly
+// translated file does not read as fully done.
+function logUntranslatedLines(result) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  for (const [lang, count] of Object.entries(result.untranslatedLines || {})) {
+    if (count > 0)
+      addOutput(`${d.translationLinesUntranslated((d.langNames || I18N.ko.langNames)[lang] || lang, count)}\n`);
+  }
+}
+
 // Every file of the batch failed: one failed file says its own reason; failures in translation say what to check for the
 // translation engine; otherwise a plain "none of the files could be made".
 function allFailedMessage() {
@@ -320,6 +330,7 @@ async function continueProcessing() {
       if (translationResult.success) {
         // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
         if (translationResult.failedLangs?.length) logPartialTranslation(translationResult);
+        logUntranslatedLines(translationResult);
         // 성공: 파일 상태만 갱신. 완료 토스트/사운드/allTasksComplete는
         // translation-progress 'completed' 이벤트 핸들러가 단독 처리 (중복 방지)
         applyTranslationResult(file, translationResult);
@@ -635,6 +646,7 @@ async function continueProcessing() {
           if (translationResult.success) {
             // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
             if (translationResult.failedLangs?.length) logPartialTranslation(translationResult);
+            logUntranslatedLines(translationResult);
             // 성공한 언어의 실제 저장 파일 이름만 완료 문구에 포함 (실패 언어가 '번역 완료'에 끼지 않게)
             const savedNames = Object.values(translationResult.outputs || {}).map((p) => p.split(/[\\/]/).pop());
             if (savedNames.length > 0) {

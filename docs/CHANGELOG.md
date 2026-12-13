@@ -13,6 +13,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Vulkan applies to local translation too:** with the NVIDIA CUDA pack installed and Vulkan chosen as the device, speech recognition ran on Vulkan but the translation on this PC still used CUDA. It now runs on Vulkan as well (on the CPU when Vulkan is not available).
 - **Stop keeps your model downloads:** Stop during a job also cancelled the speech model downloads you had started on the Models page. Stop now cancels only the download the job itself needs; the others keep going until you cancel them on their card.
 - **Two speakers stay on two lines:** a subtitle with one line per speaker (`-Hi.` / `-Hello.`) came out of translation as one line (`-안녕. -안녕하세요.`). Each speaker's line is now translated on its own and keeps its own line.
+- **Partly translated files say so:** when some lines could not be translated (they keep the original text), the file was still reported as simply done. The log now says how many lines of which language were left untranslated; the file is still saved.
 
 ## [2.6.1] - 2026-12-13
 

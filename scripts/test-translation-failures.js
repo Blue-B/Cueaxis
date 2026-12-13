@@ -382,6 +382,53 @@ async function runFailureReasonsReachTheUser(dir) {
   console.log('[FailureReasons] per-language reasons kept, fatal errors stop the job, retry covers unfinished (ok)');
 }
 
+// Lines that failed and kept their source text are counted: the file is still saved, and the log says how many lines
+// were left untranslated so a partly translated file does not look fully done.
+async function runUntranslatedLinesAreReported(dir) {
+  const input = path.join(dir, 'partly.srt');
+  const cues = ['Hello', 'fail one', 'Good night', 'fail two', 'See you', 'Thanks', 'Bye', 'fail three', 'Yes', 'No'];
+  fs.writeFileSync(input, cues.map((text, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},500\n${text}\n`).join('\n'));
+  for (const contextAware of [false, true]) {
+    const translator = quietTranslator({ claude: 'c-key', batchTranslation: false, maxConcurrent: 1 });
+    translator.supportsContextAware = () => contextAware;
+    translator.callLLM = async () => {
+      throw httpError(500); // the whole batch fails, so each line is tried on its own
+    };
+    translator.translateWithLLM = async (text) => {
+      if (text.startsWith('fail')) throw httpError(500);
+      return `번역된 줄 ${text.length}`;
+    };
+    translator.translateWithMyMemory = async () => {
+      throw httpError(500);
+    };
+    const result = await makeIpc(translator)({ filePath: input, method: 'claude', targetLangs: ['ko'] });
+    assert.strictEqual(result.success, true, result.error);
+    assert.deepStrictEqual({ ...result.untranslatedLines }, { ko: 3 }, `contextAware=${contextAware}`);
+    const saved = fs.readFileSync(result.outputs.ko, 'utf8');
+    assert.match(saved, /번역된 줄 5/);
+    assert.match(saved, /fail two/);
+    fs.rmSync(result.outputs.ko);
+    // A fully translated file reports nothing.
+    translator.translateWithLLM = async (text) => `번역된 줄 ${text.length}`;
+    const clean = await makeIpc(translator)({ filePath: input, method: 'claude', targetLangs: ['ko'] });
+    assert.deepStrictEqual({ ...clean.untranslatedLines }, {});
+    fs.rmSync(clean.outputs.ko);
+  }
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    const logged = [];
+    const renderer = loadRenderer(['ko']);
+    renderer.I18N = I18N;
+    renderer.currentUiLang = lang;
+    renderer.addOutput = (text) => logged.push(text);
+    renderer.logUntranslatedLines({ untranslatedLines: { ko: 3 } });
+    assert.strictEqual(logged.length, 1, lang);
+    assert.ok(logged[0].includes('3') && logged[0].includes(I18N[lang].langNames.ko), logged[0]);
+  }
+  fs.rmSync(input);
+  console.log('[UntranslatedLines] lines kept in the source language are counted and reported (ok)');
+}
+
 async function runQuotesAndLineBreaks(dir) {
   const translator = quietTranslator();
   for (const [raw, expected] of [
@@ -567,6 +614,7 @@ module.exports = async function runTranslationFailureTests() {
     await runMyMemoryLengthIsNotQuota();
     await runSpokenLanguageTargetIsCopied(dir);
     await runFailureReasonsReachTheUser(dir);
+    await runUntranslatedLinesAreReported(dir);
     await runQuotesAndLineBreaks(dir);
     await runPromptsAndModelLists();
   } finally {
