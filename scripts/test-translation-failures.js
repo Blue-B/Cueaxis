@@ -456,12 +456,17 @@ async function runUntranslatedLinesAreReported(dir) {
   console.log('[UntranslatedLines] lines kept in the source language are counted and reported (ok)');
 }
 
-// "Overwrite" with "Also save the original subtitles" off: the transcript moves to Movie.en.srt for the swap, over the
-// user's own file, and is removed at the end. The user's file is put back, never deleted.
+// "Overwrite" with "Also save the original subtitles" off: the transcript moves to Movie.en.srt for the swap and is
+// removed at the end. Where the user has a Movie.en.srt of their own, the transcript goes to Movie.en (1).srt instead:
+// the user's file is never replaced, also when a language fails and a retry finishes the job.
 async function runRemovedTranscriptRestoresUserFile(dir) {
   const translator = quietTranslator();
   translator.supportsContextAware = () => false;
-  translator.translateBatch = async (texts, _method, lang) => texts.map(() => `text in ${lang}`);
+  let failing = null;
+  translator.translateBatch = async (texts, _method, lang) => {
+    if (lang === failing) throw new Error('EMPTY_TRANSLATION: Missing translated dialogue');
+    return texts.map(() => `text in ${lang}`);
+  };
   const transcript = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n';
   const own = '1\n00:00:01,000 --> 00:00:02,000\nMy own English subtitles\n';
   const movie = path.join(dir, 'Movie.srt');
@@ -482,12 +487,38 @@ async function runRemovedTranscriptRestoresUserFile(dir) {
     assert.strictEqual(result.success, true, result.error);
     assert.strictEqual(result.originalRemoved, true);
     assert.match(fs.readFileSync(movie, 'utf8'), /text in ko/);
-    if (existing) assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is put back');
+    if (existing) assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is left as it is');
     else assert.strictEqual(fs.existsSync(english), false, 'a transcript the run moved there is removed');
     fs.rmSync(movie);
     fs.rmSync(english, { force: true });
   }
-  console.log('[RemoveOriginal] a file the run did not create is put back, never deleted (ok)');
+
+  // Two languages, the second fails; the retry (as the renderer sends it) finishes it.
+  fs.writeFileSync(movie, transcript);
+  fs.writeFileSync(english, own);
+  const request = {
+    method: 'claude',
+    playerPath: movie,
+    playerLang: 'ko',
+    transcriptLang: 'en',
+    removeOriginal: true,
+    outputOptions: { policy: 'overwrite' },
+  };
+  failing = 'fr';
+  const first = await makeIpc(translator)({ ...request, filePath: movie, targetLangs: ['ko', 'fr'] });
+  assert.strictEqual(first.success, true, first.error);
+  assert.deepStrictEqual(Array.from(first.pendingLangs), ['fr']);
+  assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file is not replaced by the transcript');
+  assert.strictEqual(first.transcriptPath, path.join(dir, 'Movie.en (1).srt'));
+  failing = null;
+  const retry = await makeIpc(translator)({ ...request, filePath: first.transcriptPath, targetLangs: ['fr'] });
+  assert.strictEqual(retry.success, true, retry.error);
+  assert.strictEqual(retry.originalRemoved, true);
+  assert.strictEqual(fs.readFileSync(english, 'utf8'), own, 'the user file survives the retry byte for byte');
+  assert.match(fs.readFileSync(path.join(dir, 'Movie.fr.srt'), 'utf8'), /text in fr/);
+  assert.strictEqual(fs.existsSync(first.transcriptPath), false, 'the moved transcript is removed');
+  for (const name of ['Movie.srt', 'Movie.en.srt', 'Movie.fr.srt']) fs.rmSync(path.join(dir, name));
+  console.log('[RemoveOriginal] a file the run did not create is never replaced or deleted (ok)');
 }
 
 // Two inputs of one batch with the same name (S01/E01.mkv and S02/E01.mkv into one output folder, or two clip.srt): the
