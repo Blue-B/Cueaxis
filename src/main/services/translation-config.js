@@ -168,6 +168,25 @@ function resetUnreadableConfig(files, getDefault) {
   return reset;
 }
 
+// Settings in the stored file that hydrate() does not return: written by a newer version. They are kept in the file
+// through this version's saves (so going back to an older version and saving once does not erase them), but never
+// returned by loadConfig, so they do not reach the renderer.
+function unknownKeys(stored, hydrated) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  return Object.fromEntries(Object.entries(stored).filter(([key]) => !Object.hasOwn(hydrated, key)));
+}
+
+// loadConfig, plus the unknown keys of the file it read (none for the defaults or a reset).
+function loadStoredConfig(hydrate, getDefault) {
+  let unknown = {};
+  const config = loadConfig((stored) => {
+    const hydrated = hydrate(stored);
+    unknown = unknownKeys(stored, hydrated);
+    return hydrated;
+  }, getDefault);
+  return { config, unknown };
+}
+
 function loadConfig(hydrate, getDefault) {
   migratePlaintextConfig();
   const unreadable = [];
@@ -190,10 +209,13 @@ function loadConfig(hydrate, getDefault) {
       const encryptedFile = JSON.parse(fs.readFileSync(encryptedConfigPath, 'utf8'));
       const decrypted = decryptData(encryptedFile.data);
       if (decrypted) {
-        const hydrated = hydrate(JSON.parse(decrypted));
+        const stored = JSON.parse(decrypted);
+        const hydrated = hydrate(stored);
         if (safeStorageAvailable()) {
           try {
-            const reencrypted = safeStorageEncryptJson(JSON.stringify(hydrated));
+            const reencrypted = safeStorageEncryptJson(
+              JSON.stringify({ ...unknownKeys(stored, hydrated), ...hydrated })
+            );
             if (reencrypted) {
               writeFileAtomic(safePath, JSON.stringify({ data: reencrypted }));
               try {
@@ -224,8 +246,11 @@ function loadConfig(hydrate, getDefault) {
 
 function saveConfig(keys, hydrate, getDefault) {
   try {
-    const existingConfig = loadConfig(hydrate, getDefault);
-    const newConfig = { ...existingConfig, ...keys };
+    const { config: existingConfig, unknown } = loadStoredConfig(hydrate, getDefault);
+    // Only settings this version knows are taken from the caller (the renderer); unknown ones stay as in the file.
+    const known = hydrate({ ...existingConfig, ...keys });
+    const changes = Object.fromEntries(Object.entries(keys || {}).filter(([key]) => Object.hasOwn(known, key)));
+    const newConfig = { ...unknown, ...existingConfig, ...changes };
     const json = JSON.stringify(newConfig);
 
     if (safeStorageAvailable()) {
