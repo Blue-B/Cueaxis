@@ -71,7 +71,7 @@ async function runIpcWindowTests() {
         async extractSingleFile(_file, _model, _language, _device, output) {
           closeDuring();
           extracted++;
-          fs.writeFileSync(output, '');
+          fs.writeFileSync(output, '1\n00:00:00,000 --> 00:00:01,000\nHello\n');
           return output;
         },
       });
