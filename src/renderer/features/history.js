@@ -181,7 +181,8 @@ function timeAgo(ts) {
   return Math.floor(diff / 604800) + (lang === 'en' ? u.w : ' ' + u.w);
 }
 
-function renderHistory(filter) {
+// filter: the search text; by default what the History search box holds, so a redraw keeps the list filtered.
+function renderHistory(filter = document.getElementById('historySearch')?.value) {
   const list = loadHistory();
   const listEl = document.getElementById('historyList');
   if (!listEl) return;
@@ -222,7 +223,7 @@ function renderHistory(filter) {
       .map(
         (it) => `
     <div class="history-item">
-      <span class="history-item-status ${it.status === 'success' ? 'success' : 'failed'}" title="${_esc(it.status === 'partial' ? d.qPartial : it.status)}"></span>
+      <span class="history-item-status ${it.status === 'success' || it.status === 'skipped' ? it.status : 'failed'}" title="${_esc({ success: d.qCompleted, partial: d.qPartial, skipped: d.qSkipped }[it.status] || d.qError)}"></span>
       <span class="history-item-name" title="${_esc(it.path || it.name)}">${_esc(it.name || '')}</span>
       <span class="history-item-meta">${it.status === 'partial' ? _esc(d.qPartial) + ' ' : ''}${timeAgo(it.ts)}</span>
       <span class="history-item-actions">
