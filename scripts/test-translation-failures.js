@@ -376,6 +376,12 @@ async function runFailureReasonsReachTheUser(dir) {
       logs.getLocalizedError('All target languages failed: ko, en (ko: TRANSLATION_PASSTHROUGH: 1/1 segments)'),
       I18N[lang].errorTranslationPassthrough
     );
+    // An engine that returned nothing for some lines has its own plain wording too.
+    for (const raw of [
+      'EMPTY_TRANSLATION: Missing translated dialogue',
+      'All target languages failed: ko, en (ko: EMPTY_TRANSLATION: Missing translated dialogue)',
+    ])
+      assert.strictEqual(logs.getLocalizedError(raw), I18N[lang].errorEmptyTranslation, `${lang}: ${raw}`);
     assert.match(I18N[lang].translationLangsSucceeded, /\{done\}/);
   }
   fs.rmSync(input);

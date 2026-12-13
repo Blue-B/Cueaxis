@@ -73,7 +73,7 @@
   "errorModelIntegrity": "이 PC 번역 모델 파일이 손상되어 지웠어요. 다시 실행하면 새로 받아요.",
   "errorLocalUnsupportedLanguage": "이 PC에서 하는 번역(Hy-MT3)은 {langs}를(을) 지원하지 않아요. 이 언어는 다른 번역 방식(GPT, Gemini, DeepL 등)을 골라 주세요. 나머지 언어는 그대로 번역돼요.",
   "errorSrtPathMissing": "자막을 만든 뒤 SRT 파일 위치를 찾지 못했어요",
-  "errorEmptyTranslation": "번역 결과가 비어있음",
+  "errorEmptyTranslation": "번역 엔진이 일부 줄에 빈 결과를 돌려줘서 이 언어의 자막을 저장하지 못했어요. 다시 시도하거나 다른 번역 방식을 고르세요.",
   "errorApiQuotaExceeded": "API 사용 한도를 넘었어요. 잠시 뒤 다시 하거나 다른 번역 방식을 쓰세요",
   "errorStopped": "중지됨",
   "errorFailed": "실패",

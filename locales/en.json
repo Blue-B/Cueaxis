@@ -73,7 +73,7 @@
   "errorModelIntegrity": "The local translation model file was corrupted and has been removed. Run again to download it fresh.",
   "errorLocalUnsupportedLanguage": "Local translation does not support {langs}. Choose another translation engine (such as GPT, Gemini or DeepL) for that language. Other selected languages are translated normally.",
   "errorSrtPathMissing": "SRT file path missing after extraction",
-  "errorEmptyTranslation": "Translation result is empty",
+  "errorEmptyTranslation": "The translation engine returned no text for some lines, so the subtitles in this language were not saved. Try again or pick another translation method.",
   "errorApiQuotaExceeded": "API quota exceeded - please wait and retry, or use a different translation engine",
   "errorStopped": "Stopped",
   "errorFailed": "Failed",

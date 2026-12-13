@@ -1005,7 +1005,11 @@ function getLocalizedError(errorMessage) {
   if (errorMessage.includes('TRANSLATION_PASSTHROUGH') || errorMessage.includes('LOCAL_TIMEOUT')) {
     return lang.errorTranslationPassthrough || lang.errorEmptyTranslation;
   }
-  if (errorMessage.includes('empty translation') || errorMessage.includes('번역 결과가 비어')) {
+  if (
+    errorMessage.includes('EMPTY_TRANSLATION') ||
+    errorMessage.includes('empty translation') ||
+    errorMessage.includes('번역 결과가 비어')
+  ) {
     return lang.errorEmptyTranslation;
   }
   if (

@@ -73,7 +73,7 @@
   "errorModelIntegrity": "本地翻译模型文件已损坏，已将其删除。再次运行将重新下载模型。",
   "errorLocalUnsupportedLanguage": "本地翻译不支持{langs}。请为该语言选择其他翻译引擎（如 GPT、Gemini 或 DeepL）。其余所选语言将正常翻译。",
   "errorSrtPathMissing": "字幕提取后未找到SRT文件路径",
-  "errorEmptyTranslation": "翻译结果为空",
+  "errorEmptyTranslation": "翻译引擎对部分行返回了空结果，因此未能保存该语言的字幕。请重试，或选择其他翻译方式。",
   "errorApiQuotaExceeded": "API配额超限 - 请稍后重试或使用其他翻译引擎",
   "errorStopped": "已停止",
   "errorFailed": "失败",

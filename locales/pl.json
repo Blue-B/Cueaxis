@@ -73,7 +73,7 @@
   "errorModelIntegrity": "Plik lokalnego modelu tłumaczenia był uszkodzony i został usunięty. Uruchom ponownie, aby pobrać go od nowa.",
   "errorLocalUnsupportedLanguage": "Tłumaczenie lokalne nie obsługuje języka: {langs}. Dla tego języka wybierz inny silnik tłumaczenia (np. GPT, Gemini lub DeepL). Pozostałe wybrane języki zostaną przetłumaczone normalnie.",
   "errorSrtPathMissing": "Nie znaleziono ścieżki pliku SRT po ekstrakcji",
-  "errorEmptyTranslation": "Wynik tłumaczenia jest pusty",
+  "errorEmptyTranslation": "Silnik tłumaczenia nie zwrócił tekstu dla części wierszy, więc napisy w tym języku nie zostały zapisane. Spróbuj ponownie lub wybierz inną metodę tłumaczenia.",
   "errorApiQuotaExceeded": "Przekroczono limit API - spróbuj ponownie później lub użyj innego silnika tłumaczenia",
   "errorStopped": "Zatrzymano",
   "errorFailed": "Błąd",

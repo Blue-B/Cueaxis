@@ -90,7 +90,8 @@ const I18N = {
     errorLocalUnsupportedLanguage:
       '이 PC에서 하는 번역(Hy-MT3)은 {langs}를(을) 지원하지 않아요. 이 언어는 다른 번역 방식(GPT, Gemini, DeepL 등)을 골라 주세요. 나머지 언어는 그대로 번역돼요.',
     errorSrtPathMissing: '자막을 만든 뒤 SRT 파일 위치를 찾지 못했어요',
-    errorEmptyTranslation: '번역 결과가 비어있음',
+    errorEmptyTranslation:
+      '번역 엔진이 일부 줄에 빈 결과를 돌려줘서 이 언어의 자막을 저장하지 못했어요. 다시 시도하거나 다른 번역 방식을 고르세요.',
     errorApiQuotaExceeded: 'API 사용 한도를 넘었어요. 잠시 뒤 다시 하거나 다른 번역 방식을 쓰세요',
     errorStopped: '중지됨',
     errorFailed: '실패',
@@ -866,7 +867,8 @@ const I18N = {
     errorLocalUnsupportedLanguage:
       'Local translation does not support {langs}. Choose another translation engine (such as GPT, Gemini or DeepL) for that language. Other selected languages are translated normally.',
     errorSrtPathMissing: 'SRT file path missing after extraction',
-    errorEmptyTranslation: 'Translation result is empty',
+    errorEmptyTranslation:
+      'The translation engine returned no text for some lines, so the subtitles in this language were not saved. Try again or pick another translation method.',
     errorApiQuotaExceeded: 'API quota exceeded - please wait and retry, or use a different translation engine',
     errorStopped: 'Stopped',
     errorFailed: 'Failed',
@@ -1656,7 +1658,8 @@ const I18N = {
     errorLocalUnsupportedLanguage:
       'ローカル翻訳は{langs}に対応していません。この言語には別の翻訳エンジン(GPT、Gemini、DeepLなど)を選んでください。ほかの選択した言語は通常どおり翻訳されます。',
     errorSrtPathMissing: '字幕抽出後にSRTファイルパスが見つかりません',
-    errorEmptyTranslation: '翻訳結果が空です',
+    errorEmptyTranslation:
+      '翻訳エンジンが一部の行に空の結果を返したため、この言語の字幕を保存できませんでした。もう一度試すか、別の翻訳方式を選んでください。',
     errorApiQuotaExceeded: 'API割り当て超過 - しばらく待ってから再試行するか、別の翻訳エンジンを使用してください',
     errorStopped: '停止',
     errorFailed: '失敗',
@@ -2428,7 +2431,7 @@ const I18N = {
     errorLocalUnsupportedLanguage:
       '本地翻译不支持{langs}。请为该语言选择其他翻译引擎（如 GPT、Gemini 或 DeepL）。其余所选语言将正常翻译。',
     errorSrtPathMissing: '字幕提取后未找到SRT文件路径',
-    errorEmptyTranslation: '翻译结果为空',
+    errorEmptyTranslation: '翻译引擎对部分行返回了空结果，因此未能保存该语言的字幕。请重试，或选择其他翻译方式。',
     errorApiQuotaExceeded: 'API配额超限 - 请稍后重试或使用其他翻译引擎',
     errorStopped: '已停止',
     errorFailed: '失败',
@@ -3196,7 +3199,8 @@ const I18N = {
     errorLocalUnsupportedLanguage:
       'Tłumaczenie lokalne nie obsługuje języka: {langs}. Dla tego języka wybierz inny silnik tłumaczenia (np. GPT, Gemini lub DeepL). Pozostałe wybrane języki zostaną przetłumaczone normalnie.',
     errorSrtPathMissing: 'Nie znaleziono ścieżki pliku SRT po ekstrakcji',
-    errorEmptyTranslation: 'Wynik tłumaczenia jest pusty',
+    errorEmptyTranslation:
+      'Silnik tłumaczenia nie zwrócił tekstu dla części wierszy, więc napisy w tym języku nie zostały zapisane. Spróbuj ponownie lub wybierz inną metodę tłumaczenia.',
     errorApiQuotaExceeded: 'Przekroczono limit API - spróbuj ponownie później lub użyj innego silnika tłumaczenia',
     errorStopped: 'Zatrzymano',
     errorFailed: 'Błąd',

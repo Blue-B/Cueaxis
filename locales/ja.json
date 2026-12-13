@@ -73,7 +73,7 @@
   "errorModelIntegrity": "ローカル翻訳モデルのファイルが破損していたため削除しました。もう一度実行するとモデルを再ダウンロードします。",
   "errorLocalUnsupportedLanguage": "ローカル翻訳は{langs}に対応していません。この言語には別の翻訳エンジン(GPT、Gemini、DeepLなど)を選んでください。ほかの選択した言語は通常どおり翻訳されます。",
   "errorSrtPathMissing": "字幕抽出後にSRTファイルパスが見つかりません",
-  "errorEmptyTranslation": "翻訳結果が空です",
+  "errorEmptyTranslation": "翻訳エンジンが一部の行に空の結果を返したため、この言語の字幕を保存できませんでした。もう一度試すか、別の翻訳方式を選んでください。",
   "errorApiQuotaExceeded": "API割り当て超過 - しばらく待ってから再試行するか、別の翻訳エンジンを使用してください",
   "errorStopped": "停止",
   "errorFailed": "失敗",
