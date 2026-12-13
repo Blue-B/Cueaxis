@@ -38,9 +38,16 @@ try {
   console.warn('[Portable] Failed to redirect userData:', error.message);
 }
 
+// Opened again after this app exited while the update helper swaps its folder (packaged Windows): the helper starts
+// the new version once it is done, so this launch of the old one asks it to and leaves at once, before any window.
+const yieldsToUpdateSwap =
+  process.platform === 'win32' &&
+  app.isPackaged &&
+  require('./services/update-swap-files').yieldToRunningSwap(path.dirname(process.execPath));
+
 // One app per data folder (the lock is kept in userData). A second copy would download the same update and model files
 // over the first one's, and while it runs the update cannot rename the app folder. Opening it again shows the window.
-if (!app.requestSingleInstanceLock()) {
+if (yieldsToUpdateSwap || !app.requestSingleInstanceLock()) {
   app.exit(0);
 }
 app.on('second-instance', () => {
@@ -48,6 +55,8 @@ app.on('second-instance', () => {
   // instead of the new copy giving way to one that is about to go.
   if (cleaningUp || quitRequested) {
     relaunchAfterQuit = true;
+    // The update helper may already be running without a restart: it starts the new version after the swap.
+    appUpdater.requestRestart();
     return;
   }
   // macOS keeps the app running after its window is closed: opening it again opens a new window.

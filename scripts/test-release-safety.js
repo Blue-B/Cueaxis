@@ -1140,16 +1140,31 @@ async function runAppUpdaterTests() {
       return { on: (event, handler) => event === 'exit' && setImmediate(() => handler(exitCode)) };
     };
     const helperRan = async () => true;
+    const restartMarker = `${appDir}.update-restart`;
+    // No helper running: a launch has nothing to ask for.
+    assert.strictEqual(updater.requestRestart(), false);
+    assert.ok(!fs.existsSync(restartMarker));
+    // A restart request left by an earlier run is cleared before a helper starts.
+    fs.writeFileSync(restartMarker, '');
     assert.strictEqual(
       await updater.applyUpdate(true, fakeSpawn(1), helperRan),
       false,
       'helper launch failure is reported'
     );
     assert.strictEqual(updater._updater.applying, false, 'a failed launch can be retried');
+    assert.ok(!fs.existsSync(restartMarker), 'no stale restart request is left for the next helper');
     // Started, but stopped before it ran (security software): no quit, the update can be tried again.
-    assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0), async () => false), false);
+    const stoppedHelper = updater.applyUpdate(true, fakeSpawn(0), async () => false);
+    assert.strictEqual(updater.requestRestart(), true, 'a launch while the helper starts asks for a restart');
+    assert.strictEqual(await stoppedHelper, false);
     assert.strictEqual(updater._updater.applying, false);
+    assert.ok(!fs.existsSync(restartMarker), 'the request goes with a helper that did not run');
     assert.strictEqual(await updater.applyUpdate(true, fakeSpawn(0), helperRan), true);
+    // A launch after the helper was started (here with a restart already; at a plain exit it would be without one):
+    // the request is a file the helper reads after the app exited and again after the swap.
+    assert.strictEqual(updater.requestRestart(), true);
+    assert.ok(fs.existsSync(restartMarker));
+    fs.rmSync(restartMarker);
     assert.strictEqual(
       await updater.applyUpdate(false, fakeSpawn(0), helperRan),
       false,
@@ -1182,6 +1197,35 @@ async function runAppUpdaterTests() {
     assert.ok(script.includes(`$NewDir = ${quoted(`${appDir}.update-2.7.0`)}`));
     assert.ok(script.includes(`$OldDir = ${quoted(`${appDir}.old-${require('../package.json').version}`)}`));
     assert.ok(script.includes(`$AppPid = ${process.pid}`) && script.includes("$Restart = '1'"));
+    assert.ok(script.includes(`$SwapFile = ${quoted(`${appDir}.update-swapping`)}`));
+    assert.ok(script.includes(`$RestartMarker = ${quoted(restartMarker)}`));
+    // The swap phase is announced before the app is told the helper runs (the script file goes), refreshed after the
+    // app exited and before the renames, and ended (file removed, marker read last) before any version is started.
+    const body = script.slice(script.indexOf("$ErrorActionPreference = 'Stop'"));
+    const at = (text, from = 0) => body.indexOf(text, from);
+    assert.ok(at('\nSet-SwapPhase') > 0 && at('\nSet-SwapPhase') < at('Remove-Item -LiteralPath $ScriptPath'));
+    const appExited = at("Write-Log 'failed: the app did not exit'");
+    assert.ok(at('$null = Test-RestartWanted', appExited) > appExited, 'the marker is read once the app exited');
+    assert.ok(at('\nSet-SwapPhase', appExited) > appExited && at('\nSet-SwapPhase', appExited) < at('Rename-Item'));
+    assert.match(
+      body,
+      /function Complete-SwapPhase \{\n {2}try \{ Remove-Item -LiteralPath \$SwapFile[^\n]*\n {2}\$wanted = Test-RestartWanted\n {2}try \{ Remove-Item -LiteralPath \$RestartMarker/
+    );
+    assert.match(
+      body,
+      /if \(-not \(Complete-SwapPhase\)\) \{ Write-Log 'updated; the new version/,
+      'read again after the swap'
+    );
+    assert.match(
+      body,
+      /if \(\(Complete-SwapPhase\) -and \(Test-Path -LiteralPath \$Exe\)\) \{ try \{ \$null = Start-App/
+    );
+    assert.doesNotMatch(
+      body,
+      /\$Restart -(?:eq|ne) '1' -and|\$Restart -ne '1'\)/,
+      'every restart decision reads the marker'
+    );
+    assert.ok(at('Complete-SwapPhase', at('function Stop-Update')) < at('Start-App', at('function Stop-Update')));
     assert.strictEqual(quoted("it's"), "'it''s'");
     assert.match(script, /\[IO\.Directory\]::Delete/);
     assert.match(script, /\[IO\.Directory\]::SetCurrentDirectory\(\[IO\.Path\]::GetTempPath\(\)\)/);
@@ -1371,7 +1415,13 @@ async function runAppUpdaterTests() {
 }
 
 // src/main/index.js run with a fake Electron: a second launch and quitting with an update ready.
-function loadMainProcess({ applyUpdate, cleanupModels = async () => {} }) {
+function loadMainProcess({
+  applyUpdate,
+  cleanupModels = async () => {},
+  platform = 'darwin',
+  isPackaged = false,
+  yieldToRunningSwap = () => assert.fail('only packaged Windows looks for a running swap'),
+}) {
   const file = path.join(__dirname, '../src/main/index.js');
   const events = {};
   const calls = [];
@@ -1385,10 +1435,10 @@ function loadMainProcess({ applyUpdate, cleanupModels = async () => {} }) {
     setName() {},
     setAppUserModelId() {},
     commandLine: { appendSwitch() {} },
-    isPackaged: false,
+    isPackaged,
     getPath: () => os.tmpdir(),
     setPath() {},
-    requestSingleInstanceLock: () => true,
+    requestSingleInstanceLock: () => calls.push('lock') && true,
     exit: () => calls.push('exit'),
     on: (name, handler) => (events[name] = handler),
     whenReady: () => new Promise(() => {}),
@@ -1409,14 +1459,23 @@ function loadMainProcess({ applyUpdate, cleanupModels = async () => {} }) {
       isApplying: () => applying,
       async applyUpdate(restart) {
         calls.push(['applyUpdate', restart]);
+        applying = true;
         applying = await applyUpdate(restart);
         return applying;
+      },
+      // Like the real one: only a helper being started or running can be asked to restart.
+      requestRestart: () => applying && calls.push('requestRestart') > 0,
+    },
+    './services/update-swap-files': {
+      yieldToRunningSwap: (appDir) => {
+        calls.push(['yieldToRunningSwap', appDir]);
+        return yieldToRunningSwap(appDir);
       },
     },
   };
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
     require: (id) => modules[id] || (['path', 'fs'].includes(id) ? require(id) : stub),
-    process: { platform: 'darwin', env: {}, execPath: process.execPath, on() {} },
+    process: { platform, env: {}, execPath: process.execPath, on() {} },
     console: { log() {}, warn() {}, error() {} },
     __dirname: path.dirname(file),
     setTimeout,
@@ -1429,6 +1488,8 @@ async function runAppLifecycleTests() {
   // macOS from source: the app keeps running with its window closed. Opening it again opens a window, and Quit
   // does not start the app once more.
   let main = loadMainProcess({ applyUpdate: async () => false });
+  assert.deepStrictEqual(main.calls, ['lock'], 'only packaged Windows looks for a running swap');
+  main.calls.length = 0;
   main.events['second-instance']();
   assert.strictEqual(main.windows.length, 1, 'a second launch with no window opens one');
   main.events['second-instance']();
@@ -1441,6 +1502,7 @@ async function runAppLifecycleTests() {
   let finishCleanup;
   const cleanup = new Promise((resolve) => (finishCleanup = resolve));
   main = loadMainProcess({ applyUpdate: async () => true, cleanupModels: () => cleanup });
+  main.calls.length = 0;
   main.events['before-quit']({ preventDefault() {} });
   main.events['second-instance']();
   await settle();
@@ -1450,16 +1512,91 @@ async function runAppLifecycleTests() {
   assert.deepStrictEqual(main.calls, [['applyUpdate', true], 'quit'], 'the helper restarts; no second relaunch');
   // No update to apply: the launch during clean-up gets the app started again after quitting.
   main = loadMainProcess({ applyUpdate: async () => false });
+  main.calls.length = 0;
   main.events['before-quit']({ preventDefault() {} });
   main.events['second-instance']();
   await settle();
   assert.deepStrictEqual(main.calls, [['applyUpdate', true], 'relaunch', 'quit']);
   // Quitting with nothing waiting: the update is applied without a restart.
   main = loadMainProcess({ applyUpdate: async () => true });
+  main.calls.length = 0;
   main.events['before-quit']({ preventDefault() {} });
   await settle();
   assert.deepStrictEqual(main.calls, [['applyUpdate', false], 'quit']);
-  console.log('[AppLifecycle] second launch opens a window, launch during exit with an update ready (ok)');
+  // A launch after the helper was started without a restart, while this process still exits (also after quit()):
+  // the helper is asked to start the new version; the app does not relaunch the old one itself.
+  let helperStarted;
+  main = loadMainProcess({ applyUpdate: () => new Promise((resolve) => (helperStarted = resolve)) });
+  main.calls.length = 0;
+  main.events['before-quit']({ preventDefault() {} });
+  await settle();
+  main.events['second-instance']();
+  helperStarted(true);
+  await settle();
+  main.events['second-instance']();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', false], 'requestRestart', 'quit', 'requestRestart']);
+  // Packaged Windows: a launch that finds the helper swapping the folder leaves before the lock and any window.
+  const appDir = path.dirname(process.execPath);
+  for (const yields of [true, false]) {
+    main = loadMainProcess({
+      applyUpdate: async () => false,
+      platform: 'win32',
+      isPackaged: true,
+      yieldToRunningSwap: () => yields,
+    });
+    assert.deepStrictEqual(
+      main.calls,
+      yields ? [['yieldToRunningSwap', appDir], 'exit'] : [['yieldToRunningSwap', appDir], 'lock'],
+      String(yields)
+    );
+  }
+  runUpdateSwapFileTests();
+  console.log(
+    '[AppLifecycle] second launch opens a window, launch during exit or during the swap with an update ready (ok)'
+  );
+}
+
+// The swap helper's phase file seen by a new launch: fresh with the helper running means "leave and let the helper
+// start the new version"; anything else is removed and never keeps the app from starting.
+function runUpdateSwapFileTests() {
+  const { yieldToRunningSwap } = require('../src/main/services/update-swap-files');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-swap-files-'));
+  const appDir = path.join(dir, 'Cueaxis');
+  const swapFile = `${appDir}.update-swapping`;
+  const marker = `${appDir}.update-restart`;
+  const alive = (pid) => pid === 4242;
+  const write = (content, ageMs = 0) => {
+    fs.writeFileSync(swapFile, content);
+    const time = (Date.now() - ageMs) / 1000;
+    fs.utimesSync(swapFile, time, time);
+  };
+  try {
+    assert.strictEqual(yieldToRunningSwap(appDir, { isAlive: alive }), false, 'no helper: start normally');
+    write('4242\r\n', 1000);
+    assert.strictEqual(yieldToRunningSwap(appDir, { isAlive: alive }), true, 'fresh file, helper running');
+    assert.ok(fs.existsSync(marker) && fs.existsSync(swapFile), 'the restart is asked for; the helper owns its file');
+    fs.rmSync(marker);
+    for (const [content, ageMs, why] of [
+      ['4242', 3 * 60 * 1000, 'older than two minutes'],
+      ['4242', -10 * 60 * 1000, 'written in the future'],
+      ['5151', 0, 'the helper is gone'],
+      ['not a pid', 0, 'no process id'],
+      ['', 0, 'empty'],
+    ]) {
+      write(content, ageMs);
+      assert.strictEqual(yieldToRunningSwap(appDir, { isAlive: alive }), false, why);
+      assert.ok(!fs.existsSync(swapFile) && !fs.existsSync(marker), `${why}: removed, nothing asked`);
+    }
+    // The helper ends its phase between the check and the request: it may not see the request, so start normally.
+    write('4242');
+    const ending = (pid) => fs.rmSync(swapFile) || alive(pid);
+    assert.strictEqual(yieldToRunningSwap(appDir, { isAlive: ending }), false);
+    // The real check of a process id: this process is alive.
+    write(String(process.pid));
+    assert.strictEqual(yieldToRunningSwap(appDir), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // The first `npm ci` on Linux and macOS builds whisper.cpp from source: the VAD models and the failure marker
