@@ -50,6 +50,7 @@ function updateProgress(progress, text) {
   // A running model download takes over the bar: "Downloading speech model 46% · 1.6 GB".
   if (_downloadPhase) {
     progressFill.style.width = _downloadPhase.percent + '%';
+    progressFill.parentElement.setAttribute('aria-valuenow', String(Math.round(_downloadPhase.percent)));
     if (progressPercent) progressPercent.textContent = `${Math.round(_downloadPhase.percent)}%`;
     progressText.textContent = _downloadPhase.text;
     progressText.classList.add('is-download');
@@ -58,6 +59,7 @@ function updateProgress(progress, text) {
   }
   progressText.classList.remove('is-download');
   progressFill.style.width = lastProgress + '%';
+  progressFill.parentElement.setAttribute('aria-valuenow', String(Math.round(lastProgress)));
   const current = fileQueue[currentProcessingIndex];
   if (current && (current.status === 'processing' || current.status === 'translating')) {
     current.progress = Math.round(lastProgress);

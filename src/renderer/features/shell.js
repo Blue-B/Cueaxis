@@ -666,6 +666,7 @@ function renderRunView() {
           : Math.round(file.progress || 0);
     document.getElementById('progressText').textContent = summary ? summary.counts : _runFileSteps(file);
     document.getElementById('progressFill').style.width = `${value}%`;
+    document.getElementById('progressFill').parentElement.setAttribute('aria-valuenow', String(value));
     document.getElementById('progressPercent').textContent = `${value}%`;
     document.getElementById('progressContainer').style.display = '';
   }

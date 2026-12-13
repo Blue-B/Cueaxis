@@ -51,6 +51,7 @@ function showToast(message, options = {}) {
 
   const toast = document.createElement('div');
   toast.className = 'toast-notification';
+  toast.setAttribute('role', 'status'); // read out by screen readers
   if (options.tone === 'error') {
     toast.classList.add('is-error');
     toast.appendChild(wispyElement('error', 'wispy-xs'));
