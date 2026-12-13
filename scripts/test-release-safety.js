@@ -1326,6 +1326,98 @@ async function runAppUpdaterTests() {
   }
 }
 
+// src/main/index.js run with a fake Electron: a second launch and quitting with an update ready.
+function loadMainProcess({ applyUpdate, cleanupModels = async () => {} }) {
+  const file = path.join(__dirname, '../src/main/index.js');
+  const events = {};
+  const calls = [];
+  const windows = [];
+  let applying = false;
+  const stub = new Proxy(function () {}, {
+    get: (_target, key) => (key === 'then' ? undefined : stub),
+    apply: () => stub,
+  });
+  const app = {
+    setName() {},
+    setAppUserModelId() {},
+    commandLine: { appendSwitch() {} },
+    isPackaged: false,
+    getPath: () => os.tmpdir(),
+    setPath() {},
+    requestSingleInstanceLock: () => true,
+    exit: () => calls.push('exit'),
+    on: (name, handler) => (events[name] = handler),
+    whenReady: () => new Promise(() => {}),
+    isReady: () => true,
+    relaunch: () => calls.push('relaunch'),
+    quit: () => calls.push('quit'),
+  };
+  const createWindow = () => {
+    const window = { on() {}, isDestroyed: () => false, isMinimized: () => false, show() {}, focus() {} };
+    windows.push(window);
+    return window;
+  };
+  const modules = {
+    electron: { app, BrowserWindow: { getAllWindows: () => windows }, ipcMain: { handle() {} }, session: stub },
+    './window': { createWindow, isTrustedIpcSender: () => true },
+    './ipc/models': { registerModelHandlers() {}, cleanupModels },
+    './services/app-updater': {
+      isApplying: () => applying,
+      async applyUpdate(restart) {
+        calls.push(['applyUpdate', restart]);
+        applying = await applyUpdate(restart);
+        return applying;
+      },
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
+    require: (id) => modules[id] || (['path', 'fs'].includes(id) ? require(id) : stub),
+    process: { platform: 'darwin', env: {}, execPath: process.execPath, on() {} },
+    console: { log() {}, warn() {}, error() {} },
+    __dirname: path.dirname(file),
+    setTimeout,
+  });
+  return { events, calls, windows };
+}
+
+async function runAppLifecycleTests() {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  // macOS from source: the app keeps running with its window closed. Opening it again opens a window, and Quit
+  // does not start the app once more.
+  let main = loadMainProcess({ applyUpdate: async () => false });
+  main.events['second-instance']();
+  assert.strictEqual(main.windows.length, 1, 'a second launch with no window opens one');
+  main.events['second-instance']();
+  assert.strictEqual(main.windows.length, 1, 'a second launch with a window shows that one');
+  main.events['before-quit']({ preventDefault() {} });
+  await settle();
+  assert.ok(main.calls.includes('quit') && !main.calls.includes('relaunch'), main.calls.join());
+
+  // A launch during the exit clean-up with an update ready: the swap helper is told to start the new version.
+  let finishCleanup;
+  const cleanup = new Promise((resolve) => (finishCleanup = resolve));
+  main = loadMainProcess({ applyUpdate: async () => true, cleanupModels: () => cleanup });
+  main.events['before-quit']({ preventDefault() {} });
+  main.events['second-instance']();
+  await settle();
+  assert.deepStrictEqual(main.calls, [], 'the update is applied after the clean-up');
+  finishCleanup();
+  await settle();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', true], 'quit'], 'the helper restarts; no second relaunch');
+  // No update to apply: the launch during clean-up gets the app started again after quitting.
+  main = loadMainProcess({ applyUpdate: async () => false });
+  main.events['before-quit']({ preventDefault() {} });
+  main.events['second-instance']();
+  await settle();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', true], 'relaunch', 'quit']);
+  // Quitting with nothing waiting: the update is applied without a restart.
+  main = loadMainProcess({ applyUpdate: async () => true });
+  main.events['before-quit']({ preventDefault() {} });
+  await settle();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', false], 'quit']);
+  console.log('[AppLifecycle] second launch opens a window, launch during exit with an update ready (ok)');
+}
+
 // A minimal zip writer (deflate, no data descriptors), shaped like the 7za release zip the file list is built from.
 function writeTestZip(dir, zipPath) {
   const zlib = require('zlib');
@@ -1475,6 +1567,7 @@ async function runPartialUpdateTests() {
 
 async function run() {
   await runAppUpdaterTests();
+  await runAppLifecycleTests();
   await runPartialUpdateTests();
   await runUpdateWorkerTests();
   await runReportWorkerTests();

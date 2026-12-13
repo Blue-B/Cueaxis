@@ -46,8 +46,13 @@ if (!app.requestSingleInstanceLock()) {
 app.on('second-instance', () => {
   // Opened again while this one is closing (its clean-up can take some seconds): start once more after quitting,
   // instead of the new copy giving way to one that is about to go.
-  if (cleaningUp || quitRequested || !mainWindow || mainWindow.isDestroyed()) {
+  if (cleaningUp || quitRequested) {
     relaunchAfterQuit = true;
+    return;
+  }
+  // macOS keeps the app running after its window is closed: opening it again opens a new window.
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (app.isReady()) openMainWindow();
     return;
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -163,6 +168,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 function openMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) return;
   // The check at start is kept, so Settings > About shows the latest version without asking again.
   const checkAndRemember = async (...args) => {
     const result = await checkForUpdates(...args);
@@ -233,18 +239,18 @@ app.on('before-quit', (event) => {
   if (cleaningUp) return;
   cleaningUp = true;
   transcription.stop();
-  Promise.allSettled([
-    cleanupModels(),
-    transcription.forceMemoryCleanup('cuda', true),
-    // A downloaded update the user did not restart for is swapped in after this normal exit.
-    appUpdater.applyUpdate(false),
-  ]).finally(() => {
-    cleaningUp = false;
-    quitRequested = true;
-    // An update swap restarts the app itself; otherwise a launch during clean-up gets its window now.
-    if (relaunchAfterQuit && !appUpdater.isApplying?.()) app.relaunch();
-    app.quit();
-  });
+  Promise.allSettled([cleanupModels(), transcription.forceMemoryCleanup('cuda', true)])
+    // A downloaded update the user did not restart for is swapped in after this normal exit. It is started after the
+    // clean-up, so a launch that came in meanwhile is known: the swap helper then starts the new version.
+    .then(() => appUpdater.applyUpdate(relaunchAfterQuit))
+    .catch(() => {})
+    .finally(() => {
+      cleaningUp = false;
+      quitRequested = true;
+      // Without an update swap, a launch during clean-up gets its window now.
+      if (relaunchAfterQuit && !appUpdater.isApplying?.()) app.relaunch();
+      app.quit();
+    });
 });
 
 process.on('SIGINT', () => app.quit());
