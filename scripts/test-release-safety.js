@@ -1095,14 +1095,17 @@ async function runAppUpdaterTests() {
     let heldResponse;
     holdZip = (response) => (heldResponse = response);
     const download = updater.runDownload();
-    await waitFor(() => heldResponse);
+    // The server holding its response is not enough: the job must start once the client has written those bytes.
+    const partialZipSize = () =>
+      fs.existsSync(`${appDir}.update-2.7.0.zip`) ? fs.statSync(`${appDir}.update-2.7.0.zip`).size : -1;
+    await waitFor(() => heldResponse && partialZipSize() === 10);
     const job = updater.runJob(() => new Promise((resolve) => (releaseJob = resolve)));
     assert.ok(updater.isBusy());
     await download;
     heldResponse.destroy();
     holdZip = null;
     assert.strictEqual(updater._updater.status.state, 'paused');
-    assert.ok(fs.existsSync(`${appDir}.update-2.7.0.zip`), 'partial zip is kept for resume');
+    assert.strictEqual(partialZipSize(), 10, 'partial zip is kept for resume');
     await updater.runDownload();
     assert.strictEqual(updater._updater.status.state, 'paused', 'no download while a job runs');
     releaseJob();
