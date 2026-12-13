@@ -569,6 +569,7 @@ async function testManualUpdateCheck() {
   const sender = { isDestroyed: () => false, send() {} };
   const settings = { autoDownloadUpdates: false };
   const savedStatus = appUpdater._updater.status;
+  const originalOffer = appUpdater.offer;
   try {
     rememberUpdateCheck({ hasUpdate: false, currentVersion: current, latestVersion: current });
     let view = await checkForUpdatesNow(sender, settings);
@@ -594,10 +595,70 @@ async function testManualUpdateCheck() {
       checkForUpdatesNow(sender, settings, { force: true }),
     ]);
     assert.strictEqual(requests.length, 1);
+
+    // Within 15 s the button answers from the last check but still offers it, so a failed download starts again.
+    const offered = [];
+    appUpdater.offer = (result, autoDownload) => offered.push([result.latestVersion, autoDownload]);
+    requests.length = 0;
+    await checkForUpdatesNow(sender, { autoDownloadUpdates: true }, { force: true });
+    assert.strictEqual(requests.length, 0, 'within 15 s: no new request');
+    assert.deepStrictEqual(offered, [['99.0.0', true]], 'the update found is offered again');
+    await checkForUpdatesNow(sender, settings);
+    assert.strictEqual(offered.length, 1, 'opening the About page offers nothing');
   } finally {
     axios.get = originalGet;
+    appUpdater.offer = originalOffer;
     appUpdater._updater.status = savedStatus;
   }
+}
+
+// "Automatically download updates" turned back on offers the update the last check found at once (no restart).
+async function testAutoDownloadToggle() {
+  const settingsFile = path.join(__dirname, '../src/main/ipc/settings.js');
+  const requireSettings = require('module').createRequire(settingsFile);
+  const calls = [];
+  const fakeUpdater = {
+    ...requireSettings('../services/app-updater'),
+    disable: () => calls.push('disable'),
+    enable: () => calls.push('enable'),
+    offer: (result, autoDownload) => {
+      calls.push(['offer', result.latestVersion, autoDownload]);
+      return { hasUpdate: true, latestVersion: result.latestVersion, state: 'available' };
+    },
+  };
+  const settingsModule = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(settingsFile, 'utf8'), {
+    module: settingsModule,
+    __dirname: path.dirname(settingsFile),
+    process,
+    console,
+    require: (id) => {
+      if (id === '../services/app-updater') return fakeUpdater;
+      if (id === '../services/translation-config') return { settingsWereReset: () => true };
+      return requireSettings(id);
+    },
+  });
+  const handlers = new Map();
+  settingsModule.exports.registerSettingsHandlers(
+    { handle: (name, fn) => handlers.set(name, fn) },
+    {},
+    { translator: { saveApiKeys: () => true, loadApiKeys: () => ({}) }, applyGpuSelection() {} }
+  );
+  const sent = [];
+  const event = { sender: { isDestroyed: () => false, send: (channel, status) => sent.push([channel, status.state]) } };
+  const save = handlers.get(C.SAVE_API_KEYS);
+  await save(event, { autoDownloadUpdates: true });
+  assert.deepStrictEqual(calls, ['enable'], 'no update found yet: nothing to offer');
+  settingsModule.exports.rememberUpdateCheck({ hasUpdate: true, latestVersion: '99.0.0' });
+  calls.length = 0;
+  await save(event, { autoDownloadUpdates: false });
+  await save(event, { autoDownloadUpdates: true });
+  assert.deepStrictEqual(calls, ['disable', 'enable', ['offer', '99.0.0', true]]);
+  assert.deepStrictEqual(sent, [[C.UPDATE_AVAILABLE, 'available']], 'the banner gets the new state');
+  calls.length = 0;
+  await save(event, { uiLanguage: 'en' });
+  assert.deepStrictEqual(calls, [], 'other settings leave the updater alone');
+  assert.strictEqual(handlers.get(C.LOAD_API_KEYS)().settingsReset, true, 'the renderer learns about a reset');
 }
 
 // A settings file that exists but cannot be read once safeStorage works (copied from another PC or Windows account,
@@ -892,6 +953,7 @@ async function run() {
   await testAppDataInfo();
   await testUpdateCheckUsageCount();
   await testManualUpdateCheck();
+  await testAutoDownloadToggle();
   testUnreadableSettingsReset();
   await testSendErrorReportUsesBuiltPayload();
   testTemporaryKeysKeepSavedKeysHome();

@@ -27,6 +27,22 @@ const ASSET_HOSTS = new Set(['github.com', 'release-assets.githubusercontent.com
 const DISK_FACTOR = 2.5;
 const START_DELAY_MS = 5000;
 const IDLE_DELAY_MS = 30000;
+// A dropped connection (Wi-Fi, sleep) is tried again a few times, 1, 2, 4, 8 and 16 minutes later, before giving up.
+const NETWORK_RETRY_DELAY_MS = 60000;
+const NETWORK_RETRY_LIMIT = 5;
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'EHOSTUNREACH',
+  'EPIPE',
+  'ERR_NETWORK',
+]);
 const GIB = 1024 ** 3;
 // Test-only fake release server. Release builds run from app.asar, where this is never honoured.
 const UPDATE_TEST_ORIGIN =
@@ -45,6 +61,7 @@ const updater = {
   trackers: new Set(),
   disabled: false,
   applying: false,
+  networkRetries: 0,
 };
 
 function compareVersions(first, second) {
@@ -162,10 +179,20 @@ function setStatus(fields) {
   return updater.status;
 }
 
-// Called with every positive update check. Returns the banner status to show now.
+// Called with every positive update check. Returns the banner status to show now. The same version again leaves a
+// running or ready download alone, but starts one that failed, stopped for disk space or never started ("Check for
+// updates", the setting turned back on). A newer version stops the running download; an older one is ignored.
 function offer(result, autoDownload, notify, target) {
   updater.notify = notify || (() => {});
-  if (updater.status?.latestVersion === result.latestVersion) return updater.status;
+  const offered = updater.status?.latestVersion;
+  if (offered && compareVersions(result.latestVersion, offered) < 0) return updater.status;
+  if (offered === result.latestVersion) {
+    const restartable = ['available', 'failed', 'disk-space'].includes(updater.status.state);
+    if (!autoDownload || updater.disabled || !restartable || updater.controller || updater.timer) {
+      return updater.status;
+    }
+  }
+  abortDownload();
   updater.status = {
     hasUpdate: true,
     latestVersion: result.latestVersion,
@@ -177,6 +204,7 @@ function offer(result, autoDownload, notify, target) {
   updater.timer = null;
   updater.target = null;
   updater.release = null;
+  updater.networkRetries = 0;
   if (!autoDownload || updater.disabled || !result.windowsAssets) return updater.status;
   const installTarget = target === undefined ? getInstallTarget() : target;
   if (!installTarget) return updater.status;
@@ -278,7 +306,11 @@ async function runDownload() {
   const controller = new AbortController();
   updater.controller = controller;
   const paths = updatePaths(target.appDir, release.version);
+  let retryDelay = 0;
   try {
+    // The app quit (or died) while extracting: the verified zip is still inside the unfinished folder.
+    const parkedZip = path.join(paths.partial, 'update.zip');
+    if (!fs.existsSync(paths.zip) && fs.existsSync(parkedZip)) fs.renameSync(parkedZip, paths.zip);
     let downloaded = 0;
     try {
       downloaded = fs.statSync(paths.zip).size;
@@ -297,7 +329,9 @@ async function runDownload() {
     await renameWhenFree(paths.partial, paths.ready, controller.signal);
     fs.writeFileSync(readyNote(target), JSON.stringify({ version: release.version, dir: paths.ready }));
     fs.rmSync(paths.zip, { force: true });
-    setStatus({ state: 'ready' });
+    updater.networkRetries = 0;
+    // A newer version offered meanwhile owns the banner now.
+    if (updater.release === release) setStatus({ state: 'ready' });
   } catch (error) {
     // Antivirus may still hold the folder: a failed clean-up must not keep the banner on "extracting".
     try {
@@ -305,20 +339,39 @@ async function runDownload() {
     } catch (cleanupError) {
       console.warn('[Update] Could not remove the unfinished update folder:', cleanupError.message);
     }
-    if (controller.signal.aborted) {
+    if (updater.release !== release) {
+      // A newer version was offered and stopped this download: its own download starts below.
+    } else if (controller.signal.aborted) {
       // The partial zip stays for a resumed download.
       if (!updater.disabled) setStatus({ state: 'paused' });
     } else if (error.diskSpace) {
       setStatus({ state: 'disk-space', needGB: error.needGB });
       console.warn('[Update]', error.message);
+    } else if (isNetworkError(error) && updater.networkRetries < NETWORK_RETRY_LIMIT) {
+      // The partial zip stays, and the download resumes from it.
+      retryDelay = NETWORK_RETRY_DELAY_MS * 2 ** updater.networkRetries++;
+      console.warn(`[Update] Download interrupted (${error.message}); trying again in ${retryDelay / 1000} s`);
+      setStatus({ state: 'available' });
     } else {
       console.warn('[Update] Automatic update failed:', error.message);
       setStatus({ state: 'failed' });
     }
   } finally {
     updater.controller = null;
-    if (updater.status?.state === 'paused') schedule(IDLE_DELAY_MS);
+    if (updater.release !== release) schedule(START_DELAY_MS);
+    else if (updater.status?.state === 'paused') schedule(IDLE_DELAY_MS);
+    else if (retryDelay) schedule(retryDelay);
   }
+}
+
+function isNetworkError(error) {
+  const status = Number(error?.response?.status || 0);
+  return (
+    NETWORK_ERROR_CODES.has(String(error?.code || '').toUpperCase()) ||
+    status === 408 ||
+    status === 429 ||
+    status >= 500
+  );
 }
 
 // Antivirus scans the freshly written files and can hold them for a while; a rename then fails with EPERM or EBUSY.
@@ -391,6 +444,11 @@ async function runJob(job) {
 
 function isBusy() {
   return updater.busyJobs > 0;
+}
+
+// "Automatically download updates" switched back on: the next offer() may download again.
+function enable() {
+  updater.disabled = false;
 }
 
 // "Automatically download updates" switched off: stop and keep the release-page banner.
@@ -608,6 +666,7 @@ module.exports = {
   cleanupLeftovers,
   compareVersions,
   disable,
+  enable,
   getInstallTarget,
   isAllowedDownloadUrl,
   isBusy,

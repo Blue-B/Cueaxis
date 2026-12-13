@@ -19,6 +19,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Videos in read-only folders:** a video in a folder the app cannot write to failed even with a separate output folder set, because the app put its temporary audio file next to the video. It now uses its own temp folder then.
 - **Stop while the NVIDIA acceleration pack installs:** a job started while the pack was being installed first waits for the installation to pause; Stop pressed during that wait was lost, and the job ran anyway once the wait ended. Stop now cancels it.
 - **Settings that cannot be read are kept:** settings copied from another PC or Windows account (a `portable-data` folder, for example) or a damaged settings file silently became the defaults, which turned anonymous statistics back on, and the file was overwritten at the next save. The app now keeps that file under a backup name in its data folder, starts from the defaults with statistics off, and says so once.
+- **The update download recovers:** a dropped connection (Wi-Fi, sleep) stopped the background update download until the next start; it is now tried again a few times. Turning "Automatically download updates" back on starts the download without a restart, "Check for updates" starts a download that failed or never started, a newer version found during a download replaces the older one, and quitting while an update was being unpacked no longer throws away the downloaded file.
 
 ## [2.6.1] - 2026-12-13
 

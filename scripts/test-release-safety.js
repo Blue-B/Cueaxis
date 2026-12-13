@@ -936,6 +936,7 @@ async function runAppUpdaterTests() {
       response.writeHead(302, { location: 'https://example.com/evil.zip' });
       return response.end();
     }
+    if (request.url === '/drop') return request.socket.destroy();
     const body = files.get(request.url);
     if (!body) {
       response.writeHead(404);
@@ -1231,8 +1232,89 @@ async function runAppUpdaterTests() {
     updater._updater.release.sha256Url = `${origin}/redirect-out`;
     await updater.runDownload();
     assert.strictEqual(updater._updater.status.state, 'failed', 'redirect to example.com is refused');
+
+    // A dropped connection (Wi-Fi, sleep) is tried again later, five times, instead of giving up for the session.
+    offer();
+    clearTimer();
+    updater._updater.release.sha256Url = `${origin}/drop`;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await updater.runDownload();
+      assert.strictEqual(updater._updater.status.state, 'available', `network error ${attempt} waits for a retry`);
+      assert.ok(updater._updater.timer, `network error ${attempt}: the download is tried again later`);
+      clearTimer();
+    }
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'failed', 'the sixth network error gives up');
+    assert.strictEqual(updater._updater.timer, null);
+
+    // The same version offered again ("Check for updates") starts a failed download again; nothing else restarts.
+    const target = { appDir, userData };
+    const offerAgain = (found, autoDownload = true) =>
+      updater.offer(found, autoDownload, (status) => statuses.push(status.state), target);
+    assert.strictEqual(offerAgain(result, false).state, 'failed', 'setting off: the failure stays');
+    assert.strictEqual(offerAgain(result).state, 'available');
+    const scheduled = updater._updater.timer;
+    assert.ok(scheduled && updater._updater.release, 'the failed download is scheduled again');
+    offerAgain(result);
+    assert.strictEqual(updater._updater.timer, scheduled, 'a scheduled download is not reset');
+    clearTimer();
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'ready');
+    assert.strictEqual(offerAgain(result).state, 'ready', 'a ready update is left alone');
+    // "Automatically download updates" off and on again: the update is offered again without a restart.
+    updater.disable();
+    assert.strictEqual(offerAgain(result).state, 'available', 'setting off: nothing starts');
+    updater.enable();
+    assert.strictEqual(offerAgain(result).state, 'ready', 'setting on again: the downloaded update is ready');
+
+    // A newer version found while an older one downloads stops that download; an older version is ignored.
+    const sha = crypto.createHash('sha256').update(zip).digest('hex');
+    const newerName = 'Cueaxis-v2.7.1-win-x64.zip';
+    files.set(`/v2.7.1/${newerName}`, zip);
+    files.set(`/v2.7.1/${newerName}.sha256`, Buffer.from(`${sha}  ${newerName}\n`));
+    const newerRelease = githubRelease('2.7.1', origin);
+    newerRelease.assets[0].size = zip.length;
+    const newer = {
+      latestVersion: '2.7.1',
+      releaseUrl: 'https://github.com/Blue-B/Cueaxis/releases/tag/v2.7.1',
+      windowsAssets: updater.pickWindowsAssets(newerRelease, '2.7.1'),
+    };
+    fs.rmSync(`${appDir}.update-2.7.0`, { recursive: true, force: true });
+    offer();
+    clearTimer();
+    heldResponse = null;
+    holdZip = (response) => (heldResponse = response);
+    const olderDownload = updater.runDownload();
+    await waitFor(() => heldResponse);
+    assert.strictEqual(offerAgain(newer).state, 'available');
+    await olderDownload;
+    heldResponse.destroy();
+    holdZip = null;
+    assert.deepStrictEqual(
+      [updater._updater.status.latestVersion, updater._updater.status.state],
+      ['2.7.1', 'available'],
+      'the stopped older download leaves the newer banner alone'
+    );
+    assert.ok(updater._updater.timer, 'the newer version is scheduled');
+    assert.strictEqual(offerAgain(result).latestVersion, '2.7.1', 'an older version does not replace a newer one');
+    clearTimer();
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'ready');
+    assert.ok(fs.existsSync(path.join(`${appDir}.update-2.7.1`, 'Cueaxis.exe')));
+
+    // Quit while extracting: the verified zip parked in the unfinished folder is used, not downloaded again.
+    fs.rmSync(`${appDir}.update-2.7.1`, { recursive: true, force: true });
+    updater._updater.status = null;
+    offerAgain(newer);
+    clearTimer();
+    fs.mkdirSync(`${appDir}.update-2.7.1.partial`);
+    fs.writeFileSync(path.join(`${appDir}.update-2.7.1.partial`, 'update.zip'), zip);
+    files.delete(`/v2.7.1/${newerName}`);
+    await updater.runDownload();
+    assert.strictEqual(updater._updater.status.state, 'ready', statuses.join(','));
+    assert.ok(!fs.existsSync(`${appDir}.update-2.7.1.partial`) && !fs.existsSync(`${appDir}.update-2.7.1.zip`));
     console.log(
-      '[AppUpdater] version compare, URL allowlist, SHA mismatch, job pause/resume, extract, swap helper, leftovers (ok)'
+      '[AppUpdater] version compare, URL allowlist, SHA mismatch, job pause/resume, extract, swap helper, leftovers, network retry, offer again, newer version, parked zip (ok)'
     );
   } finally {
     clearTimeout(updater._updater.timer);

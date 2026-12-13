@@ -148,25 +148,32 @@ function updateCheckView(result) {
   };
 }
 
+// Hands a found update to the updater, whose status changes then go to this window's banner. null when there is none.
+function offerUpdate(sender, result, autoDownload) {
+  if (!result?.hasUpdate || !sender || sender.isDestroyed()) return null;
+  const send = (status) => {
+    if (!sender.isDestroyed()) sender.send(C.UPDATE_AVAILABLE, status);
+  };
+  return appUpdater.offer(result, autoDownload, send);
+}
+
 // force: the "Check for updates" button. It asks GitHub directly (the anonymous daily count only goes with the check
 // at start) and no more than once every 15 s. An update found here is offered like one found at start: the banner
-// comes back and, with automatic downloads on, the download starts.
+// comes back and, with automatic downloads on, the download starts (again, after a failed one).
 async function checkForUpdatesNow(sender, settings, { force = false } = {}) {
   const fresh = Date.now() - lastUpdateCheckAt < MANUAL_CHECK_MIN_INTERVAL_MS;
-  if (lastUpdateCheck && !lastUpdateCheck.error && (!force || fresh)) return updateCheckView(lastUpdateCheck);
-  if (!updateCheckInFlight) {
-    updateCheckInFlight = checkForUpdates(settings, { endpoint: '' }).finally(() => {
-      updateCheckInFlight = null;
-    });
+  let result = lastUpdateCheck;
+  const reused = lastUpdateCheck && !lastUpdateCheck.error && (!force || fresh);
+  if (!reused) {
+    if (!updateCheckInFlight) {
+      updateCheckInFlight = checkForUpdates(settings, { endpoint: '' }).finally(() => {
+        updateCheckInFlight = null;
+      });
+    }
+    result = await updateCheckInFlight;
+    rememberUpdateCheck(result);
   }
-  const result = await updateCheckInFlight;
-  rememberUpdateCheck(result);
-  if (result.hasUpdate && sender && !sender.isDestroyed()) {
-    const send = (status) => {
-      if (!sender.isDestroyed()) sender.send(C.UPDATE_AVAILABLE, status);
-    };
-    appUpdater.offer(result, settings.autoDownloadUpdates !== false, send);
-  }
+  if (!reused || force) offerUpdate(sender, result, settings.autoDownloadUpdates !== false);
   return updateCheckView(result);
 }
 
@@ -265,11 +272,17 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
       return { success: false };
     }
   });
-  ipcMain.handle(C.SAVE_API_KEYS, (_event, keys) => {
+  ipcMain.handle(C.SAVE_API_KEYS, (event, keys) => {
     try {
       const result = translator.saveApiKeys(keys);
       if (keys && 'selectedDevice' in keys) transcription.applyGpuSelection(keys.selectedDevice);
       if (result && keys?.autoDownloadUpdates === false) appUpdater.disable();
+      if (result && keys?.autoDownloadUpdates === true) {
+        // Turned back on: the update the last check found downloads now, not only after a restart.
+        appUpdater.enable();
+        const status = offerUpdate(event?.sender, lastUpdateCheck, true);
+        if (status) event.sender.send(C.UPDATE_AVAILABLE, status);
+      }
       return { success: !!result, insecure: !!result?.insecure };
     } catch (error) {
       return { success: false, error: error.message };
