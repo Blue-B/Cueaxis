@@ -321,8 +321,8 @@ function _selectedText(id) {
   return select?.selectedOptions?.[0]?.textContent?.trim() || '';
 }
 
-function _speechSummary() {
-  const value = document.getElementById('modelSelect')?.value || '';
+// value: a speech model key; by default the one selected now.
+function _speechSummary(value = document.getElementById('modelSelect')?.value || '') {
   // The friendly catalogue name ("Large v3 Turbo"), not the raw key.
   const names = (I18N[currentUiLang] || I18N.ko).modelNames || {};
   const friendly = names[MODEL_CATALOG.find((m) => m.whisperKey === value)?.id || `whisper-${value}`];
@@ -345,6 +345,12 @@ function resolveDevice() {
 
 function _deviceSummary() {
   return resolveDevice().name;
+}
+
+// A run's spoken language (a code or 'auto') in the interface language.
+function _spokenSummary(code) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  return code === 'auto' ? d.langAutoShort || d.langAuto : (d.langNames || {})[code] || code;
 }
 
 function _translationSummary() {
@@ -498,9 +504,9 @@ function updateRunKv() {
   );
   const info = file?.runInfo || {};
   const rows = [
-    [d.runSpoken, info.spoken || _selectedText('languageSelect')],
+    [d.runSpoken, info.language ? _spokenSummary(info.language) : _selectedText('languageSelect')],
     [d.inspSubtitles, subtitles],
-    [d.inspSpeech, info.speech || _speechSummary()],
+    [d.inspSpeech, _speechSummary(info.model)],
     [d.inspDevice, info.device || _deviceSummary()],
   ];
   if (isSrtFile(file?.path || '')) rows.splice(0, 1);
@@ -594,9 +600,9 @@ function updateRunMeta(file) {
   const end = cues.length ? cues[cues.length - 1].end : 0;
   duration.textContent = end ? `${Math.floor(end / 60)}:${String(Math.ceil(end) % 60).padStart(2, '0')}` : '';
   const info = file?.runInfo || {};
-  let from = info.spoken || '';
+  let from = info.language ? _spokenSummary(info.language) : '';
   const detected = /\.([a-z]{2})\.srt$/i.exec(file?.translationInput || '');
-  if (detected && names[detected[1].toLowerCase()] && (!from || from === d.langAutoShort))
+  if (detected && names[detected[1].toLowerCase()] && (!from || info.language === 'auto'))
     from = names[detected[1].toLowerCase()];
   if (isSrtFile(file?.path || '')) from = '';
   const targets =

@@ -858,7 +858,7 @@ async function _reportInput(file) {
   const raw = file?.lastError || '';
   return {
     engine: {
-      speech: info.speech || document.getElementById('modelSelect')?.value || '',
+      speech: info.model || document.getElementById('modelSelect')?.value || '',
       translation: info.method || document.getElementById('translationSelect')?.value || '',
       device: info.device || document.getElementById('deviceSelect')?.value || '',
     },

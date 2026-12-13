@@ -124,10 +124,15 @@ function announceBatchEnd() {
   const skippedCount = fileQueue.filter((f) => f.status === 'skipped').length;
 
   const d = I18N[currentUiLang];
-  const summary = (title) => {
+  // Kept as a key and numbers: the header reads it in the interface language of the moment (a language switch).
+  const summary = (titleKey) => {
     _batchSummary = {
-      title,
-      counts: d.batchSummaryCounts(completedCount, errorCount, skippedCount),
+      get title() {
+        return (I18N[currentUiLang] || I18N.ko)[titleKey];
+      },
+      get counts() {
+        return (I18N[currentUiLang] || I18N.ko).batchSummaryCounts(completedCount, errorCount, skippedCount);
+      },
       failed: errorCount,
     };
   };
@@ -138,10 +143,10 @@ function announceBatchEnd() {
     showToast(allFailedMessage(), { tone: 'error' });
   } else if (skippedCount > 0 && completedCount === 0) {
     // 전부 skip: '완료' 토스트는 오해를 부르므로 생략 (출력 로그에 skip 사유가 이미 남음)
-    summary(d.allDoneNoTr || 'All files completed!');
+    summary('allDoneNoTr');
     setProgressTarget(100, d.allDoneNoTr || 'All files completed!');
   } else if (errorCount > 0) {
-    summary(d.allDoneWithErrors);
+    summary('allDoneWithErrors');
     setProgressTarget(100, d.allDoneWithErrors || `Done with ${errorCount} error(s)`);
     showToast(d.allDoneWithErrors || `Done with ${errorCount} error(s)`, {
       label: d.toastOpenFolder,
@@ -149,7 +154,7 @@ function announceBatchEnd() {
     });
   } else {
     const _k = getAllDoneKey(document.getElementById('translationSelect')?.value);
-    summary(d[_k]);
+    summary(_k);
     setProgressTarget(100, d[_k]);
     showToast(d[_k], { label: d.toastOpenFolder, onClick: openOutputFolder });
     try {

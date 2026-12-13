@@ -434,6 +434,7 @@ function applyI18n(lang) {
   rebuildTranslationSelectOptions(currentUiLang);
   rebuildTargetLanguageNames(currentUiLang);
   updateProgressInitial(currentUiLang);
+  syncOutputControls(); // the output policy's help line
 
   // 내장 공급자 카드의 Base URL 라벨도 새 언어로 갱신한다.
   const baseUrlLabel = I18N[currentUiLang]?.customProviderBaseUrlLabel || 'Base URL';

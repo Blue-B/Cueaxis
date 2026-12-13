@@ -261,8 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ? device.replace('cuda:', 'GPU ').replace('cuda', 'GPU')
           : 'CPU';
 
-    // Each file keeps the settings it ran with, for the "This file" panel.
-    const names = lang.langNames || {};
+    // Each file keeps the settings it ran with, for the "This file" panel: codes, worded when it is shown.
     const methodNow = document.getElementById('translationSelect').value;
     fileQueue.forEach((f) => {
       if (f.status !== 'pending') return;
@@ -270,8 +269,8 @@ document.addEventListener('DOMContentLoaded', () => {
       f.runInfo = {
         method: methodNow,
         targets: getSelectedTargetLangs(),
-        spoken: language === 'auto' ? lang.langAutoShort || lang.langAuto : names[language] || language,
-        speech: _speechSummary(),
+        language,
+        model,
         device: _deviceSummary(),
       };
     });
