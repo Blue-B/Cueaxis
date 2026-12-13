@@ -507,6 +507,10 @@ let downloadsCancelled = false;
 // Models whose card Cancel was pressed. A flow clears its own key when it starts and checks it between steps, so a
 // Cancel during a phase with nothing to abort (engine extraction, the gap between steps) still ends the flow.
 const cancelledModelKeys = new Set();
+// Model keys whose download a job started (the model a file needs). Stop cancels only these; a download started on the
+// Models page keeps going, and a job waiting for it only stops waiting (stopWaiters).
+const jobDownloadKeys = new Set();
+const stopWaiters = new Set();
 
 // Hugging Face LFS metadata is pinned so chunked/proxy responses can be checked
 // without trusting Content-Length. `large` is the upstream large-v1 filename.
@@ -688,6 +692,31 @@ function cancelModelDownload(modelKey) {
   const trackers = [...activeDownloads].filter((tracker) => downloadBelongsTo(modelKey, tracker.destPath));
   abortDownloadTrackers(trackers);
   return trackers.length > 0;
+}
+
+function cancelJobDownloads() {
+  let cancelled = false;
+  for (const modelKey of jobDownloadKeys) cancelled = cancelModelDownload(modelKey) || cancelled;
+  if (cancelled) sendToRenderer('output-update', 'Model download cancelled\n');
+  for (const waiter of stopWaiters) waiter();
+}
+
+// Waits for a model download from a job. Started here (not already running), it belongs to the job and Stop cancels
+// it; one already running from the Models page is left alone and Stop only ends the wait.
+async function awaitJobDownload(modelKey, alreadyRunning, run) {
+  if (isUserStopped) throw new Error('Stopped by user');
+  if (!alreadyRunning) jobDownloadKeys.add(modelKey);
+  let onStop;
+  const stopped = new Promise((_resolve, reject) => {
+    onStop = () => reject(new Error('Stopped by user'));
+    stopWaiters.add(onStop);
+  });
+  try {
+    return await Promise.race([run(), stopped]);
+  } finally {
+    stopWaiters.delete(onStop);
+    if (!alreadyRunning) jobDownloadKeys.delete(modelKey);
+  }
 }
 
 // ===== Device auto-selection helper (장치 자동 선택 헬퍼) =====
@@ -2785,7 +2814,7 @@ async function downloadFileWithProgress(
   });
 }
 
-// Sync downloads stop on Stop (cancelActiveDownloads) and on the sync card's Cancel (cancelModelDownload('sync')).
+// Sync downloads stop on the sync card's Cancel (cancelModelDownload('sync')), and on Stop when a job started them.
 const syncDownloadCancel = {
   trackers: activeDownloads,
   isCancelled: () => downloadsCancelled || cancelledModelKeys.has('sync'),
@@ -3020,9 +3049,11 @@ async function runFasterWhisperExtraction(
   const modeLabel = lite ? 'large-v2 lite' : 'large-v2';
   if (isUserStopped) throw new Error('Stopped by user');
   // Stop during the asset check aborts its hash/download; report that as a user stop, not an AbortError.
-  const exePath = await ensureFasterWhisperAssets().catch((error) => {
-    throw isUserStopped ? new Error('Stopped by user') : error;
-  });
+  const exePath = await awaitJobDownload('sync', !!syncAssetsPromise, () => ensureFasterWhisperAssets()).catch(
+    (error) => {
+      throw isUserStopped ? new Error('Stopped by user') : error;
+    }
+  );
   const outputDir = path.join(getSafeTempDir(), `fw_out_${Date.now()}`);
   fs.mkdirSync(getFasterWhisperModelsDir(), { recursive: true });
 
@@ -3417,9 +3448,11 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       `Cohere Transcribe does not support this language (${lang}). Choose a Whisper model for this file.`
     );
   }
-  const exePath = await ensureCohereAssets(model).catch((error) => {
-    throw isUserStopped ? new Error('Stopped by user') : error;
-  });
+  const exePath = await awaitJobDownload(model, cohereAssetsPromises.has(model), () => ensureCohereAssets(model)).catch(
+    (error) => {
+      throw isUserStopped ? new Error('Stopped by user') : error;
+    }
+  );
   const outputDir = path.join(getSafeTempDir(), `cohere_out_${Date.now()}`);
   fs.mkdirSync(outputDir, { recursive: true });
   const outBase = path.join(outputDir, 'out');
@@ -4275,7 +4308,7 @@ async function extractSingleFile(filePath, model, language, device, srtOutputOve
   // Cohere picks GPU or CPU itself (Vulkan build, CPU fallback), like the sync engine.
   if (isCohereModel(model)) return extractSingleFileOnce(filePath, model, language, device, srtOutputOverride);
   if (!fs.existsSync(getGgmlModelPath(model))) {
-    await migrateLegacyModel(model, getGgmlModelPath(model)).catch((error) => {
+    await awaitJobDownload(model, false, () => migrateLegacyModel(model, getGgmlModelPath(model))).catch((error) => {
       throw isUserStopped ? new Error('Stopped by user') : error;
     });
   }
@@ -4379,7 +4412,7 @@ function stop() {
   terminateCurrentProcess();
   killTrackedChildProcesses();
   translator.abort?.();
-  cancelActiveDownloads();
+  cancelJobDownloads();
 }
 
 async function checkModelStatus() {
@@ -4419,7 +4452,19 @@ async function checkModelStatus() {
   return available;
 }
 
-async function downloadModel(modelName) {
+// owner 'job': the download a file in the queue needs (processing.js), which Stop cancels. Without it the download
+// was started on the Models page and only its card's Cancel stops it.
+async function downloadModel(modelName, owner) {
+  if (owner !== 'job') return downloadModelFiles(modelName);
+  jobDownloadKeys.add(modelName);
+  try {
+    return await downloadModelFiles(modelName);
+  } finally {
+    jobDownloadKeys.delete(modelName);
+  }
+}
+
+async function downloadModelFiles(modelName) {
   if (isCohereModel(modelName)) return downloadCohere(modelName);
   try {
     const manifest = GGML_MODEL_MANIFEST[modelName];

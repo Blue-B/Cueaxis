@@ -436,7 +436,7 @@ async function continueProcessing() {
       try {
         dlResult = inFlight
           ? await inFlight.then((r) => (r.cancelled ? { success: false, error: 'cancelled' } : r))
-          : await window.electronAPI.downloadModel(model);
+          : await window.electronAPI.downloadModel(model, 'job');
       } finally {
         if (typeof stopListening === 'function') stopListening();
         clearDownloadPhase(file);

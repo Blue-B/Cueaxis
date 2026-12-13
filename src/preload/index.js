@@ -23,8 +23,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // 모델 다운로드
-  downloadModel: (modelName) => {
-    return ipcRenderer.invoke('download-model', modelName);
+  // owner 'job': a queued file needs this model, so Stop cancels the download.
+  downloadModel: (modelName, owner) => {
+    return ipcRenderer.invoke('download-model', modelName, owner === 'job' ? 'job' : undefined);
   },
   // Whisper GGML 다운로드 취소
   whisperModelCancel: (modelKey) => ipcRenderer.invoke('whisper-model-cancel', modelKey),

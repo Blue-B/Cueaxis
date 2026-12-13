@@ -11,6 +11,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 ### Fixed
 
 - **Vulkan applies to local translation too:** with the NVIDIA CUDA pack installed and Vulkan chosen as the device, speech recognition ran on Vulkan but the translation on this PC still used CUDA. It now runs on Vulkan as well (on the CPU when Vulkan is not available).
+- **Stop keeps your model downloads:** Stop during a job also cancelled the speech model downloads you had started on the Models page. Stop now cancels only the download the job itself needs; the others keep going until you cancel them on their card.
 
 ## [2.6.1] - 2026-12-13
 

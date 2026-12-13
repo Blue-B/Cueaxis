@@ -14,7 +14,7 @@ function registerModelHandlers(ipcMain, transcription, mainWindowProvider) {
   });
 
   ipcMain.handle(C.CHECK_MODEL_STATUS, () => transcription.checkModelStatus());
-  ipcMain.handle(C.DOWNLOAD_MODEL, (_event, modelName) => transcription.downloadModel(modelName));
+  ipcMain.handle(C.DOWNLOAD_MODEL, (_event, modelName, owner) => transcription.downloadModel(modelName, owner));
   // With a model key only that model's download stops; without one (older callers) every speech download does.
   ipcMain.handle(C.WHISPER_MODEL_CANCEL, (_event, modelKey) => {
     if (typeof modelKey === 'string' && modelKey) transcription.cancelModelDownload(modelKey);

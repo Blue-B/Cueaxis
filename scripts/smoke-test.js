@@ -3635,7 +3635,23 @@ async function runCancelOneModelDownload() {
     assert.ok(!settled.has('base'), 'cancelling tiny must leave the base download running');
     assert.strictEqual(transcription.cancelModelDownload('base'), true);
     assert.deepStrictEqual(await base, { success: false, error: 'cancelled' });
-    console.log('[CancelOneModelDownload] one card cancels only its own download (ok)');
+
+    // Stop on a job cancels the download the job started, not one started on the Models page.
+    started.clear();
+    settled.clear();
+    const fromModelsPage = track('base');
+    const forJob = transcription.downloadModel('tiny', 'job');
+    const jobDeadline = Date.now() + 5000;
+    while (started.size < 2 && Date.now() < jobDeadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.strictEqual(started.size, 2, 'both downloads must be running');
+    transcription.stop();
+    assert.deepStrictEqual(await forJob, { success: false, error: 'cancelled' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(!settled.has('base'), 'Stop must leave the Models page download running');
+    transcription.resetStop();
+    assert.strictEqual(transcription.cancelModelDownload('base'), true);
+    assert.deepStrictEqual(await fromModelsPage, { success: false, error: 'cancelled' });
+    console.log('[CancelOneModelDownload] one card cancels only its own download; Stop only the job one (ok)');
   } finally {
     axios.defaults.adapter = originalAdapter;
     require.cache[electronPath].exports = originalElectron;
