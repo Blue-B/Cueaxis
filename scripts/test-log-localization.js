@@ -308,6 +308,14 @@ function runLogLocalizationTests() {
       '10:00:05 Done',
     ].join('\n')
   );
+  // A toast stays long enough to read it: never under the five seconds every toast had, longer for a long text or a
+  // warning, and never longer than twelve seconds (it always goes away by itself).
+  const duration = vm.runInContext('toastDuration', context);
+  assert.strictEqual(duration('Saved'), 5000);
+  assert.ok(duration('x'.repeat(60)) > duration('x'.repeat(40)));
+  assert.ok(duration('x'.repeat(60), 'warn') > duration('x'.repeat(60)));
+  assert.strictEqual(duration('x'.repeat(60), 'error'), duration('x'.repeat(60), 'warn'));
+  assert.strictEqual(duration('x'.repeat(500), 'error'), 12000);
   console.log(
     '[LogLocalization] actual function: mixed chunks, subtitles, filenames, raw reasons and five locales; Copy all lines (ok)'
   );

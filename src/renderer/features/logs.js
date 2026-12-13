@@ -42,7 +42,14 @@ function setSafeHtml(element, markup) {
   element.replaceChildren(...Array.from(doc.body.childNodes, (node) => document.importNode(node, true)));
 }
 
-// Toast notification (토스트 알림)
+// How long a toast shows: time to read it (never less than the five seconds every toast had), a little more for a
+// warning or an error, at most twelve seconds.
+function toastDuration(message, tone) {
+  const reading = 2500 + String(message).length * 80 + (tone === 'error' || tone === 'warn' ? 1500 : 0);
+  return Math.min(12000, Math.max(5000, reading));
+}
+
+// Toast notification (토스트 알림). options.tone: 'success' | 'warn' | 'error' marks what kind of message it is.
 // eslint-disable-next-line no-unused-vars -- shared classic-script API used by providers.js, settings.js, processing.js and progress.js
 function showToast(message, options = {}) {
   // 기존 토스트 제거
@@ -55,6 +62,14 @@ function showToast(message, options = {}) {
   if (options.tone === 'error') {
     toast.classList.add('is-error');
     toast.appendChild(wispyElement('error', 'wispy-xs'));
+  } else if (options.tone === 'success' || options.tone === 'warn') {
+    toast.classList.add(`is-${options.tone}`);
+    const mark = document.createElement('span');
+    mark.className = 'toast-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    if (options.tone === 'warn') mark.textContent = '!';
+    else mark.innerHTML = '<svg class="icon"><use href="#i-check" /></svg>';
+    toast.appendChild(mark);
   }
   const text = document.createElement('span');
   text.textContent = message;
@@ -75,11 +90,19 @@ function showToast(message, options = {}) {
   _placeToast(toast);
   const follow = setInterval(() => _placeToast(toast), 250);
 
-  // 5초 후 자동 제거
-  setTimeout(() => {
-    toast.remove();
-    clearInterval(follow);
-  }, 5000);
+  // It goes away by itself, fading out. The pointer on it keeps it while it is being read.
+  let timer;
+  const leaveAfter = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      clearInterval(follow);
+      toast.classList.add('is-leaving');
+      setTimeout(() => toast.remove(), 200);
+    }, ms);
+  };
+  toast.addEventListener('mouseenter', () => clearTimeout(timer));
+  toast.addEventListener('mouseleave', () => leaveAfter(1500));
+  leaveAfter(toastDuration(message, options.tone));
 }
 
 // The toast sits above an open Activity log instead of over its last lines; with no room above it, at the top.
@@ -242,7 +265,7 @@ function _initLogPinning(output) {
 // compose view, or the log folded shut).
 function notice(message) {
   addOutput(`${message}\n`);
-  if (!document.getElementById('output')?.getClientRects().length) showToast(message);
+  if (!document.getElementById('output')?.getClientRects().length) showToast(message, { tone: 'warn' });
 }
 
 function addOutput(text) {

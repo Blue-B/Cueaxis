@@ -3142,6 +3142,34 @@ textarea:focus-visible {
   animation: none;
   width: 60px;
 }
+/* What kind of message it is: a green tick for "done", an amber mark for a warning (errors show Wispy). */
+.toast-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
+  border-radius: 50%;
+  color: var(--text);
+  font-weight: 700;
+  line-height: 1;
+}
+.toast-mark .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+.toast-notification.is-success .toast-mark {
+  background: var(--success);
+}
+.toast-notification.is-warn .toast-mark {
+  background: var(--warning);
+}
+.toast-notification.is-leaving {
+  opacity: 0;
+  transition: opacity 0.2s var(--ease);
+}
 .empty-state .wispy {
   margin-bottom: 4px;
 }

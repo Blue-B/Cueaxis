@@ -82,7 +82,7 @@ function applyCudaPackStatus(status) {
   // The pack finished while the app was running: say so, so the user knows the next jobs use CUDA.
   if (status?.state === 'active' && ['downloading', 'extracting', 'verifying', 'activating'].includes(previous)) {
     const l = I18N[currentUiLang] || I18N.ko;
-    showToast(l.gpuReadyToast);
+    showToast(l.gpuReadyToast, { tone: 'success' });
     addOutput(`${l.gpuReadyLog}\n`);
   }
   renderCudaPackStatus();
@@ -1081,9 +1081,9 @@ function initSettingsView() {
     try {
       const diagnostics = await window.electronAPI.getDiagnostics();
       await navigator.clipboard.writeText(JSON.stringify(diagnostics, null, 2));
-      showToast(d.diagnosticsCopied);
+      showToast(d.diagnosticsCopied, { tone: 'success' });
     } catch (_error) {
-      showToast(d.diagnosticsFailed);
+      showToast(d.diagnosticsFailed, { tone: 'error' });
     }
   });
 
@@ -1094,19 +1094,19 @@ function initSettingsView() {
   document.getElementById('openAppDataFolder')?.addEventListener('click', async () => {
     try {
       const result = await window.electronAPI.openAppDataFolder();
-      if (!result?.success) showToast(I18N[currentUiLang].errorLogOpenFailed);
+      if (!result?.success) showToast(I18N[currentUiLang].errorLogOpenFailed, { tone: 'error' });
     } catch (_error) {
-      showToast(I18N[currentUiLang].errorLogOpenFailed);
+      showToast(I18N[currentUiLang].errorLogOpenFailed, { tone: 'error' });
     }
   });
   document.getElementById('openErrorLogLocation').addEventListener('click', async () => {
     const d = I18N[currentUiLang];
     try {
       const result = await window.electronAPI.openErrorLogLocation();
-      if (!result?.success) showToast(d.errorLogOpenFailed);
+      if (!result?.success) showToast(d.errorLogOpenFailed, { tone: 'error' });
       else if (!result.exists) showToast(d.errorLogMissing);
     } catch (_error) {
-      showToast(d.errorLogOpenFailed);
+      showToast(d.errorLogOpenFailed, { tone: 'error' });
     }
   });
 

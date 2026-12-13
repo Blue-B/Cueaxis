@@ -217,6 +217,7 @@ function announceBatchEnd() {
     summary('allDoneWithErrors');
     setProgressTarget(100, d.allDoneWithErrors || `Done with ${errorCount} error(s)`);
     showToast(d.allDoneWithErrors || `Done with ${errorCount} error(s)`, {
+      tone: 'warn',
       label: d.toastOpenFolder,
       onClick: openOutputFolder,
     });
@@ -224,7 +225,7 @@ function announceBatchEnd() {
     const _k = getAllDoneKey(document.getElementById('translationSelect')?.value);
     summary(_k);
     setProgressTarget(100, d[_k]);
-    showToast(d[_k], { label: d.toastOpenFolder, onClick: openOutputFolder });
+    showToast(d[_k], { tone: 'success', label: d.toastOpenFolder, onClick: openOutputFolder });
     try {
       playCompletionSound();
     } catch (error) {

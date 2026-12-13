@@ -541,7 +541,7 @@ async function saveApiKeys() {
         status.textContent = d.apiSaved;
         if (res.insecure) {
           // safeStorage/OS 키링 부재로 AES 폴백 저장됨 — 하드코딩 키라 노출 가능
-          showToast(I18N[currentUiLang].insecureStorageWarning || I18N.en.insecureStorageWarning);
+          showToast(I18N[currentUiLang].insecureStorageWarning || I18N.en.insecureStorageWarning, { tone: 'warn' });
         }
       } else {
         status.className = 'api-status error';
@@ -632,7 +632,7 @@ async function updateTranslationEngineOptions() {
     });
     if (autoSwitched) {
       const d = I18N[currentUiLang] || I18N.ko;
-      showToast(d.apiKeyMissingFallback || 'API key missing, switched to "No translation"');
+      showToast(d.apiKeyMissingFallback || 'API key missing, switched to "No translation"', { tone: 'warn' });
     }
     return autoSwitched;
   } catch (error) {
@@ -644,7 +644,7 @@ async function updateTranslationEngineOptions() {
       translationSelect.value = 'none';
       translationSelect.dispatchEvent(new Event('change'));
       const d = I18N[currentUiLang] || I18N.ko;
-      showToast(d.apiKeyMissingFallback || 'API key missing, switched to "No translation"');
+      showToast(d.apiKeyMissingFallback || 'API key missing, switched to "No translation"', { tone: 'warn' });
       return true;
     }
     return false;

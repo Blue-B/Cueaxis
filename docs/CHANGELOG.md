@@ -62,6 +62,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 - **Save in Settings > Translation:** Save was on right after opening the page with nothing changed, and stayed off after "Reset to default prompt". It now follows real changes.
 - **Wording:** the speaker-dash option no longer says "(experimental)" next to its Experimental chip; Appearance says "Match system" instead of naming Windows; Korean log lines from the local translator use the same polite style as the rest of the app.
 - **Readability and screen readers:** the "new version available" line on the About page uses the darker coral of other coral text (better contrast in the light theme); the search fields have labels in your language, the progress bar reports its value and messages at the bottom are announced.
+- **Messages at the bottom stay long enough to read:** every message disappeared after five seconds, also a three-sentence notice. A message now stays in step with its length (five to twelve seconds, a little longer for warnings and errors), stays while the pointer is on it, and fades out by itself. A green tick marks "done" and an amber mark a warning, so they no longer look the same.
 
 ## [2.6.1] - 2026-12-13
 
