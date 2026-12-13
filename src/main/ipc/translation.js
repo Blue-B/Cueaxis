@@ -4,6 +4,7 @@ const { randomUUID } = require('crypto');
 const C = require('../../shared/ipc-channels');
 const { outputDestination, writeFileAtomic } = require('../services/file-safety');
 const localTranslator = require('../services/local-translator');
+const { isFatalTranslationError } = require('../services/translator');
 const TARGET_LANG_RE = /^[a-z]{2,8}$/i;
 // Source and target languages offered in the app. Only these are taken for a language suffix in an input name.
 const APP_LANGS = new Set('ko en ja zh es fr de it pt ru hu ar pl uk tr fa'.split(' '));
@@ -52,6 +53,7 @@ function registerTranslationHandlers(ipcMain, translator) {
       targetLang,
       targetLangs,
       sourceLang,
+      spokenLang,
       device,
       localModelId,
       localProcessingMode,
@@ -70,6 +72,11 @@ function registerTranslationHandlers(ipcMain, translator) {
     const skippedLangs = [];
     const unsupportedLangs = [];
     const outputs = {};
+    const errors = {}; // the reason each failed language failed, shown to the user
+    const failures = {};
+    let langs = [];
+    // Languages without a saved file: a retry after a stop or a fatal error translates these, not only failedLangs.
+    const pendingLangs = () => langs.filter((lang) => !Object.hasOwn(outputs, lang));
     let transcriptPath = null; // where the transcript moved to, so a retry reads it from there
     const send = (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
@@ -77,11 +84,15 @@ function registerTranslationHandlers(ipcMain, translator) {
     try {
       if ((translator._abortEpoch || 0) !== epoch) throw new Error('ABORTED: Translation stopped by user');
       translator.resetAbort();
-      let langs = (Array.isArray(targetLangs) && targetLangs.length ? targetLangs : [targetLang])
+      langs = (Array.isArray(targetLangs) && targetLangs.length ? targetLangs : [targetLang])
         .map((lang) => (typeof lang === 'string' ? lang.trim() : ''))
         .filter(Boolean);
       langs = [...new Set(langs.length ? langs : ['ko'])];
-      if ([...langs, playerLang || 'ko', transcriptLang || 'ko'].some((lang) => !TARGET_LANG_RE.test(lang)))
+      if (
+        [...langs, playerLang || 'ko', transcriptLang || 'ko', spokenLang || 'ko'].some(
+          (lang) => !TARGET_LANG_RE.test(lang)
+        )
+      )
         throw new Error('Invalid target language code');
       if (playerPath != null && typeof playerPath !== 'string') throw new Error('Invalid subtitle path');
       translator.setCurrentFile(filePath);
@@ -104,6 +115,15 @@ function registerTranslationHandlers(ipcMain, translator) {
           if (!swap && destination.policy === 'skip' && fs.existsSync(destination.path)) {
             skippedLangs.push(lang);
             outputs[lang] = destination.path;
+            continue;
+          }
+          // The subtitles are already in this language: they are saved under its name instead of being sent to the
+          // engine, which would only echo them (and then fail the language as untranslated).
+          if (spokenLang && lang === spokenLang) {
+            const copied = writeFileAtomic(destination.path, fs.readFileSync(filePath), destination.policy);
+            if (copied) outputPaths.push(copied);
+            else skippedLangs.push(lang);
+            outputs[lang] = copied || destination.path;
             continue;
           }
           const target = swap ? path.join(path.dirname(filePath), `.wst-${randomUUID()}.srt`) : destination.path;
@@ -171,14 +191,23 @@ function registerTranslationHandlers(ipcMain, translator) {
           if (String(error?.message || '').startsWith('NO_DIALOGUE')) throw error; // same source for every language
           console.error(`[Translate] Language ${lang} failed: ${error.message}`);
           failedLangs.push(lang);
+          errors[lang] = String(error?.message || error);
+          failures[lang] = error;
           if (String(error?.message || '').startsWith('LOCAL_UNSUPPORTED_LANGUAGE')) unsupportedLangs.push(lang);
+          // A rejected key, no connection, a used-up quota or a local model that cannot run fails every other
+          // language the same way: stop with that reason instead of repeating it.
+          if (isFatalTranslationError(error)) throw error;
         }
       }
       translator.clearFileCache();
       if (!outputPaths.length && !skippedLangs.length) {
         if (unsupportedLangs.length === failedLangs.length)
           throw new Error(`LOCAL_UNSUPPORTED_LANGUAGE: ${unsupportedLangs.join(', ')}`);
-        throw new Error(`All target languages failed: ${failedLangs.join(', ')}`);
+        // One language: its own error, so the app can explain it. Several: the first reason goes along.
+        if (failedLangs.length === 1) throw failures[failedLangs[0]];
+        throw new Error(
+          `All target languages failed: ${failedLangs.join(', ')} (${failedLangs[0]}: ${errors[failedLangs[0]]})`
+        );
       }
       // "Also save the original subtitles" off: the transcript this run wrote goes once every language is saved.
       // Never on a failed or partial run, and never when the transcript is itself one of the saved files.
@@ -204,6 +233,8 @@ function registerTranslationHandlers(ipcMain, translator) {
         outputPaths,
         outputs,
         failedLangs,
+        errors,
+        pendingLangs: pendingLangs(),
         unsupportedLangs,
         skippedLangs,
         partial: failedLangs.length > 0,
@@ -225,6 +256,8 @@ function registerTranslationHandlers(ipcMain, translator) {
         outputPaths,
         outputs,
         failedLangs,
+        errors,
+        pendingLangs: pendingLangs(),
         skippedLangs,
         transcriptPath,
       };

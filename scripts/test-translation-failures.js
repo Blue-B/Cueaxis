@@ -1,0 +1,500 @@
+'use strict';
+
+// Translation failures: the chosen engine is never swapped, the real reason reaches the user, offline stops at once,
+// a target equal to the spoken language is a copy, and translated text keeps its quotes and one line per cue.
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+const axios = require('axios');
+const C = require('../src/shared/ipc-channels');
+const Translator = require('../src/main/services/translator');
+const MyMemoryTranslator = require('../src/main/services/mymemory-translator');
+const { registerTranslationHandlers } = require('../src/main/ipc/translation');
+
+const httpError = (status, data = {}) =>
+  Object.assign(new Error(`Request failed with status code ${status}`), { response: { status, data } });
+const offlineError = (code) => Object.assign(new Error(`getaddrinfo ${code} api.example.test`), { code });
+
+function quietTranslator(keys = {}) {
+  const translator = new Translator();
+  translator.apiKeys = { ...translator.apiKeys, enableCache: false, ...keys };
+  translator.logError = () => {};
+  translator.sleep = async () => {};
+  translator.throttleRequest = async () => {};
+  return translator;
+}
+
+async function runChosenEngineIsNeverSwapped() {
+  const keys = { deepl: 'deepl-key', openai: 'sk-test', gemini: 'g-key', claude: 'c-key' };
+  for (const [status, data, method, pattern] of [
+    [401, {}, 'claude', /^Error: AUTH_FAILED: Claude \(HTTP 401\)/],
+    [403, {}, 'chatgpt', /^Error: AUTH_FAILED: OpenAI \(HTTP 403\)/],
+    [
+      400,
+      { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid.' } },
+      'gemini',
+      /^Error: AUTH_FAILED: Gemini/,
+    ],
+    [429, {}, 'claude', /^Error: API_QUOTA_EXCEEDED: /],
+  ]) {
+    const translator = quietTranslator(keys);
+    let llmCalls = 0;
+    let otherCalls = 0;
+    translator.translateWithLLM = async () => {
+      llmCalls++;
+      throw httpError(status, data);
+    };
+    translator.translateWithMyMemory = translator.translateWithDeepL = async () => {
+      otherCalls++;
+      return 'other engine';
+    };
+    await assert.rejects(() => translator.translateAuto('Hello', method, 'ko'), pattern, `${method} ${status}`);
+    assert.strictEqual(llmCalls, 1, `${status} is not retried`);
+    assert.strictEqual(otherCalls, 0, `${status} must not hand the line to MyMemory or DeepL`);
+  }
+
+  // A transient error retries the same engine, and only that engine.
+  const transient = quietTranslator(keys);
+  const engines = [];
+  transient.translateWithLLM = async (_text, _lang, provider) => {
+    engines.push(provider.label);
+    if (engines.length < 3) throw httpError(503);
+    return '안녕';
+  };
+  transient.translateWithMyMemory = async () => assert.fail('MyMemory must not be called');
+  assert.strictEqual(await transient.translateAuto('Hello', 'claude', 'ko'), '안녕');
+  assert.deepStrictEqual(new Set(engines).size, 1);
+  assert.strictEqual(engines.length, 3);
+
+  // Context-aware batches stop on the first rejected key instead of re-calling the engine line by line.
+  const batch = quietTranslator(keys);
+  let llm = 0;
+  batch.callLLM = async () => {
+    llm++;
+    throw httpError(401);
+  };
+  batch.translateAuto = async () => assert.fail('no per-line fallback after a rejected key');
+  await assert.rejects(() => batch.translateContextAwareBatch(['a', 'b', 'c'], 'claude', 'ko'), /^Error: AUTH_FAILED/);
+  assert.strictEqual(llm, 1);
+
+  // Both batch paths stop on a fatal line and keep the original text of a line that failed for another reason.
+  for (const batchTranslation of [true, false]) {
+    const lines = quietTranslator({ batchTranslation, maxConcurrent: 1 });
+    let calls = 0;
+    lines.translateAuto = async (text) => {
+      calls++;
+      if (text === 'b') throw new Error('AUTH_FAILED: Claude (HTTP 401)');
+      throw httpError(500);
+    };
+    await assert.rejects(() => lines.translateBatch(['a', 'b', 'c'], 'claude', 'ko'), /AUTH_FAILED/);
+    assert.strictEqual(calls, 2, `batchTranslation=${batchTranslation}: no line after the fatal one`);
+    lines.translateAuto = async () => {
+      throw httpError(500);
+    };
+    assert.deepStrictEqual(await lines.translateBatch(['a', 'b'], 'claude', 'ko'), ['a', 'b']);
+  }
+  console.log('[EngineChoice] the chosen engine is never swapped; auth and quota stop it (ok)');
+}
+
+async function runOfflineStopsAtOnce() {
+  const originalGet = axios.get;
+  try {
+    const mem = new MyMemoryTranslator();
+    let requests = 0;
+    axios.get = async () => {
+      requests++;
+      throw offlineError('ENOTFOUND');
+    };
+    const started = Date.now();
+    await assert.rejects(() => mem.translate('Hello', 'en', 'ko'), /^Error: NETWORK_OFFLINE: MyMemory .*ENOTFOUND/);
+    assert.strictEqual(requests, 1, 'MyMemory must not rotate 10 times when offline');
+    assert.ok(Date.now() - started < 500);
+  } finally {
+    axios.get = originalGet;
+  }
+
+  for (const error of [
+    offlineError('ECONNREFUSED'),
+    offlineError('EAI_AGAIN'),
+    Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }),
+    // deepl-node keeps the axios error in .error
+    Object.assign(new Error('Connection failure: getaddrinfo ENOTFOUND'), { error: offlineError('ENOTFOUND') }),
+    Object.assign(new Error('Client network socket disconnected before secure TLS connection was established'), {
+      code: 'ECONNRESET',
+    }),
+  ]) {
+    const translator = quietTranslator();
+    let calls = 0;
+    await assert.rejects(
+      () =>
+        translator.translateWithRetry(async () => {
+          calls++;
+          throw error;
+        }, 'x'),
+      /NETWORK_OFFLINE/,
+      error.message
+    );
+    assert.strictEqual(calls, 1, `${error.message}: no retry when offline`);
+    assert.strictEqual(Translator.isFatalTranslationError(error), true);
+  }
+
+  // A reset in the middle of a request is a blip: retried.
+  const blip = quietTranslator();
+  let blipCalls = 0;
+  await assert.rejects(() =>
+    blip.translateWithRetry(async () => {
+      blipCalls++;
+      throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    }, 'x')
+  );
+  assert.strictEqual(blipCalls, blip.maxRetries);
+  // An HTTP answer means the network works, whatever the code says.
+  assert.strictEqual(
+    Translator.isFatalTranslationError(Object.assign(httpError(502), { code: 'ECONNREFUSED' })),
+    false
+  );
+
+  // The chosen online engine offline: the serial job stops on the first line with the engine's name.
+  const serial = quietTranslator({ openai: 'sk-test', batchTranslation: false });
+  let lines = 0;
+  serial.translateWithLLM = async () => {
+    lines++;
+    throw offlineError('ENOTFOUND');
+  };
+  await assert.rejects(
+    () => serial.translateBatch(['a', 'b', 'c'], 'chatgpt', 'ko'),
+    /^Error: NETWORK_OFFLINE: OpenAI could not be reached \(ENOTFOUND\)/
+  );
+  assert.strictEqual(lines, 1);
+  console.log('[Offline] no connection stops on the first line with NETWORK_OFFLINE (ok)');
+}
+
+async function runMyMemoryLengthIsNotQuota() {
+  const originalGet = axios.get;
+  try {
+    let requests = 0;
+    axios.get = async () => {
+      requests++;
+      return {
+        data: {
+          responseStatus: 403,
+          responseData: { translatedText: 'QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS' },
+        },
+      };
+    };
+    const mem = new MyMemoryTranslator();
+    await assert.rejects(
+      () => mem.translate('あ'.repeat(200), 'ja', 'ko'),
+      (error) => /too long/.test(error.message) && /permanent/.test(error.message) && !/quota/i.test(error.message)
+    );
+    assert.strictEqual(requests, 0, 'an over-long query is not sent');
+    await assert.rejects(
+      () => mem.translate('short', 'en', 'ko'),
+      (error) => /QUERY LENGTH LIMIT/.test(error.message) && !/quota/i.test(error.message)
+    );
+    assert.strictEqual(requests, 1, 'the length-limit answer is not retried as quota');
+    assert.strictEqual(mem.emailIndex, 1);
+  } finally {
+    axios.get = originalGet;
+  }
+  console.log('[MyMemoryLength] an over-long query is not a quota error (ok)');
+}
+
+function makeIpc(translator) {
+  const handlers = new Map();
+  registerTranslationHandlers({ handle: (name, handler) => handlers.set(name, handler) }, translator);
+  const event = { sender: { isDestroyed: () => false, send() {} } };
+  return (payload) => handlers.get(C.TRANSLATE_SUBTITLE)(event, payload);
+}
+
+function loadRenderer(targets) {
+  const context = vm.createContext({
+    document: { getElementById: () => ({ value: 'auto' }) },
+    getSelectedTargetLangs: () => targets,
+    getOutputOptions: () => ({ policy: 'rename' }),
+    localStorage: { getItem: () => null },
+    isSaveOriginalOn: () => true,
+    _processingEpoch: 1,
+    saveFileToHistory() {},
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/processing.js'), 'utf8'), context);
+  return context;
+}
+
+async function runSpokenLanguageTargetIsCopied(dir) {
+  const transcript = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n';
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  const translated = [];
+  translator.translateBatch = async (texts, _method, lang) => {
+    translated.push(lang);
+    return texts.map(() => (lang === 'en' ? texts[0] : `text in ${lang}`)); // an echo would be TRANSLATION_PASSTHROUGH
+  };
+  const translate = makeIpc(translator);
+  const names = () => fs.readdirSync(dir).sort();
+
+  // English video, targets English and Korean: English is the transcript itself, Korean is translated.
+  fs.writeFileSync(path.join(dir, 'video.srt'), transcript);
+  const renderer = loadRenderer(['en', 'ko']);
+  const file = {};
+  const request = renderer.translationRequest(file, path.join(dir, 'video.srt'), 'claude', 'auto', false, {
+    language: 'en',
+  });
+  assert.strictEqual(request.spokenLang, 'en');
+  const result = await translate(request);
+  assert.strictEqual(result.success, true, result.error);
+  assert.deepStrictEqual(Array.from(result.failedLangs), []);
+  assert.deepStrictEqual(translated, ['ko'], 'the spoken language is not sent to the engine');
+  assert.deepStrictEqual(names(), ['video.en.srt', 'video.ko.srt', 'video.srt']);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'video.en.srt'), 'utf8'), transcript);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'video.srt'), 'utf8'), transcript);
+  renderer.applyTranslationResult(file, result);
+  assert.strictEqual(file.status, 'completed');
+
+  // An SRT the user added, with its language chosen: same rule, the input is never overwritten.
+  for (const name of names()) fs.rmSync(path.join(dir, name));
+  fs.writeFileSync(path.join(dir, 'talk.srt'), transcript);
+  translated.length = 0;
+  const srtRequest = loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.srt'), 'deepl', 'en', false);
+  assert.strictEqual(srtRequest.spokenLang, 'en');
+  const srt = await translate(srtRequest);
+  assert.strictEqual(srt.success, true, srt.error);
+  assert.strictEqual(srt.skipped, false);
+  assert.deepStrictEqual(translated, []);
+  assert.deepStrictEqual(names(), ['talk.en.srt', 'talk.srt']);
+  // Auto and nothing known about the input: it is translated as before.
+  assert.strictEqual(
+    loadRenderer(['en']).translationRequest({}, path.join(dir, 'talk.srt'), 'deepl', 'auto', false).spokenLang,
+    null
+  );
+  for (const name of names()) fs.rmSync(path.join(dir, name));
+  console.log('[SpokenLanguageTarget] a target equal to the spoken language is saved as a copy (ok)');
+}
+
+async function runFailureReasonsReachTheUser(dir) {
+  const input = path.join(dir, 'movie.srt');
+  fs.writeFileSync(input, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  let failures = {};
+  const attempted = [];
+  translator.translateBatch = async (texts, _method, lang) => {
+    attempted.push(lang);
+    if (failures[lang]) throw new Error(failures[lang]);
+    return texts.map(() => `text in ${lang}`);
+  };
+  const translate = makeIpc(translator);
+  const run = async (targetLangs, failing) => {
+    failures = failing;
+    attempted.length = 0;
+    for (const name of fs.readdirSync(dir)) if (name !== 'movie.srt') fs.rmSync(path.join(dir, name));
+    return translate({ filePath: input, method: 'claude', targetLangs });
+  };
+
+  // One language: its own error, so the app can explain it.
+  let result = await run(['ko'], { ko: 'AUTH_FAILED: Claude (HTTP 401)' });
+  assert.strictEqual(result.success, false);
+  assert.strictEqual(result.error, 'AUTH_FAILED: Claude (HTTP 401)');
+  assert.deepStrictEqual({ ...result.errors }, { ko: 'AUTH_FAILED: Claude (HTTP 401)' });
+
+  // A fatal error stops the other languages; a retry gets every language without a file.
+  result = await run(['ko', 'en', 'ja'], { ko: 'NETWORK_OFFLINE: Claude could not be reached (ENOTFOUND)' });
+  assert.deepStrictEqual(attempted, ['ko']);
+  assert.match(result.error, /^NETWORK_OFFLINE/);
+  assert.deepStrictEqual(Array.from(result.failedLangs), ['ko']);
+  assert.deepStrictEqual(Array.from(result.pendingLangs), ['ko', 'en', 'ja']);
+  result = await run(['ko', 'en', 'ja'], { en: 'API_QUOTA_EXCEEDED: Request failed with status code 429' });
+  assert.deepStrictEqual(attempted, ['ko', 'en']);
+  assert.deepStrictEqual(Array.from(result.pendingLangs), ['en', 'ja']);
+  const renderer = loadRenderer(['ko', 'en', 'ja']);
+  const file = { translationOptions: { method: 'claude', targetLangs: ['ko', 'en', 'ja'] } };
+  renderer.applyTranslationResult(file, result);
+  file.retryTranslation = true;
+  assert.deepStrictEqual(Array.from(renderer.translationRequest(file, input, 'claude', 'auto').targetLangs), [
+    'en',
+    'ja',
+  ]);
+
+  // Several languages failed for other reasons: every one is tried, and the first reason goes along.
+  result = await run(['ko', 'en'], {
+    ko: 'TRANSLATION_PASSTHROUGH: 1/1 segments were left untranslated',
+    en: 'EMPTY_TRANSLATION: Missing translated dialogue',
+  });
+  assert.deepStrictEqual(attempted, ['ko', 'en']);
+  assert.match(result.error, /^All target languages failed: ko, en \(ko: TRANSLATION_PASSTHROUGH/);
+  assert.deepStrictEqual(Object.keys(result.errors), ['ko', 'en']);
+
+  // A partial run keeps each reason, and only the failed language is pending.
+  result = await run(['ko', 'en'], { en: 'EMPTY_TRANSLATION: Missing translated dialogue' });
+  assert.strictEqual(result.success, true);
+  assert.deepStrictEqual({ ...result.errors }, { en: 'EMPTY_TRANSLATION: Missing translated dialogue' });
+  assert.deepStrictEqual(Array.from(result.pendingLangs), ['en']);
+
+  // The log explains the codes in every interface language.
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    logs.currentUiLang = lang;
+    for (const raw of [
+      'AUTH_FAILED: Claude (HTTP 401)',
+      'All target languages failed: ko, en (ko: AUTH_FAILED: Claude)',
+    ]) {
+      const text = logs.getLocalizedError(raw);
+      assert.strictEqual(text, I18N[lang].errorTranslationAuth.replace('{provider}', 'Claude'), `${lang}: ${raw}`);
+    }
+    assert.strictEqual(
+      logs.getLocalizedError('NETWORK_OFFLINE: MyMemory could not be reached (ENOTFOUND)'),
+      I18N[lang].errorTranslationNetwork
+    );
+    assert.strictEqual(
+      logs.getLocalizedError('All target languages failed: ko, en (ko: TRANSLATION_PASSTHROUGH: 1/1 segments)'),
+      I18N[lang].errorTranslationPassthrough
+    );
+    assert.match(I18N[lang].translationLangsSucceeded, /\{done\}/);
+  }
+  fs.rmSync(input);
+  console.log('[FailureReasons] per-language reasons kept, fatal errors stop the job, retry covers unfinished (ok)');
+}
+
+async function runQuotesAndLineBreaks(dir) {
+  const translator = quietTranslator();
+  for (const [raw, expected] of [
+    ['"Run!"', 'Run!'],
+    ['「はい」', 'はい'],
+    ['“Go”', 'Go'],
+    ['彼は「はい」', '彼は「はい」'],
+    ['『ONE PIECE』を見た', '『ONE PIECE』を見た'],
+    ["the boys'", "the boys'"],
+    ["'Cause I said so", "'Cause I said so"],
+    ['He said "go"', 'He said "go"'],
+    ['"One" and "two"', '"One" and "two"'],
+    ['「はい」と「いいえ」', '「はい」と「いいえ」'],
+    ['  "', '"'],
+  ]) {
+    assert.strictEqual(translator.sanitizeTranslationText(raw), expected, raw);
+  }
+  const deepl = quietTranslator({ deepl: 'key' });
+  deepl.deeplTranslator = { translateText: async () => ({ text: '彼は「はい」' }) };
+  assert.strictEqual(await deepl.translateWithDeepL('He said yes', 'JA'), '彼は「はい」');
+
+  // A translation with a blank line inside still makes one SRT block per cue.
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async (texts) => texts.map((_, index) => `첫 줄 ${index}\n\n둘째 줄 ${index}`);
+  const input = path.join(dir, 'cues.srt');
+  const output = path.join(dir, 'cues.ko.srt');
+  fs.writeFileSync(input, '1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n');
+  await translator.translateSRTFile(input, output, 'claude', 'ko');
+  const blocks = fs
+    .readFileSync(output, 'utf8')
+    .trim()
+    .split(/\n[ \t]*\n/);
+  assert.strictEqual(blocks.length, 2);
+  assert.ok(
+    blocks.every((block) => /-->/.test(block) && /첫 줄 \d 둘째 줄 \d/.test(block)),
+    blocks.join('|')
+  );
+  fs.rmSync(input);
+  fs.rmSync(output);
+  console.log('[QuotesAndLines] only a wrapping quote pair is removed; one block per translated cue (ok)');
+}
+
+async function runPromptsAndModelLists() {
+  // The default prompt no longer says "never use English" when English is the target.
+  assert.doesNotMatch(Translator.DEFAULT_SYSTEM_PROMPT, /never use English/);
+  const translator = quietTranslator({ openai: 'sk-test', translationPrompt: Translator.DEFAULT_SYSTEM_PROMPT });
+  const prompts = [];
+  translator.callLLM = async (_provider, { system, user }) => {
+    prompts.push({ system, user });
+    return { content: JSON.stringify({ translations: ['하나'] }) };
+  };
+  await translator.translateContextAwareBatch(['one'], 'chatgpt', 'ko', 'ja');
+  assert.doesNotMatch(prompts[0].system, /translation instructions/, 'the default prompt is not appended to JSON');
+  assert.match(prompts[0].user, /lines from Japanese \(日本語\) to Korean/, 'the chosen source language is named');
+  await translator.translateContextAwareBatch(['two'], 'chatgpt', 'ko', 'auto');
+  assert.match(prompts[1].user, /^Translate the following subtitle lines to Korean/);
+
+  const originalGet = axios.get;
+  try {
+    const pages = {
+      gemini: [
+        {
+          models: [{ name: 'models/gemini-4-carbon', supportedGenerationMethods: ['generateContent'] }],
+          nextPageToken: 't2',
+        },
+        { models: [{ name: 'models/gemini-4-neon', supportedGenerationMethods: ['generateContent'] }] },
+      ],
+      anthropic: [
+        { data: [{ id: 'claude-opus-5-5' }], has_more: true, last_id: 'claude-opus-5-5' },
+        { data: [{ id: 'claude-haiku-5-5' }], has_more: false, last_id: 'claude-haiku-5-5' },
+      ],
+      openai: [
+        {
+          data: [
+            'gpt-6.2-sol',
+            'o4-mini',
+            'chatgpt-4o-latest',
+            'text-embedding-3-large',
+            'gpt-4o-mini-tts',
+            'whisper-1',
+          ]
+            .concat(['dall-e-3', 'omni-moderation-latest', 'gpt-realtime', 'gpt-4o-transcribe', 'gpt-image-1'])
+            .map((id) => ({ id })),
+        },
+      ],
+    };
+    const requests = [];
+    for (const [format, baseUrl, expected] of [
+      ['gemini', 'https://g.test/v1beta', ['gemini-4-carbon', 'gemini-4-neon']],
+      ['anthropic', 'https://a.test/v1', ['claude-haiku-5-5', 'claude-opus-5-5']],
+      ['openai', 'https://api.openai.com/v1', ['chatgpt-4o-latest', 'gpt-6.2-sol', 'o4-mini']],
+    ]) {
+      requests.length = 0;
+      axios.get = async (_url, { params }) => {
+        requests.push(params);
+        return { data: pages[format][requests.length - 1] };
+      };
+      assert.deepStrictEqual(await translator.listModels({ format, label: format, apiKey: 'k', baseUrl }), expected);
+      if (format === 'gemini')
+        assert.deepStrictEqual(requests, [{ pageSize: 1000 }, { pageSize: 1000, pageToken: 't2' }]);
+      if (format === 'anthropic')
+        assert.deepStrictEqual(requests, [{ limit: 1000 }, { limit: 1000, after_id: 'claude-opus-5-5' }]);
+    }
+  } finally {
+    axios.get = originalGet;
+  }
+  console.log('[PromptsAndModels] prompt wording, source language, chat-only and paged model lists (ok)');
+}
+
+module.exports = async function runTranslationFailureTests() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-translation-failures-'));
+  // The translator logs every failed attempt: keep the test output to the result lines.
+  const error = console.error;
+  const warn = console.warn;
+  console.error = console.warn = () => {};
+  try {
+    await runChosenEngineIsNeverSwapped();
+    await runOfflineStopsAtOnce();
+    await runMyMemoryLengthIsNotQuota();
+    await runSpokenLanguageTargetIsCopied(dir);
+    await runFailureReasonsReachTheUser(dir);
+    await runQuotesAndLineBreaks(dir);
+    await runPromptsAndModelLists();
+  } finally {
+    console.error = error;
+    console.warn = warn;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+if (require.main === module) {
+  module.exports().then(
+    () => console.log('Translation failure tests passed.'),
+    (err) => {
+      console.error(err);
+      process.exit(1);
+    }
+  );
+}
