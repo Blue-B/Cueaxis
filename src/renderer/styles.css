@@ -4663,7 +4663,7 @@ button.wiz-row:hover {
   color: var(--success-text);
 }
 .about-note.is-newer {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .about-check {
