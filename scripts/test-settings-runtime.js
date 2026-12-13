@@ -54,6 +54,7 @@ async function testModels() {
         assert.ok(request.url.endsWith('/chat/completions'));
         assert.ok(!('max_tokens' in request.body), `${model}: official OpenAI takes max_completion_tokens`);
         // The model pages (2026-12-13): gpt-6.2-astra/sol and gpt-6.1-sol reject effort "none"; the others accept it.
+        // Every preset has its rule: one added later without a rule fails here.
         const effort = {
           'gpt-6.2-astra': 'low',
           'gpt-6.2-sol': 'low',
@@ -63,26 +64,23 @@ async function testModels() {
           'gpt-6-sol': 'none',
           'gpt-5.6-sol': 'none',
         }[model];
+        assert.ok(effort, `${model}: a preset needs its reasoning rule`);
         assert.strictEqual(request.body.reasoning_effort, effort, model);
         assert.strictEqual(request.body.max_completion_tokens, effort === 'low' ? 4096 : 100, model);
       } else if (format === 'gemini') {
         assert.ok(request.url.endsWith(`/models/${model}:generateContent`), model);
+        // Every preset thinks at level low; Gemini 4 gets the 32,768 output limit Google asks for.
         assert.deepStrictEqual(
           request.body.generationConfig,
-          { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } },
+          { maxOutputTokens: model.startsWith('gemini-4-') ? 32768 : 4096, thinkingConfig: { thinkingLevel: 'low' } },
           model
         );
       } else {
         assert.ok(request.url.endsWith('/messages'));
-        // Claude 5.5 and Fable cannot turn thinking off: never send thinking:{type:"disabled"}.
+        // Every preset thinks by default: never send thinking:{type:"disabled"}; ask for low effort with room for it.
         assert.ok(!('thinking' in request.body), `${model}: no thinking field`);
-        if (/^claude-(?:opus-5-5|sonnet-5-5|haiku-5-5|fable-5)/.test(model)) {
-          assert.strictEqual(request.body.max_tokens, 4096, model);
-          assert.strictEqual(request.body.output_config.effort, 'low', model);
-        } else {
-          assert.strictEqual(request.body.max_tokens, 100, model);
-          assert.ok(!('output_config' in request.body), model);
-        }
+        assert.strictEqual(request.body.max_tokens, 4096, model);
+        assert.deepStrictEqual(request.body.output_config, { effort: 'low' }, model);
       }
     }
     // Dated snapshots and suffixes follow their id; an official model the table does not know sends no effort but
@@ -106,30 +104,78 @@ async function testModels() {
       assert.strictEqual(request.body.max_completion_tokens, tokens, model);
       assert.ok(!('max_tokens' in request.body) && !('temperature' in request.body), model);
     }
-    // The key test: a 200 whose text is empty because the budget ran out (finish_reason "length") proves the key and
-    // model work; an empty 200 that finished normally still does not.
-    for (const [finishReason, valid] of [
-      ['length', true],
-      ['stop', false],
+    // Claude and Gemini ids the rules do not know: on the official endpoint room for thinking but no effort or
+    // thinking field; on a compatible server the request stays as typed. Snapshots and Mythos ids follow the rules.
+    for (const [format, baseUrl, model, expected] of [
+      ['anthropic', 'https://api.anthropic.com/v1', 'claude-opus-5-20270101', { max_tokens: 4096, effort: 'low' }],
+      ['anthropic', 'https://api.anthropic.com/v1', 'claude-mythos-5-2', { max_tokens: 4096, effort: 'low' }],
+      ['anthropic', 'https://api.anthropic.com/v1', 'claude-mythos-preview', { max_tokens: 4096, effort: 'low' }],
+      ['anthropic', 'https://api.anthropic.com/v1', 'claude-opus-4-8', { max_tokens: 4096 }],
+      ['anthropic', 'https://proxy.example.test/v1', 'claude-opus-4-8', { max_tokens: 100 }],
+      ['anthropic', 'https://proxy.example.test/v1', 'my-own-model', { max_tokens: 100 }],
+      ['anthropic', 'https://proxy.example.test/v1', 'claude-sonnet-5', { max_tokens: 4096, effort: 'low' }],
     ]) {
-      const checker = new Translator();
-      checker.apiKeys = { ...checker.apiKeys, openai: 'sk-test', openaiModel: 'gpt-7-nova' };
-      checker.logError = () => {};
-      axios.post = async (url, body) => {
-        request = { url, body };
-        return { data: { choices: [{ message: { content: '' }, finish_reason: finishReason }] } };
-      };
-      const error = console.error;
-      console.error = () => {};
-      let results;
-      try {
-        results = await checker.validateApiKeys();
-      } finally {
-        console.error = error;
+      await translator.callLLM({ format, baseUrl, model, apiKey: 'synthetic' }, { user: 'Hello.', maxTokens: 100 });
+      assert.strictEqual(request.body.max_tokens, expected.max_tokens, `${baseUrl} ${model}`);
+      assert.deepStrictEqual(
+        request.body.output_config,
+        expected.effort ? { effort: expected.effort } : undefined,
+        `${baseUrl} ${model}`
+      );
+    }
+    for (const [baseUrl, model, expected] of [
+      ['https://generativelanguage.googleapis.com/v1beta', 'gemini-flash-latest', { maxOutputTokens: 4096 }],
+      ['https://generativelanguage.googleapis.com/v1beta', 'gemini-2.5-flash-lite', { maxOutputTokens: 4096 }],
+      ['https://gemini-proxy.example.test/v1beta', 'gemini-flash-latest', { maxOutputTokens: 100 }],
+      [
+        'https://generativelanguage.googleapis.com/v1beta',
+        'gemini-4-hydrogen-preview-12-2026',
+        { maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'low' } },
+      ],
+    ]) {
+      await translator.callLLM(
+        { format: 'gemini', baseUrl, model, apiKey: 'synthetic' },
+        { user: 'Hello.', maxTokens: 100 }
+      );
+      assert.deepStrictEqual(request.body.generationConfig, expected, `${baseUrl} ${model}`);
+    }
+    // The key test: a 200 whose text is empty because the budget ran out (finish_reason "length", stop_reason
+    // "max_tokens", finishReason "MAX_TOKENS") proves the key and model work; an empty 200 that finished normally does
+    // not.
+    const emptyAnswers = {
+      openai: (reason) => ({ choices: [{ message: { content: '' }, finish_reason: reason }] }),
+      anthropic: (reason) => ({ content: [{ type: 'thinking', thinking: '' }], stop_reason: reason }),
+      gemini: (reason) => ({
+        candidates: [{ content: { parts: [{ thought: true, text: '...' }] }, finishReason: reason }],
+      }),
+    };
+    for (const [resultKey, format, keys, limitReason, normalReason] of [
+      ['openai', 'openai', { openai: 'sk-test', openaiModel: 'gpt-7-nova' }, 'length', 'stop'],
+      ['claude', 'anthropic', { claude: 'c-test', claudeModel: 'claude-opus-5' }, 'max_tokens', 'end_turn'],
+      ['gemini', 'gemini', { gemini: 'g-test', geminiModel: 'gemini-4-carbon' }, 'MAX_TOKENS', 'STOP'],
+    ]) {
+      for (const [finishReason, valid] of [
+        [limitReason, true],
+        [normalReason, false],
+      ]) {
+        const checker = new Translator();
+        checker.apiKeys = { ...checker.apiKeys, ...keys };
+        checker.logError = () => {};
+        axios.post = async (url, body) => {
+          request = { url, body };
+          return { data: emptyAnswers[format](finishReason) };
+        };
+        const error = console.error;
+        console.error = () => {};
+        let results;
+        try {
+          results = await checker.validateApiKeys();
+        } finally {
+          console.error = error;
+        }
+        assert.strictEqual(results[resultKey], valid, `${format} ${finishReason}`);
+        assert.strictEqual(Boolean(results.failures[resultKey]), !valid, `${format} ${finishReason}`);
       }
-      assert.strictEqual(results.openai, valid, finishReason);
-      assert.strictEqual(Boolean(results.failures.openai), !valid, finishReason);
-      assert.strictEqual(request.body.max_completion_tokens, 4096, 'the key test leaves room for reasoning too');
     }
     axios.post = async (url, body) => {
       request = { url, body };

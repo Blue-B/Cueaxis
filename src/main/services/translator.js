@@ -297,12 +297,15 @@ function stripWrappingQuotes(text, source = '') {
 }
 
 // 공식 OpenAI와 OpenAI 호환 서버는 받는 파라미터가 달라서 호스트로 갈라준다.
-function isOfficialOpenAI(baseUrl) {
+function isOfficialHost(baseUrl, host) {
   try {
-    return new URL(baseUrl).host.toLowerCase() === 'api.openai.com';
+    return new URL(baseUrl).host.toLowerCase() === host;
   } catch (_err) {
     return false;
   }
+}
+function isOfficialOpenAI(baseUrl) {
+  return isOfficialHost(baseUrl, 'api.openai.com');
 }
 
 // The first-run setup remembers which models it is downloading, so a restart returns to that step.
@@ -1031,8 +1034,12 @@ class EnhancedSubtitleTranslator {
     if (!provider.baseUrl) throw new Error(`${provider.label} base URL is not configured.`);
 
     if (provider.format === 'anthropic') {
-      // Opus/Sonnet/Haiku 5.5 and Fable think adaptively and cannot switch thinking off: ask for low effort.
-      const alwaysThinking = /^claude-(?:opus-5-5|sonnet-5-5|haiku-5-5|fable-5)(?:-|$)/.test(provider.model);
+      // These think by default (Fable and Mythos always; Opus/Sonnet 5 and 5.5 and Haiku 5.5 unless turned off), and
+      // thinking counts toward max_tokens: ask for low effort and leave room for the thinking.
+      const thinksByDefault = /^claude-(?:opus-5|sonnet-5|haiku-5-5|fable-5|mythos)(?:-|$)/.test(provider.model);
+      // A Claude id these rules do not know (from the live list) gets the room but no effort field, which older models
+      // may reject. Compatible servers keep the plain request for such ids.
+      const officialUnknown = !thinksByDefault && isOfficialHost(provider.baseUrl, 'api.anthropic.com');
       const response = await axios.post(
         `${provider.baseUrl}/messages`,
         {
@@ -1040,8 +1047,8 @@ class EnhancedSubtitleTranslator {
           system,
           messages: [{ role: 'user', content: user }],
           // Recent Claude models reject non-default sampling parameters.
-          max_tokens: alwaysThinking ? Math.max(4096, maxTokens) : maxTokens,
-          ...(alwaysThinking ? { output_config: { effort: 'low' } } : {}),
+          max_tokens: thinksByDefault || officialUnknown ? Math.max(4096, maxTokens) : maxTokens,
+          ...(thinksByDefault ? { output_config: { effort: 'low' } } : {}),
         },
         {
           headers: {
@@ -1060,15 +1067,25 @@ class EnhancedSubtitleTranslator {
     }
 
     if (provider.format === 'gemini') {
+      // Gemini 3 and 4 think and take thinkingLevel; Google asks for an output limit of at least 32,768 on Gemini 4
+      // (fewer tokens come from the lower thinking level). An id outside these on the official endpoint (a -latest
+      // alias) gets room for thinking but no thinkingConfig, which 2.5 models reject.
+      const thinkingLevelModel = /^gemini-[34][.-]/.test(provider.model);
+      const generationConfig = thinkingLevelModel
+        ? {
+            maxOutputTokens: Math.max(/^gemini-4-/.test(provider.model) ? 32768 : 4096, maxTokens),
+            thinkingConfig: { thinkingLevel: 'low' },
+          }
+        : isOfficialHost(provider.baseUrl, 'generativelanguage.googleapis.com')
+          ? { maxOutputTokens: Math.max(4096, maxTokens) }
+          : { maxOutputTokens: maxTokens };
       const response = await axios.post(
         `${provider.baseUrl}/models/${encodeURIComponent(provider.model)}:generateContent`,
         {
           system_instruction: { parts: [{ text: system }] },
           contents: [{ parts: [{ text: user }] }],
           // Gemini 3.8 removes sampling controls; leave defaults on older models too.
-          generationConfig: /^gemini-[34][.-]/.test(provider.model)
-            ? { maxOutputTokens: Math.max(4096, maxTokens), thinkingConfig: { thinkingLevel: 'low' } }
-            : { maxOutputTokens: maxTokens },
+          generationConfig,
         },
         {
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': provider.apiKey },
@@ -2192,9 +2209,10 @@ ${lines}`;
           temperature: 0,
           timeout: 10000,
         });
-        // 빈 본문을 돌려주는 프록시/만료 키는 유효로 처리하지 않는다. An OpenAI-format 200 that is empty because the
-        // tiny budget ran out (finish_reason "length", e.g. spent on reasoning) still proves the key and model work.
-        const budgetRanOut = provider.format === 'openai' && ping?.finishReason === 'length';
+        // 빈 본문을 돌려주는 프록시/만료 키는 유효로 처리하지 않는다. A 200 that is empty because the tiny budget ran
+        // out (spent on reasoning) still proves the key and model work.
+        const budgetReason = { openai: 'length', anthropic: 'max_tokens', gemini: 'MAX_TOKENS' }[provider.format];
+        const budgetRanOut = !!budgetReason && ping?.finishReason === budgetReason;
         if (!budgetRanOut && (!ping || !ping.content || !ping.content.trim())) {
           throw new Error('Empty response from provider');
         }
