@@ -308,9 +308,13 @@ async function runDownload() {
   const paths = updatePaths(target.appDir, release.version);
   let retryDelay = 0;
   try {
-    // The app quit (or died) while extracting: the verified zip is still inside the unfinished folder.
+    // The app quit (or died) while extracting: the verified zip is still inside the unfinished folder. The files
+    // extracted before that go now, so they do not count against the disk space the extraction needs.
     const parkedZip = path.join(paths.partial, 'update.zip');
-    if (!fs.existsSync(paths.zip) && fs.existsSync(parkedZip)) fs.renameSync(parkedZip, paths.zip);
+    if (!fs.existsSync(paths.zip) && fs.existsSync(parkedZip)) {
+      fs.renameSync(parkedZip, paths.zip);
+      fs.rmSync(paths.partial, { recursive: true, force: true });
+    }
     let downloaded = 0;
     try {
       downloaded = fs.statSync(paths.zip).size;

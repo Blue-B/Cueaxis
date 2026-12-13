@@ -1339,8 +1339,22 @@ async function runAppUpdaterTests() {
     clearTimer();
     fs.mkdirSync(`${appDir}.update-2.7.1.partial`);
     fs.writeFileSync(path.join(`${appDir}.update-2.7.1.partial`, 'update.zip'), zip);
+    // Files half extracted before the quit are removed before the disk space check, which they would fail.
+    const halfExtracted = path.join(`${appDir}.update-2.7.1.partial`, 'Cueaxis.exe');
+    fs.writeFileSync(halfExtracted, 'half');
     files.delete(`/v2.7.1/${newerName}`);
-    await updater.runDownload();
+    const statfsSync = fs.statfsSync;
+    let staleAtSpaceCheck;
+    fs.statfsSync = (...args) => {
+      staleAtSpaceCheck ??= fs.existsSync(halfExtracted);
+      return statfsSync(...args);
+    };
+    try {
+      await updater.runDownload();
+    } finally {
+      fs.statfsSync = statfsSync;
+    }
+    assert.strictEqual(staleAtSpaceCheck, false, 'the stale folder is gone before the space check');
     assert.strictEqual(updater._updater.status.state, 'ready', statuses.join(','));
     assert.ok(!fs.existsSync(`${appDir}.update-2.7.1.partial`) && !fs.existsSync(`${appDir}.update-2.7.1.zip`));
     console.log(
