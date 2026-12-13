@@ -196,6 +196,13 @@ async function runVulkanChoiceIsKept(source, realRequire) {
     await api.translateLocal('Next.', 'ko', 'vulkan', 'mt3-1.8b');
     if (vulkanMissing) {
       assert.deepStrictEqual(requested, ['vulkan', false], 'no Vulkan binary: CPU, and the CPU model is reused');
+      // The failure is remembered for Vulkan only: the automatic choice (CUDA) still tries the GPU, and Vulkan again
+      // goes straight to the CPU.
+      await api.translateLocal('Hello.', 'ko', 'auto', 'mt3-1.8b');
+      assert.ok(![false, 'vulkan'].includes(requested.at(-1)), `auto after a Vulkan failure: ${requested}`);
+      const before = requested.length;
+      await api.translateLocal('Hello.', 'ko', 'vulkan', 'mt3-1.8b');
+      assert.deepStrictEqual(requested.slice(before), [false], 'Vulkan is not tried again');
     } else {
       assert.deepStrictEqual(requested, ['vulkan'], 'Vulkan is requested and the loaded model reused');
       await api.translateLocal('Hello.', 'ko', 'auto', 'mt3-1.8b');
