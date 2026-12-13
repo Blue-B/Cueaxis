@@ -2135,13 +2135,21 @@ async function run() {
         dashes: document.getElementById('speakerDashesLabel').textContent,
         searchLabels: ['historySearch', 'settingsSearch'].map((id) => document.getElementById(id).ariaLabel),
         toast: document.querySelector('.toast-notification')?.getAttribute('role'),
+        // Wispy on every toast, its pose by the kind of message, and a labelled close button.
+        toastPoses: [undefined, 'success', 'warn', 'error']
+          .map((tone) => {
+            showToast('x', { tone });
+            return document.querySelector('.toast-notification .wispy').dataset.pose;
+          })
+          .join(),
+        toastClose: document.querySelector('.toast-notification .toast-close').ariaLabel,
         locales: ['ko', 'en', 'ja', 'zh', 'pl'].map((lang) => [
           I18N[lang].appearanceSystem,
           I18N[lang].setAppearanceHelp,
           I18N[lang].speakerDashesLabel,
         ]),
       };
-      document.querySelector('.toast-notification')?.remove();
+      document.querySelector('.toast-notification .toast-close').click();
       // "A new version is available" in the darker coral every other coral text uses (contrast in the light theme).
       const note = document.getElementById('latestVersionNote');
       const noteClass = note.className;
@@ -2160,11 +2168,17 @@ async function run() {
       words.dashes.includes('experimental') ||
       words.searchLabels.join() !== 'Search,Search settings' ||
       words.toast !== 'status' ||
+      words.toastPoses !== 'idle,done,error,error' ||
+      words.toastClose !== 'Close' ||
       !words.newerColour ||
       !/key/.test(words.customHint) ||
       words.locales.some((texts) => /Windows|\(|（/.test(texts.join(' ')))
     )
       fail(`Wording or labels wrong: ${JSON.stringify(words)}`);
+    // Well before the five seconds after which a toast leaves by itself.
+    await w
+      .waitForFunction(() => !document.querySelector('.toast-notification'), null, { timeout: 3000 })
+      .catch(() => fail('The close button did not close the toast'));
     ok(
       'Labels: "Match system" in five locales, no "(experimental)" twice, localized search labels, toast role, About coral, custom provider key hint'
     );

@@ -3135,36 +3135,40 @@ textarea:focus-visible {
 .sheet-sm {
   padding-top: 24px;
 }
-.toast-notification.is-error {
+/* Every toast shows Wispy (its pose says what kind of message it is) and a small close button. */
+.toast-notification {
   padding-left: 8px;
+  padding-right: 8px;
 }
-.toast-notification.is-error .wispy {
+.toast-notification .wispy {
   animation: none;
   width: 60px;
 }
-/* What kind of message it is: a green tick for "done", an amber mark for a warning (errors show Wispy). */
-.toast-mark {
-  display: grid;
-  place-items: center;
+.toast-notification button {
   flex: none;
-  width: 22px;
-  height: 22px;
-  margin-left: -4px;
-  border-radius: 50%;
-  color: var(--text);
-  font-weight: 700;
-  line-height: 1;
+  white-space: nowrap;
 }
-.toast-mark .icon {
+.toast-notification .toast-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-left: -4px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+}
+.toast-notification .toast-close:hover,
+.toast-notification .toast-close:focus-visible {
+  background: color-mix(in srgb, var(--bg-window) 18%, transparent);
+  opacity: 1;
+}
+.toast-close .icon {
   width: 14px;
   height: 14px;
-  stroke-width: 3;
-}
-.toast-notification.is-success .toast-mark {
-  background: var(--success);
-}
-.toast-notification.is-warn .toast-mark {
-  background: var(--warning);
 }
 .toast-notification.is-leaving {
   opacity: 0;

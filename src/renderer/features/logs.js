@@ -49,8 +49,11 @@ function toastDuration(message, tone) {
   return Math.min(12000, Math.max(5000, reading));
 }
 
+// Wispy shows what kind of message a toast is, the same character for every kind.
+const TOAST_POSES = { success: 'done', warn: 'error', error: 'error' };
+
 // Toast notification (토스트 알림). options.tone: 'success' | 'warn' | 'error' marks what kind of message it is.
-// eslint-disable-next-line no-unused-vars -- shared classic-script API used by providers.js, settings.js, processing.js and progress.js
+// Shared classic-script API used by providers.js, settings.js, processing.js and progress.js.
 function showToast(message, options = {}) {
   // 기존 토스트 제거
   const existingToast = document.querySelector('.toast-notification');
@@ -59,18 +62,8 @@ function showToast(message, options = {}) {
   const toast = document.createElement('div');
   toast.className = 'toast-notification';
   toast.setAttribute('role', 'status'); // read out by screen readers
-  if (options.tone === 'error') {
-    toast.classList.add('is-error');
-    toast.appendChild(wispyElement('error', 'wispy-xs'));
-  } else if (options.tone === 'success' || options.tone === 'warn') {
-    toast.classList.add(`is-${options.tone}`);
-    const mark = document.createElement('span');
-    mark.className = 'toast-mark';
-    mark.setAttribute('aria-hidden', 'true');
-    if (options.tone === 'warn') mark.textContent = '!';
-    else mark.innerHTML = '<svg class="icon"><use href="#i-check" /></svg>';
-    toast.appendChild(mark);
-  }
+  if (TOAST_POSES[options.tone]) toast.classList.add(`is-${options.tone}`);
+  toast.appendChild(wispyElement(TOAST_POSES[options.tone] || 'idle', 'wispy-xs'));
   const text = document.createElement('span');
   text.textContent = message;
   toast.appendChild(text);
@@ -84,6 +77,14 @@ function showToast(message, options = {}) {
     };
     toast.appendChild(btn);
   }
+  // It goes away by itself; the small close button is for closing it sooner.
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.title = (I18N[currentUiLang] || I18N.ko).coachClose;
+  close.setAttribute('aria-label', close.title);
+  close.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>';
+  toast.appendChild(close);
 
   document.body.appendChild(toast);
   // The log can open, close or change height while the toast shows (a resize refits it): keep following it.
@@ -102,6 +103,7 @@ function showToast(message, options = {}) {
   };
   toast.addEventListener('mouseenter', () => clearTimeout(timer));
   toast.addEventListener('mouseleave', () => leaveAfter(1500));
+  close.onclick = () => leaveAfter(0);
   leaveAfter(toastDuration(message, options.tone));
 }
 
