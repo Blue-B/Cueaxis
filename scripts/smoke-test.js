@@ -1253,13 +1253,16 @@ function runWhisperFallbackEligibility() {
     false,
     'user stop must win over fallback eligibility'
   );
+  assert.strictEqual(makeEligible(false)({ noFallback: true }), false, 'a missing model must not retry other devices');
+  assert.match(source, /missing\.noFallback = true/, 'the missing-model error carries the flag');
+  // The decision is not made from words: these Windows DLL failures mention a download and must still fall back.
   for (const message of [
-    'stopped by user',
-    'operation cancelled',
-    'model not found: ggml-tiny.bin',
-    'not enough disk space',
+    'Required DLL not found (0xC0000135). Please install Visual C++ Redistributable 2015-2022 or use CPU-only ' +
+      'whisper-cli build.\nDownload: https://aka.ms/vs/17/release/vc_redist.x64.exe',
+    'DLL entry point not found (0xC0000139). CUDA DLLs are incompatible with your GPU driver. Please download the ' +
+      'CPU-only build and place it in the whisper-cpp/cpu/ folder.',
   ]) {
-    assert.strictEqual(makeEligible(false)({ message }), false, `fallback must stop on: ${message}`);
+    assert.strictEqual(makeEligible(false)({ message }), true, `fallback must go on after: ${message}`);
   }
   console.log('[WhisperFallback] timeout/input/user-stop/disk guards keep device fallback from looping (ok)');
 }

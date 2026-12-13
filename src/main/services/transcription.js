@@ -3764,13 +3764,13 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
       // 모델 경로 (분할 처리에서도 필요하므로 먼저 선언)
       const modelPath = getGgmlModelPath(model);
       if (!fs.existsSync(modelPath)) {
-        return reject(
-          new Error(
-            `[ERROR] Model not found: ${model}\n` +
-              `Expected path: ${modelPath}\n\n` +
-              `Please download the GGML model file.`
-          )
+        const missing = new Error(
+          `[ERROR] Model not found: ${model}\n` +
+            `Expected path: ${modelPath}\n\n` +
+            `Please download the GGML model file.`
         );
+        missing.noFallback = true; // another device needs the same file
+        return reject(missing);
       }
 
       // 긴 무음을 건너는 큐 확인: 클립도 같은 모델·장치로 받아쓴다(파일 하나에 상한 하나).
@@ -4323,15 +4323,12 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
   return extraction;
 }
 
+// Decided by flags, not by words in the message: the 0xC0000135 and 0xC0000139 texts mention a download and must
+// still fall back from CUDA. A stop is isUserStopped; a missing model is flagged noFallback where it is raised.
 function isWhisperFallbackEligible(error) {
   if (isUserStopped) return false;
-  const message = String(error?.message || error).toLowerCase();
   // 타임아웃까지 폴백하면 긴 영상이 장치마다 타임아웃을 다시 돌아 몇 시간이 더 든다.
-  return (
-    !error?.inputError &&
-    !error?.timedOut &&
-    !/stopped|cancelled|canceled|model not found|unknown model|download|not enough disk/.test(message)
-  );
+  return !error?.inputError && !error?.timedOut && !error?.noFallback;
 }
 
 async function extractSingleFile(filePath, model, language, device, srtOutputOverride = null) {
