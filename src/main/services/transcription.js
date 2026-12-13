@@ -500,6 +500,9 @@ let translator = new EnhancedSubtitleTranslator();
 // 앱이 spawn한 자식 프로세스 PID 집합 — 정리 시 이미지명(taskkill /IM) 대신
 // 이 PID들만 골라 종료한다. /IM은 같은 이름의 타 앱(OBS 등)까지 죽인다(P1-6).
 let childProcessIds = new Set();
+// Archive extraction of a model install (speaker marks, Sync, Cohere). A job's cleanup and Stop leave these alone: they
+// belong to another flow, which ends them through its own cancel. Only quit kills them (killInstallProcesses).
+const installProcessIds = new Set();
 
 // ===== Download cancellation state (모델 다운로드 취소 관리) =====
 let activeDownloads = new Set(); // { controller, writer, destPath, cancelled }
@@ -511,6 +514,12 @@ const cancelledModelKeys = new Set();
 // Models page keeps going, and a job waiting for it only stops waiting (stopWaiters).
 const jobDownloadKeys = new Set();
 const stopWaiters = new Set();
+// Model keys the user also asked for on the Models page (Get, the Sync card). Stop never cancels these, even when a
+// job started the download.
+const userDownloadKeys = new Set();
+// Speech model downloads in flight, one per model: a job and the Models page asking for the same model share it
+// instead of writing the same .partial twice.
+const modelDownloadPromises = new Map();
 
 // Hugging Face LFS metadata is pinned so chunked/proxy responses can be checked
 // without trusting Content-Length. `large` is the upstream large-v1 filename.
@@ -696,7 +705,8 @@ function cancelModelDownload(modelKey) {
 
 function cancelJobDownloads() {
   let cancelled = false;
-  for (const modelKey of jobDownloadKeys) cancelled = cancelModelDownload(modelKey) || cancelled;
+  for (const modelKey of jobDownloadKeys)
+    if (!userDownloadKeys.has(modelKey)) cancelled = cancelModelDownload(modelKey) || cancelled;
   if (cancelled) sendToRenderer('output-update', 'Model download cancelled\n');
   for (const waiter of stopWaiters) waiter();
 }
@@ -1082,9 +1092,9 @@ function resolveDevice(requestedDevice, basePath) {
 // 앱이 spawn한 자식 프로세스 PID만 골라 종료한다 (이미지명 /IM 킬은 같은 이름의
 // 타 앱까지 죽이므로 사용하지 않는다). Windows에서는 taskkill /PID /T 로 자식 트리를
 // 함께 종료한다.
-function killTrackedChildProcesses() {
-  const ids = [...childProcessIds];
-  childProcessIds.clear();
+function killTrackedChildProcesses(trackedIds = childProcessIds) {
+  const ids = [...trackedIds];
+  trackedIds.clear();
   for (const pid of ids) {
     try {
       if (process.platform === 'win32') {
@@ -1134,6 +1144,7 @@ function forceMemoryCleanup(_device, isFileTransition = false) {
 }
 
 // ===== Update Checker (업데이트 알림) =====
+let processTempDir = null; // Linux/macOS: the private temp folder of this process when userData is not ASCII
 function getSafeTempDir() {
   // 1순위: 앱 실행 경로 내 temp (대부분 영어 경로)
   const basePath = app.isPackaged ? path.dirname(process.execPath) : SOURCE_ROOT;
@@ -1149,8 +1160,24 @@ function getSafeTempDir() {
     }
   }
 
+  // Linux/macOS: never the shared /tmp/Cueaxis/temp, where another local user can create the folder first, read the
+  // audio and plant links. This user's userData/temp when ASCII, else one private (0700) folder per process.
+  if (process.platform !== 'win32') {
+    const userDataTemp = path.join(app.getPath('userData'), 'temp');
+    if (isAsciiPath(userDataTemp)) {
+      try {
+        fs.mkdirSync(userDataTemp, { recursive: true, mode: 0o700 });
+        return userDataTemp;
+      } catch (e) {
+        console.warn('[Temp] Failed to create userData temp dir, using a private one:', e.message);
+      }
+    }
+    processTempDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'Cueaxis-'));
+    return processTempDir;
+  }
+
   // 2순위: 사용자별 ASCII 경로(Windows) 또는 OS temp
-  const asciiUserData = process.platform === 'win32' ? getAsciiUserDataDir() : null;
+  const asciiUserData = getAsciiUserDataDir();
   let fallbackTemp = asciiUserData ? path.join(asciiUserData, 'temp') : path.join(os.tmpdir(), 'Cueaxis', 'temp');
   try {
     fs.mkdirSync(fallbackTemp, { recursive: true });
@@ -1159,6 +1186,39 @@ function getSafeTempDir() {
     fallbackTemp = os.tmpdir();
   }
   return fallbackTemp;
+}
+
+// What the app itself writes into getSafeTempDir(): whisper_*.wav/.srt/.json, segment_*, input_* hard links and the
+// gapcheck_, missed_, fw_out_ and cohere_out_ folders.
+const OWN_TEMP_NAME = /^(whisper|segment|input|gapcheck|missed|fw_out|cohere_out)_/;
+const TEMP_SWEEP_AGE_MS = 24 * 60 * 60 * 1000;
+// Files being transcribed now (extractSingleFile): the sweep never runs during one.
+let extractionsRunning = 0;
+
+// At start: removes what a crash or forced exit left in the app's own temp folder (a hard link keeps a deleted video's
+// space in use). Only entries with the app's own names that are over a day old; never while a file is being
+// transcribed, never in os.tmpdir() itself (other programs' files) and never in a user folder. A hard link keeps the
+// video's old mtime, so the age counts from the newer of mtime and ctime (making the link changes ctime).
+async function sweepOldTempFiles(now = Date.now()) {
+  await prepareAsciiUserDataDir();
+  if (extractionsRunning) return 0;
+  const dir = getSafeTempDir();
+  if (path.resolve(dir) === path.resolve(os.tmpdir())) return 0;
+  let removed = 0;
+  for (const name of fs.readdirSync(dir)) {
+    if (!OWN_TEMP_NAME.test(name)) continue;
+    const full = path.join(dir, name);
+    try {
+      const stat = fs.lstatSync(full);
+      if (now - Math.max(stat.mtimeMs, stat.ctimeMs) < TEMP_SWEEP_AGE_MS) continue;
+      fs.rmSync(full, { recursive: true, force: true });
+      removed++;
+    } catch (error) {
+      console.warn(`[Temp] Could not remove ${name}: ${error.message}`);
+    }
+  }
+  if (removed) console.log(`[Temp] Removed ${removed} old temporary item(s) from ${dir}`);
+  return removed;
 }
 
 // 경로가 ASCII만 포함하는지 체크
@@ -1726,7 +1786,7 @@ function mergeSrtFiles(srtContents, startTimes) {
 
   // 조각 경계에서 앞 큐의 끝이 뒤 큐의 시작을 넘지 않게 한다. 조각의 음성은 다음 조각 시작 + 오버랩(5초)에서 끝나므로 그 뒤로도 못 간다.
   // (30:10.65에서 시작한 큐가 whisper 타임스탬프 때문에 30:15.20까지 늘어나 30:13.14의 다음 조각 큐와 겹쳤다.)
-  // 같은 조각 안의 큐는 건드리지 않는다. 최소 길이는 1ms (insertRecoveredCues와 같다).
+  // 같은 조각 안의 큐는 건드리지 않는다. 최소 길이는 1ms.
   const setEndMs = (entry, endMs) => {
     entry.endMs = endMs;
     entry.timestamp = `${formatSrtTime(entry.startMs)} --> ${formatSrtTime(endMs)}`;
@@ -1758,6 +1818,9 @@ function mergeSrtFiles(srtContents, startTimes) {
 
 // 다시 받아쓴 큐(recovered: skippedSpeechChecker 결과)를 SRT에 시간순으로 끼워 번호를 다시 매긴다. 원래 큐는 바꾸지 않는다.
 // 1.5초 안에서 시작하는 원래 큐와 글이 같으면(mergeSrtFiles의 중복 기준) 버리고, 앞 큐 끝과 다음 큐 시작 사이에 들어가게 자른다.
+// A recovered cue left with under MIN_RECOVERED_CUE_MS (or under its own length if shorter) is dropped: it lies inside
+// an existing cue and would otherwise become a 1 ms cue at that cue's end.
+const MIN_RECOVERED_CUE_MS = 300;
 function insertRecoveredCues(srtContent, recovered) {
   const original = parseSrtEntries(srtContent);
   const fresh = recovered.filter(
@@ -1768,19 +1831,21 @@ function insertRecoveredCues(srtContent, recovered) {
   );
   const cues = [...original, ...fresh].sort((a, b) => a.startMs - b.startMs);
   let prevEndMs = 0;
-  return cues
-    .map((cue, i) => {
-      let timestamp = cue.timestamp;
-      let endMs = cue.endMs;
-      if (!timestamp) {
-        const startMs = Math.max(cue.startMs, prevEndMs);
-        endMs = Math.max(startMs + 1, Math.min(cue.endMs, cues[i + 1] ? cues[i + 1].startMs : Infinity));
-        timestamp = `${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}`;
-      }
-      prevEndMs = endMs;
-      return `${i + 1}\n${timestamp}\n${cue.text}\n`;
-    })
-    .join('\n');
+  const blocks = [];
+  cues.forEach((cue, i) => {
+    let timestamp = cue.timestamp;
+    let endMs = cue.endMs;
+    if (!timestamp) {
+      const startMs = Math.max(cue.startMs, prevEndMs);
+      const roomMs = Math.min(cue.endMs, cues[i + 1] ? cues[i + 1].startMs : Infinity) - startMs;
+      if (roomMs < Math.min(MIN_RECOVERED_CUE_MS, cue.endMs - cue.startMs)) return;
+      endMs = Math.max(startMs + 1, startMs + roomMs);
+      timestamp = `${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}`;
+    }
+    prevEndMs = endMs;
+    blocks.push(`${blocks.length + 1}\n${timestamp}\n${cue.text}\n`);
+  });
+  return blocks.join('\n');
 }
 
 // SRT 엔트리 파싱 헬퍼
@@ -2507,10 +2572,12 @@ async function extract7z(archivePath, destDir) {
   };
   snapshot(destDir);
   try {
-    await execFileAsync(windowsSystemBinary('tar'), ['-xf', archivePath, '-C', destDir], {
-      windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024,
-    });
+    await execFileAsync(
+      windowsSystemBinary('tar'),
+      ['-xf', archivePath, '-C', destDir],
+      { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      installProcessIds
+    );
     return;
   } catch (tarErr) {
     console.log('[FasterWhisper] tar.exe 7z extract failed, falling back to 7za.exe:', tarErr.message);
@@ -2520,10 +2587,12 @@ async function extract7z(archivePath, destDir) {
     throw new Error(`7z extraction failed: neither tar.exe nor bundled 7za.exe worked (${sevenZip} missing)`);
   }
   try {
-    await execFileAsync(sevenZip, ['x', archivePath, `-o${destDir}`, '-y'], {
-      windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024,
-    });
+    await execFileAsync(
+      sevenZip,
+      ['x', archivePath, `-o${destDir}`, '-y'],
+      { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      installProcessIds
+    );
   } catch (err) {
     // 추출 실패 시 이 아카이브가 만든 부분 파일만 정리한다. 전체 rmSync는
     // 같은 디렉터리에 동시 추출 중인 다른 아카이브의 산출물까지 지우므로
@@ -2575,10 +2644,12 @@ const SPEAKER_NO_PRIVATE_DIR = 'no private ASCII folder for the detection models
 
 // tar.exe(libarchive)로 .tar.bz2에서 파일 하나만 꺼낸다.
 function extractArchiveMember(archivePath, member, destDir) {
-  return execFileAsync(windowsSystemBinary('tar'), ['-xf', archivePath, '-C', destDir, member], {
-    windowsHide: true,
-    maxBuffer: 4 * 1024 * 1024,
-  });
+  return execFileAsync(
+    windowsSystemBinary('tar'),
+    ['-xf', archivePath, '-C', destDir, member],
+    { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+    installProcessIds
+  );
 }
 
 async function getSpeakerDiarizationStatus() {
@@ -2762,7 +2833,8 @@ function getFasterWhisperModelsDir() {
   return path.join(getFasterWhisperRootDir(), 'models');
 }
 
-function execFileAsync(file, args, options = {}) {
+// processIds: the set the child is tracked in (installProcessIds for an install's archive extraction).
+function execFileAsync(file, args, options = {}, processIds = childProcessIds) {
   return new Promise((resolve, reject) => {
     const proc = execFile(
       file,
@@ -2779,9 +2851,9 @@ function execFileAsync(file, args, options = {}) {
       }
     );
     // quit/forceCleanup 시 고아 프로세스가 되지 않게 PID를 등록/해제한다 (P1).
-    if (proc?.pid) childProcessIds.add(proc.pid);
-    proc.once('close', () => childProcessIds.delete(proc.pid));
-    proc.once('error', () => childProcessIds.delete(proc.pid));
+    if (proc?.pid) processIds.add(proc.pid);
+    proc.once('close', () => processIds.delete(proc.pid));
+    proc.once('error', () => processIds.delete(proc.pid));
   });
 }
 
@@ -3733,13 +3805,13 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
       // 모델 경로 (분할 처리에서도 필요하므로 먼저 선언)
       const modelPath = getGgmlModelPath(model);
       if (!fs.existsSync(modelPath)) {
-        return reject(
-          new Error(
-            `[ERROR] Model not found: ${model}\n` +
-              `Expected path: ${modelPath}\n\n` +
-              `Please download the GGML model file.`
-          )
+        const missing = new Error(
+          `[ERROR] Model not found: ${model}\n` +
+            `Expected path: ${modelPath}\n\n` +
+            `Please download the GGML model file.`
         );
+        missing.noFallback = true; // another device needs the same file
+        return reject(missing);
       }
 
       // 긴 무음을 건너는 큐 확인: 클립도 같은 모델·장치로 받아쓴다(파일 하나에 상한 하나).
@@ -4292,18 +4364,24 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
   return extraction;
 }
 
+// Decided by flags, not by words in the message: the 0xC0000135 and 0xC0000139 texts mention a download and must
+// still fall back from CUDA. A stop is isUserStopped; a missing model is flagged noFallback where it is raised.
 function isWhisperFallbackEligible(error) {
   if (isUserStopped) return false;
-  const message = String(error?.message || error).toLowerCase();
   // 타임아웃까지 폴백하면 긴 영상이 장치마다 타임아웃을 다시 돌아 몇 시간이 더 든다.
-  return (
-    !error?.inputError &&
-    !error?.timedOut &&
-    !/stopped|cancelled|canceled|model not found|unknown model|download|not enough disk/.test(message)
-  );
+  return !error?.inputError && !error?.timedOut && !error?.noFallback;
 }
 
 async function extractSingleFile(filePath, model, language, device, srtOutputOverride = null) {
+  extractionsRunning++;
+  try {
+    return await extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride);
+  } finally {
+    extractionsRunning--;
+  }
+}
+
+async function extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride) {
   await prepareAsciiUserDataDir();
   // Cohere picks GPU or CPU itself (Vulkan build, CPU fallback), like the sync engine.
   if (isCohereModel(model)) return extractSingleFileOnce(filePath, model, language, device, srtOutputOverride);
@@ -4453,14 +4531,37 @@ async function checkModelStatus() {
 }
 
 // owner 'job': the download a file in the queue needs (processing.js), which Stop cancels. Without it the download
-// was started on the Models page and only its card's Cancel stops it.
+// was started on the Models page and only its card's Cancel stops it. A second request for a model already
+// downloading joins that download. Stop cancels it only when the job started it and the user did not ask for it too;
+// otherwise Stop only ends the job's wait.
 async function downloadModel(modelName, owner) {
-  if (owner !== 'job') return downloadModelFiles(modelName);
-  jobDownloadKeys.add(modelName);
+  let download = modelDownloadPromises.get(modelName);
+  const joined = !!download;
+  if (!download) {
+    download = downloadModelFiles(modelName).finally(() => modelDownloadPromises.delete(modelName));
+    modelDownloadPromises.set(modelName, download);
+  }
+  if (owner !== 'job') {
+    userDownloadKeys.add(modelName);
+    try {
+      return await download;
+    } finally {
+      userDownloadKeys.delete(modelName);
+    }
+  }
+  if (!joined) jobDownloadKeys.add(modelName);
+  let onStop;
+  const stopped = new Promise((resolve) => {
+    onStop = () => {
+      if (joined || userDownloadKeys.has(modelName)) resolve({ success: false, error: 'cancelled' });
+    };
+    stopWaiters.add(onStop);
+  });
   try {
-    return await downloadModelFiles(modelName);
+    return await Promise.race([download, stopped]);
   } finally {
-    jobDownloadKeys.delete(modelName);
+    stopWaiters.delete(onStop);
+    if (!joined) jobDownloadKeys.delete(modelName);
   }
 }
 
@@ -4524,6 +4625,7 @@ async function downloadSyncEngine() {
       percent: Math.max(0, Math.min(100, Math.round(percent))),
       ...(stage && { stage }),
     });
+  userDownloadKeys.add('sync');
   try {
     await ensureFasterWhisperAssets(emit);
     return { success: true };
@@ -4535,6 +4637,8 @@ async function downloadSyncEngine() {
     return cancelled
       ? { success: false, error: 'cancelled', userStopped: true }
       : { success: false, error: String(error?.message || error) };
+  } finally {
+    userDownloadKeys.delete('sync');
   }
 }
 
@@ -4625,6 +4729,7 @@ module.exports = {
   cancelDownloads: cancelActiveDownloads,
   cancelModelDownload,
   getStopGeneration,
+  killInstallProcesses: () => killTrackedChildProcesses(installProcessIds),
   cancelSpeakerDiarizationDownload,
   checkModelStatus,
   configureExtraction,
@@ -4660,10 +4765,12 @@ module.exports = {
   processSegment,
   resetStop,
   mergeSrtFiles,
+  insertRecoveredCues,
   quietestCutOffsetSec,
   setMainWindow,
   srtOutputPathFor,
   stop,
+  sweepOldTempFiles,
   terminateCurrentProcess,
   translator,
 };

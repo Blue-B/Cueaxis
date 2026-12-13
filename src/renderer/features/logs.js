@@ -955,6 +955,7 @@ function getLocalizedError(errorMessage) {
   }
   if (errorMessage.includes('NO_DIALOGUE')) return lang.errorNoDialogue || errorMessage;
   if (errorMessage.includes('SRT_ENCODING')) return lang.errorSrtEncoding || errorMessage;
+  if (errorMessage.includes('NO_SPEECH')) return lang.errorNoSpeech || errorMessage;
   // The translation engine the user chose rejected its key, or could not be reached at all.
   const authFailed = String(errorMessage).match(/AUTH_FAILED: ([^()\n]+?)\s*(?:[()]|$)/m);
   if (authFailed && lang.errorTranslationAuth) return lang.errorTranslationAuth.replace('{provider}', authFailed[1]);

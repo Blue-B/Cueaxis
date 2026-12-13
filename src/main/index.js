@@ -208,6 +208,8 @@ app.whenReady().then(async () => {
   transcription.warmGpuProbes();
   transcription.warmGpuInfo().then(() => cudaPackInstance().start());
   openMainWindow();
+  // Leftovers of a crash or forced exit in the app's own temp folder (more than a day old, never during a job).
+  transcription.sweepOldTempFiles().catch((error) => console.warn('[Temp] Sweep failed:', error.message));
   if (process.platform === 'win32' && app.isPackaged) {
     // The swap helper decides 10 s after starting this version whether to roll back to the old folder; removing that
     // folder before then would leave nothing to roll back to.
@@ -233,6 +235,7 @@ app.on('before-quit', (event) => {
   if (cleaningUp) return;
   cleaningUp = true;
   transcription.stop();
+  transcription.killInstallProcesses(); // archive extraction of a model install, which a job Stop leaves running
   Promise.allSettled([
     cleanupModels(),
     transcription.forceMemoryCleanup('cuda', true),

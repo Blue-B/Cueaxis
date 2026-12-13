@@ -1253,13 +1253,16 @@ function runWhisperFallbackEligibility() {
     false,
     'user stop must win over fallback eligibility'
   );
+  assert.strictEqual(makeEligible(false)({ noFallback: true }), false, 'a missing model must not retry other devices');
+  assert.match(source, /missing\.noFallback = true/, 'the missing-model error carries the flag');
+  // The decision is not made from words: these Windows DLL failures mention a download and must still fall back.
   for (const message of [
-    'stopped by user',
-    'operation cancelled',
-    'model not found: ggml-tiny.bin',
-    'not enough disk space',
+    'Required DLL not found (0xC0000135). Please install Visual C++ Redistributable 2015-2022 or use CPU-only ' +
+      'whisper-cli build.\nDownload: https://aka.ms/vs/17/release/vc_redist.x64.exe',
+    'DLL entry point not found (0xC0000139). CUDA DLLs are incompatible with your GPU driver. Please download the ' +
+      'CPU-only build and place it in the whisper-cpp/cpu/ folder.',
   ]) {
-    assert.strictEqual(makeEligible(false)({ message }), false, `fallback must stop on: ${message}`);
+    assert.strictEqual(makeEligible(false)({ message }), true, `fallback must go on after: ${message}`);
   }
   console.log('[WhisperFallback] timeout/input/user-stop/disk guards keep device fallback from looping (ok)');
 }
@@ -3197,6 +3200,44 @@ function runMergeSrtFilesKeepsRepeatsWithinChunk() {
   }
 }
 
+function runRecoveredCueInsideCue() {
+  // A recovered line that falls inside an existing cue has no room of its own: it became a 1 ms cue at that cue's end
+  // (20,000 --> 20,001), sharing its start with the next cue. It is dropped now; a short line in a real gap is kept.
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-recovered-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    delete require.cache[servicePath];
+    const { insertRecoveredCues } = require(servicePath);
+    const srt = [
+      '1\n00:00:10,000 --> 00:00:20,000\nA long line',
+      '2\n00:00:20,000 --> 00:00:22,000\nThe next line',
+    ].join('\n\n');
+    const result = insertRecoveredCues(srt, [
+      { startMs: 12000, endMs: 14000, text: 'Inside the first cue' },
+      { startMs: 19800, endMs: 21500, text: 'Across the cue change' },
+      { startMs: 23000, endMs: 23250, text: 'Yes.' },
+      { startMs: 24000, endMs: 26000, text: 'After a gap' },
+    ]);
+    assert.strictEqual(
+      result,
+      [
+        '1\n00:00:10,000 --> 00:00:20,000\nA long line\n',
+        '2\n00:00:20,000 --> 00:00:22,000\nThe next line\n',
+        '3\n00:00:23,000 --> 00:00:23,250\nYes.\n',
+        '4\n00:00:24,000 --> 00:00:26,000\nAfter a gap\n',
+      ].join('\n')
+    );
+    console.log('[RecoveredCueInsideCue] a recovered line inside a cue is dropped, not a 1 ms cue (ok)');
+  } finally {
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 function runMergeSrtFilesNoOverlapAcrossCut() {
   // 42분 파일 실측: 조각 1(0~1816.74초)의 마지막 큐 'じゃあしてるってことですか'가 30:10.65에서 시작해 30:15.20까지 늘어나
   // 조각 2(1811.74초 시작)의 첫 큐(30:13.14)와 겹쳤다. 두 큐는 서로 다른 대사다(조각 2 음성은 앞 대사가 끝난 뒤에 시작).
@@ -3663,6 +3704,69 @@ async function runCancelOneModelDownload() {
   }
 }
 
+async function runSharedModelDownload() {
+  // A job downloading a Whisper model and Get on the Models page for the same model wrote one .partial from two streams
+  // (both then failed the hash check). They now share one download. The user asked for it too, so Stop on the job only
+  // ends the job's wait, whichever of the two started it.
+  const axios = require('axios');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalAdapter = axios.defaults.adapter;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-shared-download-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    let requests = 0;
+    axios.defaults.adapter = async (config) => {
+      requests++;
+      const data = new PassThrough();
+      config.signal?.addEventListener('abort', () => data.destroy(new Error('canceled')), { once: true });
+      setImmediate(() => data.write(Buffer.alloc(1024)));
+      return { status: 200, statusText: 'OK', headers: {}, config, data };
+    };
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitForRequest = async () => {
+      const deadline = Date.now() + 5000;
+      while (!requests && Date.now() < deadline) await sleep(10);
+      assert.strictEqual(requests, 1, 'the download must be running');
+    };
+    let pageResult = null;
+
+    // The job starts it, then Get on the Models page: one download, and Stop leaves it running.
+    const forJob = transcription.downloadModel('tiny', 'job');
+    await waitForRequest();
+    const fromPage = transcription.downloadModel('tiny').then((result) => (pageResult = result));
+    await sleep(50);
+    assert.strictEqual(requests, 1, 'Get must join the running download, not start a second stream');
+    transcription.stop();
+    assert.deepStrictEqual(await forJob, { success: false, error: 'cancelled' });
+    await sleep(50);
+    assert.strictEqual(pageResult, null, 'Stop must leave a download the user asked for running');
+
+    // A job that needs it while it runs joins it too; Stop again ends only the job's wait.
+    transcription.resetStop();
+    const joiningJob = transcription.downloadModel('tiny', 'job');
+    await sleep(50);
+    assert.strictEqual(requests, 1, 'the job must join the running download');
+    transcription.stop();
+    assert.deepStrictEqual(await joiningJob, { success: false, error: 'cancelled' });
+    await sleep(50);
+    assert.strictEqual(pageResult, null);
+    transcription.resetStop();
+    assert.strictEqual(transcription.cancelModelDownload('tiny'), true);
+    await fromPage;
+    assert.deepStrictEqual(pageResult, { success: false, error: 'cancelled' });
+    console.log('[SharedModelDownload] job and Models page share one download; Stop keeps the one you asked for (ok)');
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function runCancelOneModelOutsideNetwork() {
   // A card's Cancel also stops the phases with no network transfer: the hash check of a same-size file, and the gap
   // between two steps. The next step (the download) must not start. Another card's Cancel leaves the flow alone.
@@ -3775,6 +3879,177 @@ async function runCancelCohereDuringEngineExtraction() {
     Object.defineProperty(process, 'platform', platform);
     childProcess.execFile = originalExecFile;
     require.cache[downloaderPath].exports = downloader;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function runJobKeepsInstallExtraction() {
+  // A job's cleanup between files and its Stop killed every tracked child, also the archive extraction of a model
+  // install running beside it (here the Cohere engine), which then failed. Only quit kills an install's extraction.
+  const childProcess = require('child_process');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const downloaderPath = require.resolve('../src/main/services/verified-downloader');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalExecFile = childProcess.execFile;
+  const originalExecFileSync = childProcess.execFileSync;
+  require(downloaderPath);
+  const downloader = require.cache[downloaderPath].exports;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-install-kill-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    require.cache[downloaderPath].exports = {
+      ...downloader,
+      downloadVerifiedFile: async ({ partialPath }) => fs.writeFileSync(partialPath, 'zip'),
+    };
+    let finishExtraction = null;
+    childProcess.execFile = (_file, args, _options, callback) => {
+      const dest = args[args.indexOf('-C') + 1];
+      finishExtraction = () => {
+        fs.mkdirSync(dest, { recursive: true });
+        fs.writeFileSync(path.join(dest, 'crispasr.exe'), '');
+        callback(null, '', '');
+      };
+      return { pid: 4711, once() {} };
+    };
+    const killed = [];
+    childProcess.execFileSync = (_file, args) => killed.push(args[args.indexOf('/PID') + 1]);
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    const install = transcription.downloadModel('cohere-2');
+    const deadline = Date.now() + 5000;
+    while (!finishExtraction && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(finishExtraction, 'the engine extraction must be running');
+    await transcription.forceMemoryCleanup('cuda', true);
+    transcription.stop();
+    assert.deepStrictEqual(killed, [], 'a job must not kill an install extraction');
+    transcription.killInstallProcesses();
+    assert.deepStrictEqual(killed, ['4711'], 'quit kills it');
+    transcription.resetStop();
+    finishExtraction();
+    await install;
+    console.log('[JobKeepsInstallExtraction] job cleanup and Stop leave an install extraction; quit ends it (ok)');
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    childProcess.execFile = originalExecFile;
+    childProcess.execFileSync = originalExecFileSync;
+    require.cache[downloaderPath].exports = downloader;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function runNoSpeechWritesNoFile() {
+  // A file with no detected speech was saved as a 0-byte .srt and shown as completed; with "overwrite" it replaced a
+  // good subtitle file. Now nothing is written and the file fails with NO_SPEECH, explained in every UI language.
+  const { registerTranscriptionHandlers } = require('../src/main/ipc/transcription');
+  const C = require('../src/shared/ipc-channels');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-no-speech-'));
+  try {
+    const input = path.join(dir, 'song.mp4');
+    const existing = path.join(dir, 'song.srt');
+    fs.writeFileSync(input, 'media');
+    fs.writeFileSync(existing, '1\n00:00:01,000 --> 00:00:02,000\nGood subtitles\n');
+    const handlers = new Map();
+    registerTranscriptionHandlers(
+      { handle: (name, handler) => handlers.set(name, handler) },
+      {
+        configureExtraction() {},
+        resetStop() {},
+        isStopped: () => false,
+        async extractSingleFile(_file, _model, _language, _device, staging) {
+          fs.writeFileSync(staging, '\n');
+          return staging;
+        },
+      }
+    );
+    const event = { sender: { isDestroyed: () => false, send() {} } };
+    for (const policy of ['overwrite', 'rename']) {
+      const result = await handlers.get(C.EXTRACT_SUBTITLES)(event, {
+        filePath: input,
+        outputOptions: { directory: dir, policy },
+      });
+      assert.strictEqual(result.success, false, policy);
+      assert.strictEqual(result.srtFile, undefined, policy);
+      assert.match(result.error, /^NO_SPEECH/, policy);
+      assert.strictEqual(result.userStopped, false, policy);
+      assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['song.mp4', 'song.srt'], `${policy}: no file written`);
+      assert.match(fs.readFileSync(existing, 'utf8'), /Good subtitles/, `${policy}: the existing file is kept`);
+    }
+    const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+    const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+    for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+      logs.currentUiLang = lang;
+      assert.ok(I18N[lang].errorNoSpeech, `${lang}: errorNoSpeech`);
+      assert.strictEqual(
+        logs.getLocalizedError('NO_SPEECH: no speech was found in this file'),
+        I18N[lang].errorNoSpeech
+      );
+    }
+    console.log('[NoSpeech] no speech: no file written, existing file kept, NO_SPEECH explained (ok)');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function runSweepOldTempFiles() {
+  // Nothing removed what a crash or forced exit left in the app's temp folder (a hard link there keeps a deleted
+  // video's space in use). At start, entries with the app's own names that are over a day old go; other names, newer
+  // entries and anything during a job stay.
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalExecPath = process.execPath;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-temp-sweep-'));
+  try {
+    const app = { getPath: () => path.join(root, 'userData'), isPackaged: false };
+    require.cache[electronPath].exports = { app };
+    delete require.cache[servicePath];
+    const transcription = require(servicePath);
+    app.isPackaged = true; // the temp folder is then <app folder>/temp, inside this fixture
+    process.execPath = path.join(root, 'app', 'cueaxis');
+    const temp = path.join(root, 'app', 'temp');
+    fs.mkdirSync(path.join(temp, 'gapcheck_Ab12Cd'), { recursive: true });
+    fs.writeFileSync(path.join(temp, 'gapcheck_Ab12Cd', 'clip.wav'), 'clip');
+    for (const name of ['whisper_1700000000000.wav', 'segment_1700000000000_2.wav', 'notes.txt'])
+      fs.writeFileSync(path.join(temp, name), 'old');
+    const video = path.join(root, 'old-video.mp4');
+    fs.writeFileSync(video, 'video');
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(video, twoDaysAgo, twoDaysAgo);
+    fs.linkSync(video, path.join(temp, 'input_1700000000000.mp4')); // made now: its ctime is new, its mtime old
+    const names = () => fs.readdirSync(temp).sort();
+    const all = names();
+
+    // Nothing is a day old yet: all kept, the hard link included.
+    assert.strictEqual(await transcription.sweepOldTempFiles(), 0);
+    assert.deepStrictEqual(names(), all);
+
+    // During a job nothing is removed, however old.
+    const later = Date.now() + 2 * 24 * 60 * 60 * 1000;
+    const job = transcription
+      .extractSingleFile(path.join(root, 'missing', 'movie.mp4'), 'tiny', 'auto', 'cpu')
+      .catch(() => {});
+    assert.strictEqual(await transcription.sweepOldTempFiles(later), 0);
+    await job;
+    assert.deepStrictEqual(
+      names().filter((name) => !name.startsWith('whisper_') || all.includes(name)),
+      all
+    );
+
+    // Two days on: only the app's own names go; another file in the folder stays.
+    assert.strictEqual(await transcription.sweepOldTempFiles(later), 4);
+    assert.deepStrictEqual(names(), ['notes.txt']);
+    assert.strictEqual(fs.readFileSync(video, 'utf8'), 'video', 'removing the hard link keeps the video');
+    console.log('[SweepOldTempFiles] only own temp entries over a day old, never during a job (ok)');
+  } finally {
+    process.execPath = originalExecPath;
     require.cache[electronPath].exports = originalElectron;
     delete require.cache[servicePath];
     fs.rmSync(root, { recursive: true, force: true });
@@ -3996,7 +4271,59 @@ async function runSiblingWav() {
         fs.chmodSync(folder, 0o755);
       }
     }
+
+    // A dangling symlink interview.wav (pointing where a planted file would be created): ffmpeg never writes through
+    // it; the WAV goes to temp and the link's target is never created.
+    if (process.platform !== 'win32') {
+      const target = path.join(root, 'outside', 'authorized_keys');
+      fs.mkdirSync(path.dirname(target));
+      fs.symlinkSync(target, sibling);
+      result = await convertToWav(input);
+      assert.strictEqual(path.dirname(result.wavPath), temp);
+      assert.strictEqual(result.usingSafeTemp, true);
+      assert.strictEqual(fs.existsSync(target), false, 'the link target must not be created');
+      assert.ok(fs.lstatSync(sibling).isSymbolicLink(), 'the link itself is left alone');
+      fs.rmSync(result.wavPath);
+      fs.rmSync(sibling);
+    }
     console.log('[SiblingWav] a WAV next to the video is never used or touched; read-only folders use temp (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Linux/macOS fallback when the app folder cannot hold temp: never the shared, predictable /tmp/Cueaxis/temp. It is
+// this user's userData/temp (0700 when created) or, when that path is not ASCII, one private mkdtemp folder per process.
+function runSafeTempDirIsPrivate() {
+  if (process.platform === 'win32') return;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-safe-temp-'));
+  try {
+    const tmp = path.join(root, 'tmp');
+    fs.mkdirSync(tmp);
+    const make = (userData) =>
+      sandboxMainFunction('getSafeTempDir', {
+        app: { isPackaged: false, getPath: () => userData },
+        os: { tmpdir: () => tmp },
+        process: { platform: 'linux' },
+        SOURCE_ROOT: path.join(root, '다운로드', 'cueaxis'), // a non-ASCII app folder
+        processTempDir: null,
+        isAsciiPath: (p) => /^[\x00-\x7F]*$/.test(p),
+        getAsciiUserDataDir: () => assert.fail('Windows only'),
+      }).run;
+
+    const asciiUserData = path.join(root, 'config', 'Cueaxis');
+    const dir = make(asciiUserData)();
+    assert.strictEqual(dir, path.join(asciiUserData, 'temp'));
+    assert.strictEqual(fs.statSync(dir).mode & 0o777, 0o700);
+
+    const getPrivate = make(path.join(root, '설정', 'Cueaxis'));
+    const first = getPrivate();
+    assert.strictEqual(path.dirname(first), tmp);
+    assert.match(path.basename(first), /^Cueaxis-.{6}$/);
+    assert.strictEqual(fs.statSync(first).mode & 0o777, 0o700);
+    assert.strictEqual(getPrivate(), first, 'one private folder per process');
+    assert.ok(!fs.existsSync(path.join(tmp, 'Cueaxis', 'temp')), 'never the shared /tmp/Cueaxis/temp');
+    console.log('[SafeTempDir] Linux/macOS temp fallback is private to the user or the process (ok)');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -5719,6 +6046,7 @@ async function run() {
   await runMissedSpeechCheck();
   runMergeSrtFilesKeepsRepeatsWithinChunk();
   runMergeSrtFilesNoOverlapAcrossCut();
+  runRecoveredCueInsideCue();
   runSplitCutsAtQuietPoint();
   runWavHeaderSafety();
   runWhisperInstallCheck();
@@ -5731,11 +6059,16 @@ async function run() {
   await runModelDownloadAbort();
   await runGgmlInstalledCheckHashes();
   await runCancelOneModelDownload();
+  await runSharedModelDownload();
   await runCancelOneModelOutsideNetwork();
   await runCancelCohereDuringEngineExtraction();
+  await runJobKeepsInstallExtraction();
+  await runNoSpeechWritesNoFile();
+  await runSweepOldTempFiles();
   await runExtractWaitsForStoppedJob();
   await runSegmentedStopAndLanguage();
   await runSiblingWav();
+  runSafeTempDirIsPrivate();
   await runSplitHonoursStop();
   runToolPathArgsAreAscii();
   await runOpenMediaFileAllowlist();

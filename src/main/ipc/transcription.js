@@ -77,6 +77,8 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
           path.join(staging, 'subtitle.srt')
         );
         const raw = fs.readFileSync(srtPath, 'utf8');
+        // Nothing was heard: no file is written, so an existing subtitle file is never replaced with an empty one.
+        if (!raw.trim()) throw new Error('NO_SPEECH: no speech was found in this file');
         let content = raw;
         if (cleanup && (cleanup.removeSpeakerTags || cleanup.removeSDH)) {
           const cleaned = applySrtCleanup(raw, { ...cleanup, speakerDashes: payload.speakerDashes === true });
