@@ -677,9 +677,9 @@ function testUnreadableSettingsReset() {
   const configPath = require.resolve('../src/main/services/translation-config');
   const originalConfig = require.cache[configPath];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-unreadable-settings-'));
-  const load = (userData, available) => {
+  const load = (userData, available, ready = true) => {
     require.cache[electronPath].exports = {
-      app: { getPath: () => userData },
+      app: { getPath: () => userData, isReady: () => ready },
       safeStorage: {
         isEncryptionAvailable: () => available,
         encryptString: (text) => Buffer.from(`safe:${text}`, 'utf8'),
@@ -736,6 +736,40 @@ function testUnreadableSettingsReset() {
       );
       assert.deepStrictEqual(backupsOf(userData, fileName), backups);
     }
+
+    // macOS answers safeStorage before `ready`: the early read judges nothing either.
+    const early = path.join(dir, 'early-macos');
+    fs.mkdirSync(early);
+    const unreadableSafe = JSON.stringify({ data: Buffer.from('x').toString('base64') });
+    fs.writeFileSync(path.join(early, 'translation-config-safe.json'), unreadableSafe);
+    let config = load(early, true, false);
+    assert.deepStrictEqual(config.loadConfig(hydrate, defaults), defaults(), 'early macOS read');
+    assert.strictEqual(config.settingsWereReset(), false);
+    assert.deepStrictEqual(fs.readdirSync(early), ['translation-config-safe.json']);
+
+    // An unreadable safeStorage file next to a readable legacy file: the legacy settings are used and moved to
+    // safeStorage, and the unreadable file is kept under a backup name first (never before `ready`).
+    const crypto = require('crypto');
+    const legacyKey = crypto.createHash('sha256').update('whisper-sub-translate-secure-key-2024-32bytes!!').digest();
+    const iv = crypto.randomBytes(16);
+    const cipher = crypto.createCipheriv('aes-256-cbc', legacyKey, iv);
+    const legacyData = `${iv.toString('hex')}:${cipher.update('{"uiLanguage":"ja"}', 'utf8', 'hex')}${cipher.final('hex')}`;
+    const both = path.join(dir, 'unreadable-and-legacy');
+    fs.mkdirSync(both);
+    const safe = path.join(both, 'translation-config-safe.json');
+    const legacy = path.join(both, 'translation-config-encrypted.json');
+    fs.writeFileSync(safe, unreadableSafe);
+    fs.writeFileSync(legacy, JSON.stringify({ data: legacyData }));
+    config = load(both, true, false);
+    assert.strictEqual(config.loadConfig(hydrate, defaults).uiLanguage, 'ja');
+    assert.strictEqual(fs.readFileSync(safe, 'utf8'), unreadableSafe, 'before ready the unreadable file stays');
+    assert.ok(fs.existsSync(legacy));
+    config = load(both, true);
+    assert.strictEqual(config.loadConfig(hydrate, defaults).uiLanguage, 'ja');
+    const kept = backupsOf(both, 'translation-config-safe.json');
+    assert.strictEqual(kept.length, 1, 'the unreadable file is backed up before the migration writes');
+    assert.strictEqual(fs.readFileSync(path.join(both, kept[0]), 'utf8'), unreadableSafe);
+    assert.strictEqual(load(both, true).loadConfig(hydrate, defaults).uiLanguage, 'ja', 'migrated');
   } finally {
     Object.assign(console, quiet);
     require.cache[electronPath].exports = originalElectron;
