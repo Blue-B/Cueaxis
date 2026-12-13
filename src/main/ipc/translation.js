@@ -11,6 +11,7 @@ const {
   writeFileAtomic,
 } = require('../services/file-safety');
 const localTranslator = require('../services/local-translator');
+const { decodeSrtText } = require('../services/srt-cleanup');
 const { isFatalTranslationError } = require('../services/translator');
 const TARGET_LANG_RE = /^[a-z]{2,8}$/i;
 // Source and target languages offered in the app. Only these are taken for a language suffix in an input name.
@@ -59,6 +60,93 @@ function subtitleDestinations(filePath, lang, outputOptions, { playerPath, playe
   return { destination, transcriptDestination };
 }
 
+// The writing system of each language the app offers, to tell which of them a subtitle file can hold.
+const LANG_WRITING_SYSTEM = {
+  ko: 'Hangul',
+  ja: 'Kana',
+  zh: 'Han',
+  ru: 'Cyrillic',
+  uk: 'Cyrillic',
+  ar: 'Arabic',
+  fa: 'Arabic',
+  ...Object.fromEntries('en es fr de it pt hu pl tr'.split(' ').map((lang) => [lang, 'Latin'])),
+};
+
+// The text lines of an SRT, without cue numbers, timings and tags. Throws when the file cannot be decoded.
+function subtitleTextLines(filePath) {
+  return decodeSrtText(fs.readFileSync(filePath))
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/<[^>]*>|\{\\[^}]*\}/g, '').trim())
+    .filter((line) => line && !/^\d+$/.test(line) && !line.includes('-->'))
+    .join('\n');
+}
+
+// The script most letters of the text are written in, null without letters. Japanese mixes Han with kana: Han and
+// kana count together, and the text is Japanese (Kana) when at least a tenth of them are kana.
+function writingSystem(text) {
+  const count = (pattern) => text.match(pattern)?.length || 0;
+  const kana = count(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu);
+  const counts = {
+    Hangul: count(/\p{Script=Hangul}/gu),
+    Han: kana + count(/\p{Script=Han}/gu),
+    Cyrillic: count(/\p{Script=Cyrillic}/gu),
+    Arabic: count(/\p{Script=Arabic}/gu),
+    Thai: count(/\p{Script=Thai}/gu),
+    Hebrew: count(/\p{Script=Hebrew}/gu),
+    Devanagari: count(/\p{Script=Devanagari}/gu),
+    Greek: count(/\p{Script=Greek}/gu),
+    Latin: count(/\p{Script=Latin}/gu),
+  };
+  const [system, letters] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  if (!letters) return null;
+  return system === 'Han' && kana * 10 >= letters ? 'Kana' : system;
+}
+
+// "Skip if it exists" on a finished video: playerPath is the name.srt it already has, filePath its original subtitles
+// name.<spokenLang>.srt. Each language is either there already (existing: its file, the original for the spoken
+// language), missing (translated from the original), or left out (undecided). name.srt can hold the first target of
+// an earlier run: unless it has the original's text, the missing languages written in its script could be it. With one
+// such language name.srt counts as that one; with several (or a name.srt that cannot be read) none of them is made,
+// so a language is never made twice.
+function planAddedLanguages(filePath, playerPath, langs, spokenLang, outputOptions) {
+  const existing = {};
+  const missing = [];
+  if (!fs.existsSync(filePath)) return { originalMissing: true, existing, missing, undecided: [] };
+  for (const lang of langs) {
+    if (lang === spokenLang) existing[lang] = filePath;
+    else {
+      const { destination } = subtitleDestinations(filePath, lang, outputOptions, { playerPath });
+      if (fs.existsSync(destination.path)) existing[lang] = destination.path;
+      else missing.push(lang);
+    }
+  }
+  if (!missing.length) return { originalMissing: false, existing, missing, undecided: [] };
+  const textOf = (file) => {
+    try {
+      return subtitleTextLines(file);
+    } catch (_error) {
+      return null;
+    }
+  };
+  const held = textOf(playerPath);
+  const system = held === null ? null : writingSystem(held);
+  const candidates =
+    held === null
+      ? missing
+      : held === textOf(filePath)
+        ? []
+        : missing.filter((lang) => system && LANG_WRITING_SYSTEM[lang] === system);
+  const decided = candidates.length === 1 && held !== null;
+  if (decided) existing[candidates[0]] = playerPath;
+  return {
+    originalMissing: false,
+    existing,
+    missing: missing.filter((lang) => !candidates.includes(lang)),
+    undecided: decided ? [] : candidates,
+  };
+}
+
 function registerTranslationHandlers(ipcMain, translator) {
   // Finish cancellation before resetting the shared translator for an immediate retry.
   let pending = Promise.resolve();
@@ -89,6 +177,7 @@ function registerTranslationHandlers(ipcMain, translator) {
       playerLang,
       transcriptLang,
       removeOriginal,
+      addLanguages,
     },
     epoch
   ) {
@@ -105,6 +194,9 @@ function registerTranslationHandlers(ipcMain, translator) {
     const pendingLangs = () => langs.filter((lang) => !Object.hasOwn(outputs, lang));
     let transcriptPath = null; // where the transcript moved to, so a retry reads it from there
     let sourceEncoding = null; // the legacy code page the input was read in (the log says so), null for UTF-8/16
+    let originalMissing = null; // addLanguages: the original subtitles that are not there (nothing is added)
+    let undecidedLangs = []; // addLanguages: languages name.srt could hold, left out
+    let nothingToAdd = false; // addLanguages with no language to translate: no progress events are sent
     const send = (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
     };
@@ -124,15 +216,35 @@ function registerTranslationHandlers(ipcMain, translator) {
       )
         throw new Error('Invalid target language code');
       if (!isSubtitleRequest(filePath, playerPath)) throw new Error('Invalid subtitle path');
+      // Adding languages reads exactly name.<spokenLang>.srt next to the video's name.srt and writes beside them only
+      // with "Skip": nothing there is moved, replaced or removed.
+      if (addLanguages === true) {
+        const playerBase = playerPath?.slice(0, playerPath.length - path.extname(playerPath).length);
+        if (!spokenLang || !playerPath || !samePath(filePath, `${playerBase}.${spokenLang}.srt`))
+          throw new Error('Invalid subtitle path');
+        outputOptions = { directory: path.dirname(playerPath), policy: 'skip' };
+      }
       releaseBatchOutputs(batchId, batchInputs);
       // The input these files belong to in this batch: the video whose transcript this is, else the SRT itself.
       const owner = batchOutputOwner(batchId, playerPath || filePath) ?? (playerPath || filePath);
       const claim = (saved) => claimBatchOutput(batchId, owner, saved);
+      if (addLanguages === true) {
+        const plan = planAddedLanguages(filePath, playerPath, langs, spokenLang, outputOptions);
+        for (const [lang, existingPath] of Object.entries(plan.existing)) {
+          skippedLangs.push(lang);
+          outputs[lang] = existingPath;
+          claim(existingPath);
+        }
+        if (plan.originalMissing) originalMissing = filePath;
+        undecidedLangs = plan.undecided;
+        langs = plan.missing;
+        nothingToAdd = !langs.length;
+      }
       translator.setCurrentFile(filePath);
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
       translator.localProcessingMode = localProcessingMode === 'auto' ? 'auto' : 'sequential';
-      send({ stage: 'starting' });
+      if (!nothingToAdd) send({ stage: 'starting' });
       for (let index = 0; index < langs.length; index++) {
         const lang = langs[index];
         if (translator._aborted) throw new Error('ABORTED: Translation stopped by user');
@@ -257,7 +369,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         }
       }
       translator.clearFileCache();
-      if (!outputPaths.length && !skippedLangs.length) {
+      if (!outputPaths.length && !skippedLangs.length && !nothingToAdd) {
         if (unsupportedLangs.length === failedLangs.length)
           throw new Error(`LOCAL_UNSUPPORTED_LANGUAGE: ${unsupportedLangs.join(', ')}`);
         // One language: its own error, so the app can explain it. Several: the first reason goes along.
@@ -272,6 +384,7 @@ function registerTranslationHandlers(ipcMain, translator) {
       if (
         removeOriginal === true &&
         playerPath &&
+        addLanguages !== true &&
         !failedLangs.length &&
         outputPaths.length &&
         !outputPaths.some((saved) => samePath(saved, filePath))
@@ -299,8 +412,11 @@ function registerTranslationHandlers(ipcMain, translator) {
         partial: failedLangs.length > 0,
         skipped: !outputPaths.length && !failedLangs.length,
         transcriptPath,
+        originalMissing,
+        undecidedLangs,
+        nothingToAdd,
       };
-      send({ stage: 'completed', progress: 100, ...result });
+      if (!nothingToAdd) send({ stage: 'completed', progress: 100, ...result });
       return result;
     } catch (error) {
       try {
@@ -320,6 +436,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         pendingLangs: pendingLangs(),
         skippedLangs,
         transcriptPath,
+        undecidedLangs,
       };
       send({ stage: 'error', errorMessage: message, ...result });
       return result;

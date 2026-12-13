@@ -178,6 +178,7 @@
   "qSkipped": "スキップ",
   "qUnsupported": "未対応の形式",
   "srtSkippedNoTranslation": "SRTファイルをスキップしました（翻訳設定なし）",
+  "addLangsSpokenLanguageAuto": "文字起こしの言語が自動のため、言語を追加しませんでした。文字起こしの言語を選ぶと原文の字幕から追加できます",
   "srtWillBeSkipped": "SRTファイルは翻訳設定がないためスキップされます。翻訳方法を選択してください。",
   "btnOpen": "開く",
   "btnRemove": "削除",
@@ -601,7 +602,7 @@
   "outputResetToSource": "元のフォルダーに戻す",
   "outputPolicyHelp": {
     "rename": "元の字幕は残し、'動画 (1).srt' のように番号を付けて保存します",
-    "skip": "字幕ファイルがすでにある動画は作り直さずに飛ばします。元の字幕はそのままです",
+    "skip": "字幕ファイルがすでにある動画は作り直さず、足りない翻訳言語だけを原文の字幕から追加します",
     "overwrite": "新しい字幕ができあがってから元のファイルを置き換えます。失敗したら元の字幕が残ります"
   },
   "modelSelected": "選択中",
