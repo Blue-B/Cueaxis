@@ -114,6 +114,7 @@
   "translationLangsSucceeded": "({total} 种语言中 {done} 种完成)",
   "errorTranslationAuth": "{provider} API 密钥无效或没有权限。请在设置中检查密钥",
   "errorTranslationNetwork": "无法连接翻译服务。请检查网络连接",
+  "errorEngineRejected": "{provider} 一直拒绝翻译请求（HTTP {status}）。请在设置中检查模型名称和语言，或选择其他翻译方式。",
   "toastDeleteFailed": "删除失败",
   "toastOpenFailed": "无法打开文件",
   "confirmClearHistory": "清除所有历史记录吗？",

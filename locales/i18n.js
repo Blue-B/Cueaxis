@@ -133,6 +133,8 @@ const I18N = {
     translationLangsSucceeded: '(언어 {total}개 중 {done}개 완료)',
     errorTranslationAuth: '{provider} API 키가 맞지 않거나 권한이 없어요. 설정에서 키를 확인하세요',
     errorTranslationNetwork: '번역 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요',
+    errorEngineRejected:
+      '번역 서비스({provider})가 요청을 계속 거절했어요 (HTTP {status}). 설정에서 모델 이름과 언어를 확인하거나 다른 번역 방식을 고르세요.',
     toastDeleteFailed: '삭제 실패',
     toastOpenFailed: '파일을 열 수 없어요',
     confirmClearHistory: '기록을 모두 지울까요?',
@@ -912,6 +914,8 @@ const I18N = {
     translationLangsSucceeded: '({done}/{total} languages succeeded)',
     errorTranslationAuth: 'The {provider} API key was rejected. Check the key in Settings',
     errorTranslationNetwork: "Couldn't reach the translation service. Check your internet connection",
+    errorEngineRejected:
+      '{provider} kept refusing the translation requests (HTTP {status}). Check the model name and the languages in Settings, or pick another translation method.',
     toastDeleteFailed: 'Delete failed',
     toastOpenFailed: 'Could not open the file',
     confirmClearHistory: 'Clear all history?',
@@ -1705,6 +1709,8 @@ const I18N = {
     translationLangsSucceeded: '({total}言語中{done}言語完了)',
     errorTranslationAuth: '{provider}のAPIキーが無効か、権限がありません。設定でキーを確認してください',
     errorTranslationNetwork: '翻訳サービスに接続できませんでした。インターネット接続を確認してください',
+    errorEngineRejected:
+      '{provider}が翻訳リクエストを拒否し続けました（HTTP {status}）。設定でモデル名と言語を確認するか、別の翻訳方式を選んでください。',
     toastDeleteFailed: '削除失敗',
     toastOpenFailed: 'ファイルを開けませんでした',
     confirmClearHistory: '履歴をすべて削除しますか？',
@@ -2478,6 +2484,8 @@ const I18N = {
     translationLangsSucceeded: '({total} 种语言中 {done} 种完成)',
     errorTranslationAuth: '{provider} API 密钥无效或没有权限。请在设置中检查密钥',
     errorTranslationNetwork: '无法连接翻译服务。请检查网络连接',
+    errorEngineRejected:
+      '{provider} 一直拒绝翻译请求（HTTP {status}）。请在设置中检查模型名称和语言，或选择其他翻译方式。',
     toastDeleteFailed: '删除失败',
     toastOpenFailed: '无法打开文件',
     confirmClearHistory: '清除所有历史记录吗？',
@@ -3249,6 +3257,8 @@ const I18N = {
     translationLangsSucceeded: '(ukończono {done} z {total} języków)',
     errorTranslationAuth: 'Klucz API {provider} został odrzucony. Sprawdź klucz w Ustawieniach',
     errorTranslationNetwork: 'Nie udało się połączyć z usługą tłumaczenia. Sprawdź połączenie z internetem',
+    errorEngineRejected:
+      '{provider} stale odrzuca prośby o tłumaczenie (HTTP {status}). Sprawdź nazwę modelu i języki w Ustawieniach albo wybierz inną metodę tłumaczenia.',
     toastDeleteFailed: 'Usuwanie nieudane',
     toastOpenFailed: 'Nie można otworzyć pliku',
     confirmClearHistory: 'Wyczyścić całą historię?',

@@ -114,6 +114,7 @@
   "translationLangsSucceeded": "({done}/{total} languages succeeded)",
   "errorTranslationAuth": "The {provider} API key was rejected. Check the key in Settings",
   "errorTranslationNetwork": "Couldn't reach the translation service. Check your internet connection",
+  "errorEngineRejected": "{provider} kept refusing the translation requests (HTTP {status}). Check the model name and the languages in Settings, or pick another translation method.",
   "toastDeleteFailed": "Delete failed",
   "toastOpenFailed": "Could not open the file",
   "confirmClearHistory": "Clear all history?",

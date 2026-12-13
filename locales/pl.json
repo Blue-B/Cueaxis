@@ -114,6 +114,7 @@
   "translationLangsSucceeded": "(ukończono {done} z {total} języków)",
   "errorTranslationAuth": "Klucz API {provider} został odrzucony. Sprawdź klucz w Ustawieniach",
   "errorTranslationNetwork": "Nie udało się połączyć z usługą tłumaczenia. Sprawdź połączenie z internetem",
+  "errorEngineRejected": "{provider} stale odrzuca prośby o tłumaczenie (HTTP {status}). Sprawdź nazwę modelu i języki w Ustawieniach albo wybierz inną metodę tłumaczenia.",
   "toastDeleteFailed": "Usuwanie nieudane",
   "toastOpenFailed": "Nie można otworzyć pliku",
   "confirmClearHistory": "Wyczyścić całą historię?",

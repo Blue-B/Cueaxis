@@ -214,14 +214,14 @@ function rateLimitWaitMs(error, wait) {
 // Errors that fail every remaining line and target language the same way (a rejected key, no connection, a used-up
 // quota, a local model that cannot load or keeps timing out): the job stops with them instead of repeating them.
 const FATAL_TRANSLATION_ERROR_RE =
-  /\b(?:AUTH_FAILED|NETWORK_OFFLINE|LOCAL_TIMEOUT|LOCAL_MODEL_LOAD|LOCAL_MODEL_INTEGRITY)\b|(?:API key|model|base URL) is not configured|does not support the target language|Unknown model id|Not enough disk space/;
+  /\b(?:AUTH_FAILED|NETWORK_OFFLINE|ENGINE_REJECTED|LOCAL_TIMEOUT|LOCAL_MODEL_LOAD|LOCAL_MODEL_INTEGRITY)\b|(?:API key|model|base URL) is not configured|does not support the target language|Unknown model id|Not enough disk space/;
 
 // The error to stop with when `error` is fatal (a quota error gets the API_QUOTA_EXCEEDED code), otherwise null.
 function fatalTranslationError(error) {
   const message = String(error?.message || error || '');
   // The local engine quotes the subtitle line in these messages; "Flight 429" or "the quota" there is not an API error.
   if (/^LOCAL_(?:UNTRANSLATED|TEXT_TOO_LONG)\b/.test(message)) return null;
-  if (isQuotaError(message)) {
+  if (isQuotaError(message) || isHardQuota(error)) {
     return message.includes('API_QUOTA_EXCEEDED')
       ? error
       : new Error(`API_QUOTA_EXCEEDED: ${message}`, { cause: error });
@@ -233,6 +233,20 @@ function fatalTranslationError(error) {
 
 function isFatalTranslationError(error) {
   return fatalTranslationError(error) !== null;
+}
+
+// Lines in a row that the engine refused with the same HTTP status before the job stops with ENGINE_REJECTED.
+const ENGINE_REJECTED_LINES = 10;
+
+// The HTTP status of a refusal that no retry fixes: a 4xx other than a timeout or a rate limit (deepl-node gives 400 and
+// 404 only in its message). A 403 or 400 for one flagged line (moderation, content filter) is about that line.
+function rejectedStatus(error) {
+  const message = String(error?.message || '');
+  const status =
+    error?.response?.status ?? (/^Bad request\b/.test(message) ? 400 : /^Not found\b/.test(message) ? 404 : null);
+  if (!(status >= 400 && status < 500) || status === 408 || status === 429) return null;
+  const text = `${message} ${JSON.stringify(error?.response?.data ?? '')}`;
+  return /moderation|flagged|content[_ ]filter|safety/i.test(text) ? null : status;
 }
 
 // The provider refused the key: 401/403, Gemini's 400 API_KEY_INVALID, or deepl-node's AuthorizationError. A 403 for
@@ -320,7 +334,8 @@ function parseContextAwareJsonText(text) {
   try {
     return JSON.parse(text);
   } catch (cause) {
-    throw new Error(`Invalid context-aware translation response: ${cause.message}`, { cause });
+    // The parser's own text is left out: "at position 429" or a quoted "quota" would read as a rate limit.
+    throw new Error('Invalid context-aware translation response: not valid JSON', { cause });
   }
 }
 
@@ -344,6 +359,27 @@ class EnhancedSubtitleTranslator {
     this.cacheMisses = 0;
     // Lines of the last translateSRTContent that kept their source text because translating them failed.
     this.untranslatedLines = 0;
+    // The HTTP status and count of the lines the engine refused in a row (noteRefusedLine).
+    this._refusedStatus = null;
+    this._refusedLines = 0;
+  }
+
+  // A line failed and keeps its source text. Ten lines in a row refused with the same HTTP 4xx (a retired model id, a
+  // source language the engine does not take) mean it refuses every line: the job stops with ENGINE_REJECTED instead of
+  // retrying the rest of the file line by line and then reporting it as not translated.
+  noteRefusedLine(error, method) {
+    const status = rejectedStatus(error);
+    this._refusedLines = status && status === this._refusedStatus ? this._refusedLines + 1 : status ? 1 : 0;
+    this._refusedStatus = status;
+    if (this._refusedLines >= ENGINE_REJECTED_LINES) {
+      throw new Error(`ENGINE_REJECTED: ${this.engineName(method)} (HTTP ${status})`, { cause: error });
+    }
+  }
+
+  // A line was translated: the engine accepts requests, so earlier refusals were about their lines.
+  noteTranslatedLine() {
+    this._refusedStatus = null;
+    this._refusedLines = 0;
   }
 
   abort() {
@@ -729,6 +765,7 @@ class EnhancedSubtitleTranslator {
           error.message.includes('403') ||
           isKeyRejected(error) ||
           isQuotaError(error.message) ||
+          isHardQuota(error) ||
           // MyMemory 영구 오류(입력/설정 오류)도 즉시 전파
           error.message.includes('permanent, not retried')
         ) {
@@ -1480,6 +1517,7 @@ ${lines}`;
     );
     const results = [];
     const context = { summary: '', glossary: {} };
+    this.noteTranslatedLine();
 
     console.log(`[Context-Aware Translation] method=${selectedMethod}, batchSize=${batchSize}, total=${texts.length}`);
 
@@ -1526,6 +1564,7 @@ ${lines}`;
         });
 
         results.push(...cleaned);
+        this.noteTranslatedLine();
         context.summary =
           typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim() : context.summary;
         context.glossary = this.mergeGlossary(context.glossary, parsed.glossary);
@@ -1541,10 +1580,12 @@ ${lines}`;
           try {
             const fallback = await this.translateAuto(text, selectedMethod, targetLang, _sourceLang);
             results.push(fallback);
+            this.noteTranslatedLine();
           } catch (fallbackErr) {
             this.throwIfAborted();
             const fatal = fatalTranslationError(fallbackErr);
             if (fatal) throw fatal;
+            this.noteRefusedLine(fallbackErr, selectedMethod);
             this.untranslatedLines++;
             results.push(text); // 폴백 실패 시 원문 유지 (기존 passthrough 안전망과 동일)
           }
@@ -1574,6 +1615,7 @@ ${lines}`;
     contexts = null
   ) {
     const preferredMethod = method || this.apiKeys.preferredService;
+    this.noteTranslatedLine();
 
     if (preferredMethod === 'local' || !this.apiKeys.batchTranslation || texts.length <= 1) {
       // The local engine owns its independent contexts and job-level lock.
@@ -1609,6 +1651,7 @@ ${lines}`;
               : await this.translateAuto(texts[i], method, targetLang, _sourceLang, contexts?.[i] || null);
             results.push(result);
             if (preferredMethod === 'local') localProcessed++;
+            else this.noteTranslatedLine();
 
             console.log(`[Batch Success] ${i + 1}/${texts.length}`);
 
@@ -1658,6 +1701,7 @@ ${lines}`;
             }
             // Online engines are not swapped either: translateAuto already retried the chosen engine, and the line
             // keeps its original text (translateSRTContent fails the file when too many lines stay untranslated).
+            if (preferredMethod !== 'local') this.noteRefusedLine(error, preferredMethod);
             this.untranslatedLines++;
             results.push(texts[i]);
           }
@@ -1732,6 +1776,7 @@ ${lines}`;
               contexts?.[textIndex] || null
             );
             batchResults.push(result);
+            this.noteTranslatedLine();
 
             console.log(`[Parallel Success] ${currentIndex}/${texts.length}`);
 
@@ -1756,6 +1801,12 @@ ${lines}`;
             }
             // The engine is not swapped: translateAuto already retried the chosen engine, so the line keeps its
             // original text (translateSRTContent fails the file when too many lines stay untranslated).
+            try {
+              this.noteRefusedLine(error, preferredMethod);
+            } catch (rejected) {
+              shouldStop = true;
+              throw rejected;
+            }
             this.untranslatedLines++;
             batchResults.push(text);
           }

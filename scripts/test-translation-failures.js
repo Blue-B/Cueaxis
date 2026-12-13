@@ -687,6 +687,115 @@ async function runRateLimitsAreWaitedFor() {
   );
 }
 
+// Errors that no retry can fix: a used-up credit balance is a quota error at once, and the same HTTP 4xx (not a rate
+// limit) on ten lines in a row (a retired model id, a source language DeepL refuses) stops as ENGINE_REJECTED instead of
+// retrying every line and ending as "not translated". A JSON parse error that quotes "429" or "quota" is neither.
+async function runPermanentEngineErrorsStop() {
+  const keys = { claude: 'c-key', deepl: 'deepl-key' };
+  const credit = () =>
+    httpError(400, {
+      type: 'error',
+      error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' },
+    });
+  const broke = quietTranslator(keys);
+  let calls = 0;
+  broke.callLLM = async () => {
+    calls++;
+    throw credit();
+  };
+  await assert.rejects(
+    () => broke.translateContextAwareBatch(['a', 'b', 'c'], 'claude', 'ko'),
+    /^Error: API_QUOTA_EXCEEDED: /
+  );
+  assert.strictEqual(calls, 1, 'no per-line fallback after a used-up credit balance');
+  calls = 0;
+  broke.translateWithLLM = async () => {
+    calls++;
+    throw credit();
+  };
+  await assert.rejects(() => broke.translateAuto('Hello', 'claude', 'ko'), /^Error: API_QUOTA_EXCEEDED: /);
+  assert.strictEqual(calls, 1, 'a used-up credit balance is not retried');
+
+  // A retired model id: every request is a 404.
+  const lines = Array.from({ length: 40 }, (_, index) => `line ${index}`);
+  const retired = quietTranslator(keys);
+  let requests = 0;
+  retired.callLLM = async () => {
+    requests++;
+    throw httpError(404, { error: { type: 'not_found_error', message: 'model: claude-old' } });
+  };
+  await assert.rejects(
+    () => retired.translateContextAwareBatch(lines, 'claude', 'ko'),
+    /^Error: ENGINE_REJECTED: Claude \(HTTP 404\)/
+  );
+  assert.ok(requests <= 2 + 10 * retired.maxRetries, `stopped after about ten lines (${requests} requests)`);
+  assert.strictEqual(Translator.isFatalTranslationError(new Error('ENGINE_REJECTED: Claude (HTTP 404)')), true);
+  // Both batch paths of the line-by-line engines, with deepl-node's own error (it has no HTTP status field).
+  for (const batchTranslation of [true, false]) {
+    const deepl = quietTranslator({ ...keys, batchTranslation, maxConcurrent: 2 });
+    let deeplCalls = 0;
+    deepl.translateWithDeepL = async () => {
+      deeplCalls++;
+      throw new Error("Bad request, message: Value for 'source_lang' not supported.");
+    };
+    await assert.rejects(
+      () => deepl.translateBatch(lines, 'deepl', 'ko'),
+      /^Error: ENGINE_REJECTED: DeepL \(HTTP 400\)/,
+      `batchTranslation=${batchTranslation}`
+    );
+    assert.ok(deeplCalls < lines.length * deepl.maxRetries, `batchTranslation=${batchTranslation}: ${deeplCalls}`);
+  }
+  // A refusal that a working line in between resets, or a 403 for flagged lines, keeps the lines and goes on.
+  for (const [label, fail] of [
+    ['every other line', (text) => Number(text.split(' ')[1]) % 2 === 0 && httpError(400)],
+    ['flagged lines', () => httpError(403, { error: { message: 'Input flagged by moderation' } })],
+  ]) {
+    const mixed = quietTranslator({ ...keys, batchTranslation: false });
+    mixed.translateWithLLM = async (text) => {
+      const error = fail(text);
+      if (error) throw error;
+      return `번역 ${text}`;
+    };
+    const result = await mixed.translateBatch(lines, 'claude', 'ko');
+    assert.strictEqual(result.length, lines.length, label);
+  }
+
+  // A malformed batch answer whose parse error says "position 429": per-line fallback, no rate-limit waits.
+  const malformed = quietTranslator(keys);
+  const waits = [];
+  malformed.sleep = async (ms) => waits.push(ms);
+  let batchCalls = 0;
+  malformed.callLLM = async () => {
+    batchCalls++;
+    return { content: `{"a":"${'b'.repeat(422)}"x quota per day}` };
+  };
+  malformed.translateAuto = async (text) => `번역 ${text}`;
+  assert.deepStrictEqual(await malformed.translateContextAwareBatch(['a', 'b'], 'claude', 'ko'), ['번역 a', '번역 b']);
+  assert.strictEqual(batchCalls, 1);
+  assert.deepStrictEqual(waits, []);
+  let parseError;
+  try {
+    malformed.parseContextAwareJson(`{"a":"${'b'.repeat(422)}"x}`);
+  } catch (error) {
+    parseError = error;
+  }
+  assert.match(parseError.message, /^Invalid context-aware translation response/);
+  assert.strictEqual(Translator.isFatalTranslationError(parseError), false);
+
+  // The log names the engine and the HTTP status in every interface language.
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    logs.currentUiLang = lang;
+    const text = logs.getLocalizedError('ENGINE_REJECTED: Claude (HTTP 404)');
+    assert.strictEqual(text, I18N[lang].errorEngineRejected.replace('{provider}', 'Claude').replace('{status}', '404'));
+  }
+  console.log(
+    '[PermanentErrors] used-up credit is a quota error; ten lines refused alike stop as ENGINE_REJECTED (ok)'
+  );
+}
+
 module.exports = async function runTranslationFailureTests() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-translation-failures-'));
   // The translator logs every failed attempt: keep the test output to the result lines.
@@ -696,6 +805,7 @@ module.exports = async function runTranslationFailureTests() {
   try {
     await runChosenEngineIsNeverSwapped();
     await runRateLimitsAreWaitedFor();
+    await runPermanentEngineErrorsStop();
     await runOfflineStopsAtOnce();
     await runMyMemoryLengthIsNotQuota();
     await runSpokenLanguageTargetIsCopied(dir);

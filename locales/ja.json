@@ -114,6 +114,7 @@
   "translationLangsSucceeded": "({total}言語中{done}言語完了)",
   "errorTranslationAuth": "{provider}のAPIキーが無効か、権限がありません。設定でキーを確認してください",
   "errorTranslationNetwork": "翻訳サービスに接続できませんでした。インターネット接続を確認してください",
+  "errorEngineRejected": "{provider}が翻訳リクエストを拒否し続けました（HTTP {status}）。設定でモデル名と言語を確認するか、別の翻訳方式を選んでください。",
   "toastDeleteFailed": "削除失敗",
   "toastOpenFailed": "ファイルを開けませんでした",
   "confirmClearHistory": "履歴をすべて削除しますか？",
