@@ -84,8 +84,51 @@ function serveAsset(body, { sidecarDigest = sha256(body), status = 200 } = {}) {
   };
 }
 
+// A user name outside the system code page (C:\\Users\\홍길동) reached tar.exe inside an absolute path and broke the
+// extraction at every start. tar now gets only ASCII arguments: it runs in the staging folder and is given the zip by
+// its name relative to that folder.
+async function runExtractZipArgsAreAscii(root) {
+  const childProcess = require('child_process');
+  const modulePath = require.resolve('../src/main/services/cuda-pack');
+  const original = require.cache[modulePath];
+  const originalExecFile = childProcess.execFile;
+  const packRoot = path.join(root, '홍길동', 'Cueaxis', '_cuda');
+  const zip = path.join(packRoot, `${PACK_VERSION}.zip`);
+  const staging = path.join(packRoot, `${PACK_VERSION}.partial-1-abcdef`);
+  fs.mkdirSync(staging, { recursive: true });
+  const calls = [];
+  try {
+    childProcess.execFile = (_file, args, options, callback) => {
+      calls.push({ args, cwd: options.cwd });
+      callback(null, '', '');
+    };
+    delete require.cache[modulePath];
+    await require(modulePath).defaultExtractZip(zip, staging);
+  } finally {
+    childProcess.execFile = originalExecFile;
+    require.cache[modulePath] = original;
+  }
+  assert.strictEqual(calls.length, 1);
+  assert.ok(
+    calls[0].args.every((arg) => /^[\x00-\x7F]*$/.test(arg)),
+    `tar arguments must be ASCII: ${calls[0].args}`
+  );
+  assert.strictEqual(calls[0].cwd, staging);
+  assert.strictEqual(path.resolve(staging, calls[0].args.at(-1)), zip);
+  // A real tar finds the zip by that name (GNU tar and bsdtar read the tar format whatever the file is called).
+  if (process.platform !== 'win32') {
+    const source = path.join(root, 'tar-source');
+    fs.mkdirSync(source);
+    fs.writeFileSync(path.join(source, 'cudart.dll'), 'runtime');
+    assert.strictEqual(childProcess.spawnSync('tar', ['-cf', zip, '-C', source, 'cudart.dll']).status, 0);
+    await original.exports.defaultExtractZip(zip, staging);
+    assert.strictEqual(fs.readFileSync(path.join(staging, 'cudart.dll'), 'utf8'), 'runtime');
+  }
+}
+
 async function runCudaPackTests() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cuda-pack-'));
+  await runExtractZipArgsAreAscii(root);
   const files = fixtureFiles();
   const manifest = manifestFor(files);
   const payload = Buffer.from('pretend this is the downloaded zip');

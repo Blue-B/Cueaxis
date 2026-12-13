@@ -826,10 +826,15 @@ function createCudaPack(options) {
   };
 }
 
+// tar.exe reads its arguments in the system code page, so a user name outside it (Korean on an English Windows) in
+// <userData> turns into '?' and the extraction fails at every start. As in app-updater.js, tar runs in the staging
+// folder (a working folder Node passes on as Unicode) and gets the zip by its ASCII name relative to it
+// (..\<packVersion>.zip: the zip and the staging folder are siblings).
 async function defaultExtractZip(zipPath, destination, signal) {
   const tar =
     process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-  await promisify(execFile)(tar, ['-xf', zipPath, '-C', destination], {
+  await promisify(execFile)(tar, ['-xf', path.relative(destination, zipPath)], {
+    cwd: destination,
     windowsHide: true,
     maxBuffer: 4 * 1024 * 1024,
     signal,
@@ -849,6 +854,7 @@ module.exports = {
   acquireLock,
   configure,
   createCudaPack,
+  defaultExtractZip,
   isActive: () => (current ? current.isActive() : true),
   retry: () => current?.retry(),
   getStatus: () =>
