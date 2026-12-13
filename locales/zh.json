@@ -32,7 +32,7 @@
   "reduceRepetitionDesc": "仅转写有人说话的片段，减少静音、音乐或音效片段中重复或凭空生成的字幕。建议处理大多数视频时开启。如果音量较低的语音缺少字幕，请关闭此选项或使用 large-v3 模型。",
   "removeSpeakerTagsDesc": "删除说话人切换时行首添加的“>>”标记。对白内容保持不变。",
   "removeSDHDesc": "删除 [music]、(applause)、♪ 等声音描述字幕。仅当整行为声音描述时才删除，对白中间的括号保持不变。",
-  "speakerDashesLabel": "说话人变化时显示“-”（实验功能）",
+  "speakerDashesLabel": "说话人变化时显示“-”",
   "speakerDashesDesc": "当说话人变化时，在字幕行开头加上“-”（不显示姓名）。准确率约 86%，大约每 7 行可能错 1 行。每小时音频约多耗 7–8 分钟 CPU 时间。首次开启时会从官方发布源下载约 276 MB，并用哈希校验。",
   "speakerDashesUnsupported": "仅支持 Windows（64 位）",
   "speakerDashesDownloading": "正在下载说话人识别文件…",

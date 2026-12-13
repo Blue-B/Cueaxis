@@ -32,7 +32,7 @@
   "reduceRepetitionDesc": "Przetwarza tylko fragmenty zawierające mowę, ograniczając powtarzanie napisów i generowanie zmyślonego tekstu podczas ciszy, muzyki lub efektów dźwiękowych. Zalecane dla większości filmów. Jeśli brakuje napisów do cichej mowy, wyłącz tę opcję lub użyj modelu large-v3.",
   "removeSpeakerTagsDesc": "Usuwa znaczniki „>>” dodawane na początku linii przy zmianie mówcy. Sam tekst dialogu pozostaje.",
   "removeSDHDesc": "Usuwa linie opisujące dźwięki, np. [music], (applause), ♪. Usuwa napis tylko, gdy cała linia to opis dźwięku; nawiasy w prawdziwym dialogu pozostają nietknięte.",
-  "speakerDashesLabel": "Oznaczaj zmianę mówcy znakiem „-” (eksperymentalne)",
+  "speakerDashesLabel": "Oznaczaj zmianę mówcy znakiem „-”",
   "speakerDashesDesc": "Dodaje „-” na początku linii napisów, gdy zmienia się mówca (bez imion). Trafność ok. 86%, więc mniej więcej co 7. oznaczenie może być błędne. Dodaje ok. 7–8 minut czasu CPU na godzinę dźwięku. Przy pierwszym włączeniu pobiera ok. 276 MB z oficjalnych źródeł, weryfikowanych sumą kontrolną.",
   "speakerDashesUnsupported": "Dostępne tylko w systemie Windows (64-bitowym)",
   "speakerDashesDownloading": "Pobieranie plików rozpoznawania mówców…",

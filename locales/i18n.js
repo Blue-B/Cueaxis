@@ -42,7 +42,7 @@ const I18N = {
     removeSpeakerTagsDesc: "화자가 바뀔 때 줄 앞에 붙는 '>>' 기호를 지워요. 대사 내용은 그대로 유지돼요.",
     removeSDHDesc:
       '[music], (applause), ♪ 처럼 소리를 설명하는 자막을 삭제해요. 줄 전체가 소리 설명일 때만 지우고, 대사 중간에 들어간 괄호는 건드리지 않아요.',
-    speakerDashesLabel: '화자가 바뀔 때 ‘-’ 표시 (실험 기능)',
+    speakerDashesLabel: '화자가 바뀔 때 ‘-’ 표시',
     speakerDashesDesc:
       '말하는 사람이 바뀐 자막 줄 앞에 ‘-’를 붙여요(이름은 붙이지 않아요). 정확도는 약 86%라 7줄에 1줄꼴로 틀릴 수 있어요. 음성 1시간마다 CPU 시간이 7~8분 정도 더 들고, 처음 켤 때 약 276MB를 받아요(공식 배포처에서 받아 해시로 확인해요).',
     speakerDashesUnsupported: 'Windows(64비트)에서만 쓸 수 있어요',
@@ -817,7 +817,7 @@ const I18N = {
       "Removes the leading '>>' markers Whisper adds when the speaker changes. The dialogue text itself is kept.",
     removeSDHDesc:
       'Deletes sound-description lines like [music], (applause), ♪. Only removes a cue when the whole line is a sound description; parentheses inside real dialogue are left untouched.',
-    speakerDashesLabel: 'Mark speaker changes with ‘-’ (experimental)',
+    speakerDashesLabel: 'Mark speaker changes with ‘-’',
     speakerDashesDesc:
       'Adds ‘-’ at the start of a subtitle line when the speaker changes (no names). About 86% accurate, so roughly 1 in 7 marks may be wrong. Adds about 7–8 minutes of CPU time per hour of audio. Turning it on the first time downloads about 276 MB from the official sources, verified by hash.',
     speakerDashesUnsupported: 'Available on Windows (64-bit) only',
@@ -1606,7 +1606,7 @@ const I18N = {
     removeSpeakerTagsDesc: '話者が変わるときに行頭に付く「>>」記号を削除します。セリフ本文はそのまま残ります。',
     removeSDHDesc:
       '[music]、(applause)、♪ のような音の説明字幕を削除します。行全体が音の説明のときだけ削除し、会話中の括弧はそのまま残します。',
-    speakerDashesLabel: '話者が変わったら「-」を表示（実験的機能）',
+    speakerDashesLabel: '話者が変わったら「-」を表示',
     speakerDashesDesc:
       '話し手が変わった字幕行の先頭に「-」を付けます（名前は付けません）。精度は約86%で、7行に1行ほど誤ることがあります。音声1時間あたりCPU時間が7〜8分ほど増えます。初めてオンにすると公式配布元から約276MBをダウンロードし、ハッシュで検証します。',
     speakerDashesUnsupported: 'Windows（64ビット）でのみ利用できます',
@@ -2385,7 +2385,7 @@ const I18N = {
       '仅转写有人说话的片段，减少静音、音乐或音效片段中重复或凭空生成的字幕。建议处理大多数视频时开启。如果音量较低的语音缺少字幕，请关闭此选项或使用 large-v3 模型。',
     removeSpeakerTagsDesc: '删除说话人切换时行首添加的“>>”标记。对白内容保持不变。',
     removeSDHDesc: '删除 [music]、(applause)、♪ 等声音描述字幕。仅当整行为声音描述时才删除，对白中间的括号保持不变。',
-    speakerDashesLabel: '说话人变化时显示“-”（实验功能）',
+    speakerDashesLabel: '说话人变化时显示“-”',
     speakerDashesDesc:
       '当说话人变化时，在字幕行开头加上“-”（不显示姓名）。准确率约 86%，大约每 7 行可能错 1 行。每小时音频约多耗 7–8 分钟 CPU 时间。首次开启时会从官方发布源下载约 276 MB，并用哈希校验。',
     speakerDashesUnsupported: '仅支持 Windows（64 位）',
@@ -3147,7 +3147,7 @@ const I18N = {
       'Usuwa znaczniki „>>” dodawane na początku linii przy zmianie mówcy. Sam tekst dialogu pozostaje.',
     removeSDHDesc:
       'Usuwa linie opisujące dźwięki, np. [music], (applause), ♪. Usuwa napis tylko, gdy cała linia to opis dźwięku; nawiasy w prawdziwym dialogu pozostają nietknięte.',
-    speakerDashesLabel: 'Oznaczaj zmianę mówcy znakiem „-” (eksperymentalne)',
+    speakerDashesLabel: 'Oznaczaj zmianę mówcy znakiem „-”',
     speakerDashesDesc:
       'Dodaje „-” na początku linii napisów, gdy zmienia się mówca (bez imion). Trafność ok. 86%, więc mniej więcej co 7. oznaczenie może być błędne. Dodaje ok. 7–8 minut czasu CPU na godzinę dźwięku. Przy pierwszym włączeniu pobiera ok. 276 MB z oficjalnych źródeł, weryfikowanych sumą kontrolną.',
     speakerDashesUnsupported: 'Dostępne tylko w systemie Windows (64-bitowym)',
