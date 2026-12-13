@@ -83,6 +83,12 @@ async function initApp() {
     console.error('[Init] Failed to initialize version badge:', error.message);
   }
   try {
+    // Settings copied from another PC or Windows account (or damaged) could not be read and were reset.
+    if ((await window.electronAPI.loadApiKeys())?.settingsReset) notice(I18N[currentUiLang].settingsResetNotice);
+  } catch (error) {
+    console.error('[Init] Failed to check for reset settings:', error.message);
+  }
+  try {
     renderRecent();
     // No setup this start (the app was used before): offer the tour of the new screens once.
     if (!(await maybeShowFirstRun())) maybeOfferTour();

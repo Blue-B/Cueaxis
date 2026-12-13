@@ -8,6 +8,7 @@ const appUpdater = require('../services/app-updater');
 const { writeFileAtomic } = require('../services/file-safety');
 const { isAllowedExternalUrl, openPathSafely } = require('./files');
 const appData = require('../services/app-data');
+const translationConfig = require('../services/translation-config');
 const errorReport = require('../services/error-report');
 const usageStats = require('../services/usage-stats');
 
@@ -276,7 +277,8 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
   });
   ipcMain.handle(C.LOAD_API_KEYS, () => {
     try {
-      return { success: true, keys: translator.loadApiKeys() };
+      // settingsReset: the saved settings could not be read on this start and were reset (translation-config.js).
+      return { success: true, keys: translator.loadApiKeys(), settingsReset: translationConfig.settingsWereReset() };
     } catch (error) {
       return { success: false, error: error.message };
     }

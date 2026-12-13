@@ -600,6 +600,84 @@ async function testManualUpdateCheck() {
   }
 }
 
+// A settings file that exists but cannot be read once safeStorage works (copied from another PC or Windows account,
+// or damaged) is kept under a backup name, and the app starts from the defaults with statistics off. Before `ready`
+// (safeStorage not available yet) nothing is judged and nothing changes.
+function testUnreadableSettingsReset() {
+  require('electron');
+  const electronPath = require.resolve('electron');
+  const originalElectron = require.cache[electronPath].exports;
+  const configPath = require.resolve('../src/main/services/translation-config');
+  const originalConfig = require.cache[configPath];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-unreadable-settings-'));
+  const load = (userData, available) => {
+    require.cache[electronPath].exports = {
+      app: { getPath: () => userData },
+      safeStorage: {
+        isEncryptionAvailable: () => available,
+        encryptString: (text) => Buffer.from(`safe:${text}`, 'utf8'),
+        decryptString: (buffer) => {
+          const text = buffer.toString('utf8');
+          if (!text.startsWith('safe:')) throw new Error('encrypted for another account');
+          return text.slice(5);
+        },
+      },
+    };
+    delete require.cache[configPath];
+    return require(configPath);
+  };
+  const defaults = () => ({ usageStats: true, autoDownloadUpdates: true, firstRunDone: false });
+  const hydrate = (config) => ({ ...defaults(), ...config });
+  const backupsOf = (userData, name) =>
+    fs.readdirSync(userData).filter((file) => file.startsWith(`${name}.unreadable-`) && file.endsWith('.bak'));
+  const quiet = { error: console.error, warn: console.warn };
+  console.error = console.warn = () => {};
+  try {
+    const cases = [
+      [
+        'another-account',
+        'translation-config-safe.json',
+        JSON.stringify({ data: Buffer.from('x').toString('base64') }),
+      ],
+      ['truncated', 'translation-config-safe.json', '{"data":"c2FmZTp7'],
+      ['legacy-damaged', 'translation-config-encrypted.json', '{"data":"00:zz"}'],
+    ];
+    for (const [name, fileName, bytes] of cases) {
+      const userData = path.join(dir, name);
+      fs.mkdirSync(userData);
+      const file = path.join(userData, fileName);
+      fs.writeFileSync(file, bytes);
+      let config = load(userData, false);
+      assert.deepStrictEqual(config.loadConfig(hydrate, defaults), defaults(), `${name}: before ready`);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), bytes, `${name}: before ready the file is left alone`);
+      assert.strictEqual(config.settingsWereReset(), false);
+
+      config = load(userData, true);
+      assert.deepStrictEqual(config.loadConfig(hydrate, defaults), { ...defaults(), usageStats: false }, name);
+      assert.strictEqual(config.settingsWereReset(), true);
+      const backups = backupsOf(userData, fileName);
+      assert.strictEqual(backups.length, 1, `${name}: kept under a backup name`);
+      assert.strictEqual(fs.readFileSync(path.join(userData, backups[0]), 'utf8'), bytes);
+      // The reset is saved: later reads and saves keep statistics off and leave the backup alone.
+      assert.strictEqual(config.loadConfig(hydrate, defaults).usageStats, false);
+      assert.strictEqual(config.saveConfig({ uiLanguage: 'ko' }, hydrate, defaults).config.usageStats, false);
+      const next = load(userData, true);
+      assert.deepStrictEqual(
+        [next.loadConfig(hydrate, defaults).uiLanguage, next.settingsWereReset()],
+        ['ko', false],
+        `${name}: the next start reads the new file`
+      );
+      assert.deepStrictEqual(backupsOf(userData, fileName), backups);
+    }
+  } finally {
+    Object.assign(console, quiet);
+    require.cache[electronPath].exports = originalElectron;
+    if (originalConfig) require.cache[configPath] = originalConfig;
+    else delete require.cache[configPath];
+    fs.rmSync(dir, { recursive: true, force: true }); // Only this test's mkdtemp fixture.
+  }
+}
+
 // Sending an error report posts the payload the main process built last; an object from the renderer is ignored.
 async function testSendErrorReportUsesBuiltPayload() {
   const { registerSettingsHandlers } = require('../src/main/ipc/settings');
@@ -814,6 +892,7 @@ async function run() {
   await testAppDataInfo();
   await testUpdateCheckUsageCount();
   await testManualUpdateCheck();
+  testUnreadableSettingsReset();
   await testSendErrorReportUsesBuiltPayload();
   testTemporaryKeysKeepSavedKeysHome();
   console.log(

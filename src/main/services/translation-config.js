@@ -144,8 +144,33 @@ function migratePlaintextConfig() {
   return false;
 }
 
+// Set once saved settings could not be read and were reset on this start (Settings shows a notice).
+let settingsReset = false;
+
+// A settings file that exists but cannot be read once safeStorage works (copied from another PC or Windows account,
+// or damaged) is kept under a backup name instead of being overwritten, and the app starts from the defaults with
+// anonymous statistics off: the user may have turned them off in the file that could not be read.
+function resetUnreadableConfig(files, getDefault) {
+  settingsReset = true;
+  const reset = { ...getDefault(), usageStats: false };
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  try {
+    for (const file of files) {
+      const backup = `${file}.unreadable-${stamp}.bak`;
+      fs.renameSync(file, backup);
+      console.warn(`[Config] Saved settings could not be read; kept as ${backup}. Starting from the defaults.`);
+    }
+    const encrypted = safeStorageEncryptJson(JSON.stringify(reset));
+    if (encrypted) writeFileAtomic(getSafeStorageConfigPath(), JSON.stringify({ data: encrypted }));
+  } catch (error) {
+    console.error('[Config] Could not set the unreadable settings aside:', error.message);
+  }
+  return reset;
+}
+
 function loadConfig(hydrate, getDefault) {
   migratePlaintextConfig();
+  const unreadable = [];
 
   const safePath = getSafeStorageConfigPath();
   if (safeStorageAvailable() && fs.existsSync(safePath)) {
@@ -156,6 +181,7 @@ function loadConfig(hydrate, getDefault) {
     } catch (error) {
       console.error('[Config] Failed to load safeStorage config:', error.message);
     }
+    unreadable.push(safePath);
   }
 
   const encryptedConfigPath = getEncryptedConfigPath();
@@ -183,12 +209,17 @@ function loadConfig(hydrate, getDefault) {
         }
         return hydrated;
       }
+      throw new Error('the file cannot be decrypted');
     }
   } catch (error) {
     console.error('[Config] Failed to load encrypted config:', error.message);
+    // Before Electron's ready event safeStorage is not available yet, and nothing is judged unreadable then.
+    if (safeStorageAvailable()) unreadable.push(encryptedConfigPath);
   }
 
-  return getDefault();
+  if (unreadable.length) return resetUnreadableConfig(unreadable, getDefault);
+  // The reset could not be saved: later reads in this run keep statistics off too.
+  return settingsReset ? { ...getDefault(), usageStats: false } : getDefault();
 }
 
 function saveConfig(keys, hydrate, getDefault) {
@@ -227,4 +258,4 @@ function saveConfig(keys, hydrate, getDefault) {
   }
 }
 
-module.exports = { loadConfig, saveConfig };
+module.exports = { loadConfig, saveConfig, settingsWereReset: () => settingsReset };
