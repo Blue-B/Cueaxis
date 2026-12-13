@@ -77,7 +77,7 @@ const { registerTranslationHandlers } = require('./ipc/translation');
 const { registerModelHandlers, cleanupModels } = require('./ipc/models');
 const { registerFileHandlers } = require('./ipc/files');
 const { registerHistoryHandlers } = require('./ipc/history');
-const { checkForUpdates, registerSettingsHandlers } = require('./ipc/settings');
+const { checkForUpdates, rememberUpdateCheck, registerSettingsHandlers } = require('./ipc/settings');
 const appUpdater = require('./services/app-updater');
 const cudaPack = require('./services/cuda-pack');
 const C = require('../shared/ipc-channels');
@@ -159,7 +159,13 @@ process.on('unhandledRejection', (reason) => {
 });
 
 function openMainWindow() {
-  mainWindow = createWindow(app, transcription, checkForUpdates);
+  // The check at start is kept, so Settings > About shows the latest version without asking again.
+  const checkAndRemember = async (...args) => {
+    const result = await checkForUpdates(...args);
+    rememberUpdateCheck(result);
+    return result;
+  };
+  mainWindow = createWindow(app, transcription, checkAndRemember);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });

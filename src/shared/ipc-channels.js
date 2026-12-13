@@ -56,4 +56,5 @@ module.exports = Object.freeze({
   TRANSLATION_PROGRESS: 'translation-progress',
   UPDATE_AVAILABLE: 'update-available',
   INSTALL_UPDATE: 'install-update',
+  CHECK_FOR_UPDATES: 'check-for-updates',
 });

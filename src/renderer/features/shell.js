@@ -231,6 +231,7 @@ function selectSettingsCategory(category) {
   document.querySelectorAll('.set-page').forEach((page) => {
     page.hidden = page.dataset.cat !== category;
   });
+  if (category === 'about' && typeof refreshAboutUpdate === 'function') refreshAboutUpdate();
   const search = document.getElementById('settingsSearch');
   if (search && search.value) {
     search.value = '';

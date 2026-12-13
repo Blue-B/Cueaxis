@@ -143,6 +143,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 내려받아 둔 업데이트로 다시 시작
   installUpdate: () => ipcRenderer.invoke('install-update'),
 
+  // 최신 버전 확인 (force: 지금 다시 확인, 아니면 시작할 때 확인한 결과)
+  checkForUpdates: (force) => ipcRenderer.invoke('check-for-updates', { force: force === true }),
+
   // 현재 버전 가져오기
   getCurrentVersion: () => {
     return ipcRenderer.invoke('get-current-version');

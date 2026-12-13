@@ -4650,6 +4650,17 @@ button.wiz-row:hover {
 .about-text .helper {
   margin: 0;
 }
+/* Latest version: green when this is it, coral when there is a newer one */
+.about-note.is-current {
+  color: var(--success-text);
+}
+.about-note.is-newer {
+  color: var(--accent);
+  font-weight: 600;
+}
+.about-check {
+  margin-left: auto;
+}
 
 /* Problem report sheet */
 .sheet-report {

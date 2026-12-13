@@ -122,6 +122,53 @@ async function checkForUpdates(settings = {}, options = {}) {
   }
 }
 
+// The last update check (at start or from Settings > About), so the About page can show the latest version at once.
+let lastUpdateCheck = null;
+let lastUpdateCheckAt = 0;
+let updateCheckInFlight = null;
+const MANUAL_CHECK_MIN_INTERVAL_MS = 15000;
+
+function rememberUpdateCheck(result) {
+  if (!result) return;
+  lastUpdateCheck = result;
+  lastUpdateCheckAt = Date.now();
+}
+
+// What the About page shows: this version, the latest release, and the update banner's state when there is one.
+function updateCheckView(result) {
+  return {
+    currentVersion: CURRENT_VERSION,
+    latestVersion: result?.latestVersion || null,
+    hasUpdate: !!result?.hasUpdate,
+    releaseUrl: result?.releaseUrl || null,
+    error: result?.error || null,
+    checkedAt: lastUpdateCheckAt || null,
+    status: result?.hasUpdate ? appUpdater._updater.status : null,
+  };
+}
+
+// force: the "Check for updates" button. It asks GitHub directly (the anonymous daily count only goes with the check
+// at start) and no more than once every 15 s. An update found here is offered like one found at start: the banner
+// comes back and, with automatic downloads on, the download starts.
+async function checkForUpdatesNow(sender, settings, { force = false } = {}) {
+  const fresh = Date.now() - lastUpdateCheckAt < MANUAL_CHECK_MIN_INTERVAL_MS;
+  if (lastUpdateCheck && !lastUpdateCheck.error && (!force || fresh)) return updateCheckView(lastUpdateCheck);
+  if (!updateCheckInFlight) {
+    updateCheckInFlight = checkForUpdates(settings, { endpoint: '' }).finally(() => {
+      updateCheckInFlight = null;
+    });
+  }
+  const result = await updateCheckInFlight;
+  rememberUpdateCheck(result);
+  if (result.hasUpdate && sender && !sender.isDestroyed()) {
+    const send = (status) => {
+      if (!sender.isDestroyed()) sender.send(C.UPDATE_AVAILABLE, status);
+    };
+    appUpdater.offer(result, settings.autoDownloadUpdates !== false, send);
+  }
+  return updateCheckView(result);
+}
+
 function registerSettingsHandlers(ipcMain, app, transcription) {
   const translator = transcription.translator;
   ipcMain.handle(C.GET_DIAGNOSTICS, () => {
@@ -269,6 +316,9 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
   });
 
   ipcMain.handle(C.GET_CURRENT_VERSION, () => CURRENT_VERSION);
+  ipcMain.handle(C.CHECK_FOR_UPDATES, (event, options = {}) =>
+    checkForUpdatesNow(event.sender, transcription.translator.apiKeys || {}, { force: options?.force === true })
+  );
   ipcMain.handle(C.INSTALL_UPDATE, async () => {
     if (appUpdater.isBusy()) return { success: false, busy: true };
     if (!(await appUpdater.applyUpdate(true))) return { success: false };
@@ -305,5 +355,7 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
 module.exports = {
   mergeTemporaryKeys,
   checkForUpdates,
+  checkForUpdatesNow,
+  rememberUpdateCheck,
   registerSettingsHandlers,
 };

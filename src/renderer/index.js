@@ -78,6 +78,7 @@ async function initApp() {
   }
   try {
     initVersionBadge();
+    initAboutUpdate();
   } catch (error) {
     console.error('[Init] Failed to initialize version badge:', error.message);
   }
@@ -449,6 +450,7 @@ function showUpdateBanner(updateInfo) {
 
 // 언어 변경 시 배너 텍스트 업데이트 (배너가 표시 중일 때만)
 function updateBannerLanguage() {
+  renderAboutUpdate();
   const banner = document.getElementById('updateBanner');
   if (!banner || banner.style.display === 'none') return;
   renderUpdateBanner();
@@ -460,6 +462,51 @@ function hideUpdateBanner() {
     banner.style.display = 'none';
     document.body.classList.remove('has-update-banner');
   }
+}
+
+// Settings > About: the latest release next to this version, and a button to check again.
+let aboutUpdateInfo = null; // null: not asked yet; { checking: true } while a check runs
+
+function renderAboutUpdate() {
+  const badge = document.getElementById('latestVersionBadge');
+  const note = document.getElementById('latestVersionNote');
+  const button = document.getElementById('checkUpdateBtn');
+  if (!badge || !note) return;
+  const t = I18N[currentUiLang] || I18N.ko;
+  const info = aboutUpdateInfo;
+  const checking = !!info?.checking;
+  badge.textContent = info?.latestVersion ? `v${info.latestVersion}` : '';
+  badge.hidden = !info?.latestVersion;
+  note.classList.toggle('is-current', !!info?.latestVersion && !info.hasUpdate && !checking);
+  note.classList.toggle('is-newer', !!info?.hasUpdate && !checking);
+  if (checking) note.textContent = t.updateCheckingShort;
+  else if (!info) note.textContent = '';
+  else if (info.error && !info.latestVersion) note.textContent = t.updateCheckFailed;
+  else note.textContent = info.hasUpdate ? t.updateNewerShort : t.updateUpToDate;
+  if (button) button.disabled = checking;
+}
+
+// force=false shows what the check at start found; the button asks GitHub again. A newer version found by the
+// button brings the update banner back even after "Later".
+async function refreshAboutUpdate(force = false) {
+  if (aboutUpdateInfo?.checking || !window.electronAPI?.checkForUpdates) return;
+  const previous = aboutUpdateInfo;
+  aboutUpdateInfo = { ...(previous || {}), checking: true };
+  renderAboutUpdate();
+  try {
+    aboutUpdateInfo = await window.electronAPI.checkForUpdates(force);
+  } catch (error) {
+    aboutUpdateInfo = { ...(previous || {}), error: error.message };
+  }
+  renderAboutUpdate();
+  if (force && aboutUpdateInfo?.hasUpdate && aboutUpdateInfo.status) {
+    updateBannerDismissedState = null;
+    showUpdateBanner(aboutUpdateInfo.status);
+  }
+}
+
+function initAboutUpdate() {
+  document.getElementById('checkUpdateBtn')?.addEventListener('click', () => refreshAboutUpdate(true));
 }
 
 // 버전 배지 자동 업데이트 (package.json에서 버전 가져오기)

@@ -551,6 +551,55 @@ async function testUpdateCheckUsageCount() {
   }
 }
 
+// Settings > About: the check at start is shown without a new request; the button asks GitHub directly (no install
+// id), at most once every 15 s, and a newer version found there is offered like one found at start.
+async function testManualUpdateCheck() {
+  const { checkForUpdatesNow, rememberUpdateCheck } = require('../src/main/ipc/settings');
+  const appUpdater = require('../src/main/services/app-updater');
+  const current = require('../package.json').version;
+  const originalGet = axios.get;
+  const requests = [];
+  let tag = `v${current}`;
+  axios.get = async (url) => {
+    requests.push(url);
+    return {
+      data: { tag_name: tag, name: tag, html_url: `https://github.com/Blue-B/Cueaxis/releases/tag/${tag}`, assets: [] },
+    };
+  };
+  const sender = { isDestroyed: () => false, send() {} };
+  const settings = { autoDownloadUpdates: false };
+  const savedStatus = appUpdater._updater.status;
+  try {
+    rememberUpdateCheck({ hasUpdate: false, currentVersion: current, latestVersion: current });
+    let view = await checkForUpdatesNow(sender, settings);
+    assert.strictEqual(requests.length, 0, 'the About page reuses the check at start');
+    assert.deepStrictEqual([view.currentVersion, view.latestVersion, view.hasUpdate], [current, current, false]);
+    await checkForUpdatesNow(sender, settings, { force: true });
+    assert.strictEqual(requests.length, 0, 'a second check within 15 s answers from the last one');
+
+    rememberUpdateCheck({ hasUpdate: false, error: 'offline' });
+    tag = 'v99.0.0';
+    view = await checkForUpdatesNow(sender, settings, { force: true });
+    assert.deepStrictEqual(requests, ['https://api.github.com/repos/Blue-B/Cueaxis/releases/latest'], 'GitHub, no id');
+    assert.strictEqual(view.latestVersion, '99.0.0');
+    assert.strictEqual(view.hasUpdate, true);
+    assert.strictEqual(view.status?.latestVersion, '99.0.0', 'the banner status comes back to show');
+    assert.strictEqual(appUpdater._updater.status?.latestVersion, '99.0.0', 'offered like an update found at start');
+
+    // Two clicks at once share one request.
+    rememberUpdateCheck({ hasUpdate: false, error: 'offline' });
+    requests.length = 0;
+    await Promise.all([
+      checkForUpdatesNow(sender, settings, { force: true }),
+      checkForUpdatesNow(sender, settings, { force: true }),
+    ]);
+    assert.strictEqual(requests.length, 1);
+  } finally {
+    axios.get = originalGet;
+    appUpdater._updater.status = savedStatus;
+  }
+}
+
 // Sending an error report posts the payload the main process built last; an object from the renderer is ignored.
 async function testSendErrorReportUsesBuiltPayload() {
   const { registerSettingsHandlers } = require('../src/main/ipc/settings');
@@ -764,6 +813,7 @@ async function run() {
   await testErrorLogLocation();
   await testAppDataInfo();
   await testUpdateCheckUsageCount();
+  await testManualUpdateCheck();
   await testSendErrorReportUsesBuiltPayload();
   testTemporaryKeysKeepSavedKeysHome();
   console.log(
