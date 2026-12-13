@@ -896,6 +896,54 @@ async function runSrtEncodings(dir) {
   console.log('[SrtEncodings] UTF-16 by BOM is read; other non-UTF-8 files stop with SRT_ENCODING (ok)');
 }
 
+// The display wrap after translation: unspaced Japanese or Chinese is cut by characters, never inside a tag (</i>,
+// {\an8}) or a surrogate pair, and cues written without a blank line between them stay separate cues.
+async function runDisplayWrapKeepsCues(dir) {
+  const { wrapCuesForDisplay } = require('../src/main/services/srt-cleanup');
+  const time = '00:00:01,000 --> 00:00:02,000';
+  const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  for (const text of [
+    `${'あ'.repeat(40)}</i>`,
+    `<i>${'あ'.repeat(41)}</i>`,
+    `${'あ'.repeat(39)}{\\an8}いう`,
+    `あ${'𠀋'.repeat(30)}`,
+    `${'あ'.repeat(85)}</i>`,
+  ]) {
+    const lines = wrapCuesForDisplay(`1\n${time}\n${text}\n`).trim().split('\n').slice(2);
+    assert.strictEqual(lines.join(''), text, 'nothing is lost or changed');
+    for (const line of lines) {
+      assert.doesNotMatch(line, loneSurrogate, text);
+      assert.doesNotMatch(line, /<[^>]*$|^[^<]*>|\{[^}]*$|^[^{]*\}/, `a tag is cut: ${lines.join(' | ')}`);
+      assert.ok([...line.replace(/<[^>]*>|\{[^}]*\}/g, '')].length <= 42, line);
+    }
+  }
+  const packed = `1\n${time}\nHello\n2\n00:00:03,000 --> 00:00:04,000\nBye\n3\n00:00:05,000 --> 00:00:06,000\n42\n`;
+  assert.strictEqual(
+    wrapCuesForDisplay(packed),
+    `1\n${time}\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n\n3\n00:00:05,000 --> 00:00:06,000\n42\n`
+  );
+  // The same file through translation keeps one block per cue.
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async (texts) => texts.map((text) => ({ Hello: '안녕', Bye: '잘 가' })[text]);
+  const input = path.join(dir, 'packed.srt');
+  const output = path.join(dir, 'packed.ko.srt');
+  fs.writeFileSync(input, packed);
+  await translator.translateSRTFile(input, output, 'claude', 'ko');
+  const blocks = fs
+    .readFileSync(output, 'utf8')
+    .trim()
+    .split(/\n[ \t]*\n/);
+  assert.deepStrictEqual(
+    blocks.map((block) => block.split('\n')[2]),
+    ['안녕', '잘 가', '42'],
+    blocks.join('|')
+  );
+  fs.rmSync(input);
+  fs.rmSync(output);
+  console.log('[DisplayWrap] no tag or surrogate pair is cut; cues without blank lines stay apart (ok)');
+}
+
 async function runQuotesAndLineBreaks(dir) {
   const translator = quietTranslator();
   for (const [raw, expected] of [
@@ -1198,6 +1246,7 @@ module.exports = async function runTranslationFailureTests() {
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);
     await runJobIpcArgumentsAreChecked(dir);
+    await runDisplayWrapKeepsCues(dir);
     await runQuotesAndLineBreaks(dir);
     await runPromptsAndModelLists();
   } finally {

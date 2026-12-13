@@ -497,6 +497,26 @@ function applySrtCleanup(srtText, opts = {}) {
 // 길이로 여러 줄로 감싼다. 텍스트를 삭제하지 않으며, SRT 파싱 실패 시 원본을
 // 그대로 반환한다(파일 파괴 방지). 번역 단계는 큐 단위(완결 문장)를 읽으므로
 // 이 줄바꿈이 번역 품질에 영향을 주지 않는다.
+// Text without spaces (Japanese, Chinese) is cut every maxLen characters counted in code points: a surrogate pair and a
+// tag (<i>, </i>, {\an8}) are never split, and tags take no room on the line.
+function splitUnspacedText(text, maxLen) {
+  const lines = [];
+  let line = '';
+  let width = 0;
+  for (const token of text.match(/<[^<>]*>|\{[^{}]*\}|[\s\S]/gu) || []) {
+    const isTag = token.length > 1 && (token[0] === '<' || token[0] === '{');
+    if (!isTag && width >= maxLen) {
+      lines.push(line);
+      line = '';
+      width = 0;
+    }
+    line += token;
+    if (!isTag) width++;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
 function wrapTextToLines(text, maxLen) {
   const t = String(text).replace(/\s+/g, ' ').trim();
   if (!t) return [];
@@ -516,15 +536,16 @@ function wrapTextToLines(text, maxLen) {
         cur = word;
       }
       // maxLen보다 긴 단일 단어(URL 등)는 강제 분할
-      while (cur.length > maxLen) {
-        lines.push(cur.slice(0, maxLen));
-        cur = cur.slice(maxLen);
+      if (cur.length > maxLen) {
+        const parts = splitUnspacedText(cur, maxLen);
+        lines.push(...parts.slice(0, -1));
+        cur = parts[parts.length - 1];
       }
     }
     if (cur) lines.push(cur);
   } else {
     // 공백 없는 텍스트(CJK 등)는 글자 수로 강제 분할
-    for (let k = 0; k < t.length; k += maxLen) lines.push(t.slice(k, k + maxLen));
+    lines.push(...splitUnspacedText(t, maxLen));
   }
   return lines;
 }
@@ -539,6 +560,19 @@ function splitSpeakerTurns(lines) {
     else turns[turns.length - 1] += `\n${trimmed}`;
   }
   return turns;
+}
+
+// Cues written without a blank line between them: each timecode line (with the cue number before it) starts a cue, as
+// translateSRTContent reads them.
+function splitCueLines(lines) {
+  const cues = [[]];
+  lines.forEach((line, k) => {
+    const startsCue = line.includes('-->') || (/^\s*\d+\s*$/.test(line) && !!lines[k + 1]?.includes('-->'));
+    const current = cues[cues.length - 1];
+    if (startsCue && current.some((l) => l.includes('-->'))) cues.push([line]);
+    else current.push(line);
+  });
+  return cues;
 }
 
 /**
@@ -558,17 +592,18 @@ function wrapCuesForDisplay(srtText, opts = {}) {
 
   for (const rawBlock of blocks) {
     if (!rawBlock.trim()) continue;
-    const lines = rawBlock.split('\n');
-    const tsIdx = lines.findIndex((l) => l.includes('-->'));
-    if (tsIdx === -1) {
-      out.push(rawBlock); // 큐가 아니면 그대로 보존
-      continue;
+    for (const lines of splitCueLines(rawBlock.split('\n'))) {
+      const tsIdx = lines.findIndex((l) => l.includes('-->'));
+      if (tsIdx === -1) {
+        out.push(lines.join('\n')); // 큐가 아니면 그대로 보존
+        continue;
+      }
+      sawAnyCue = true;
+      const head = lines.slice(0, tsIdx + 1); // 번호 + 타임스탬프 줄
+      // Each speaker of a dialogue cue is wrapped on its own lines; other cues are joined and wrapped as one.
+      const text = splitSpeakerTurns(lines.slice(tsIdx + 1)).flatMap((turn) => wrapTextToLines(turn, maxLineLen));
+      out.push(head.concat(text).join('\n'));
     }
-    sawAnyCue = true;
-    const head = lines.slice(0, tsIdx + 1); // 번호 + 타임스탬프 줄
-    // Each speaker of a dialogue cue is wrapped on its own lines; other cues are joined and wrapped as one.
-    const text = splitSpeakerTurns(lines.slice(tsIdx + 1)).flatMap((turn) => wrapTextToLines(turn, maxLineLen));
-    out.push(head.concat(text).join('\n'));
   }
 
   // 단 하나의 큐도 파싱 못 했으면 절대 원본을 망가뜨리지 않는다.
