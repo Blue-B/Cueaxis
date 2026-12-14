@@ -55,7 +55,8 @@ const TOAST_POSES = { success: 'done', warn: 'error', error: 'error' };
 function showToast(message, options = {}) {
   // 기존 토스트 제거
   const existingToast = document.querySelector('.toast-notification');
-  if (existingToast) existingToast.remove();
+  if (existingToast?._dismiss) existingToast._dismiss();
+  else if (existingToast) existingToast.remove();
 
   const toast = document.createElement('div');
   toast.className = 'toast-notification';
@@ -71,7 +72,7 @@ function showToast(message, options = {}) {
     btn.textContent = options.label;
     btn.onclick = () => {
       options.onClick();
-      toast.remove();
+      toast._dismiss();
     };
     toast.appendChild(btn);
   }
@@ -89,8 +90,14 @@ function showToast(message, options = {}) {
   _placeToast(toast);
   const follow = setInterval(() => _placeToast(toast), 250);
 
-  // It goes away by itself, fading out. The pointer on it keeps it while it is being read.
+  // It goes away by itself, fading out. The pointer or the keyboard focus on it keeps it while it is being read.
+  // Every way it goes (its timer, a button, a newer toast) stops both timers.
   let timer;
+  toast._dismiss = () => {
+    clearTimeout(timer);
+    clearInterval(follow);
+    toast.remove();
+  };
   const leaveAfter = (ms) => {
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -101,6 +108,10 @@ function showToast(message, options = {}) {
   };
   toast.addEventListener('mouseenter', () => clearTimeout(timer));
   toast.addEventListener('mouseleave', () => leaveAfter(1500));
+  toast.addEventListener('focusin', () => clearTimeout(timer));
+  toast.addEventListener('focusout', (event) => {
+    if (!toast.contains(event.relatedTarget)) leaveAfter(1500);
+  });
   close.onclick = () => leaveAfter(0);
   leaveAfter(toastDuration(message, options.tone));
 }

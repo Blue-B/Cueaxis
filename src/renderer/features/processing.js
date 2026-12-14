@@ -76,6 +76,11 @@ function logAddedLanguages(file, result) {
     const names = result.undecidedLangs.map((lang) => (d.langNames || I18N.ko.langNames)[lang] || lang).join(', ');
     addOutput(`${d.addLangsUndecided(nameOf(file.translationOptions?.playerPath || ''), names)}\n`);
   }
+  // name.srt was taken to be this language (its script fits only this one): say so, since no file of its own is made.
+  if (result?.assumedLang) {
+    const name = (d.langNames || I18N.ko.langNames)[result.assumedLang] || result.assumedLang;
+    addOutput(`${d.addLangsAssumed(nameOf(file.translationOptions?.playerPath || ''), name)}\n`);
+  }
 }
 
 // Adding languages found nothing to translate (every language is there, or the original subtitles are missing): the

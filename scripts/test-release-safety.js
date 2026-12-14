@@ -1885,9 +1885,9 @@ async function run() {
     }
     translator.supportsContextAware = () => false;
     for (const invalid of ['', '  ', null, undefined]) {
-      // No text for the only line: it keeps its source, so nothing was translated and nothing is saved.
+      // No text for any line: the engine answered nothing, and nothing is saved.
       translator.translateBatch = async () => [invalid];
-      await assert.rejects(translator.translateSRTFile(input, output), /TRANSLATION_PASSTHROUGH/);
+      await assert.rejects(translator.translateSRTFile(input, output), /EMPTY_TRANSLATION/);
       assert.strictEqual(fs.readFileSync(output, 'utf8'), 'replacement');
     }
     translator.translateBatch = async () => [];

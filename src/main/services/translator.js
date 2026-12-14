@@ -2053,10 +2053,16 @@ ${lines}`;
     }
     // An answer without text for a line: that line keeps its source text and is counted as untranslated, instead of
     // throwing the whole file away. Too many such lines still fail below (TRANSLATION_PASSTHROUGH).
+    let emptyAnswers = 0;
     for (let k = 0; k < translatedTexts.length; k++) {
       if (typeof translatedTexts[k] === 'string' && translatedTexts[k].trim()) continue;
       translatedTexts[k] = textsToTranslate[k];
       this.untranslatedLines++;
+      emptyAnswers++;
+    }
+    // No text for any line: the engine answered nothing at all, which is not the local model's passthrough below.
+    if (emptyAnswers && emptyAnswers === translatedTexts.length) {
+      throw new Error('EMPTY_TRANSLATION: Missing translated dialogue');
     }
     // 3단계: 결과 삽입. 화자 '-'는 한·중·일 자막 관례대로 붙이고, 그 밖의 언어는 '- '로 띄운다.
     const speakerDash = /^(ko|ja|zh)/i.test(targetLang || '') ? '-' : '- ';

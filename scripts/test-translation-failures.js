@@ -1111,6 +1111,12 @@ async function runSkipAddsMissingLanguages(dir) {
   );
   assert.deepStrictEqual(names(order), ['movie.en.srt', 'movie.ja.srt', 'movie.srt']);
   assert.strictEqual(reordered.context.fileQueue[0].outputs.ko, path.join(order, 'movie.srt'));
+  // The log says movie.srt was taken as Korean, since no movie.ko.srt is made.
+  const assumed = en.addLangsAssumed('movie.srt', 'Korean');
+  assert.ok(
+    reordered.logs.some((text) => text.includes(assumed)),
+    reordered.logs.join('')
+  );
 
   // The original is not there ("Also save the original" was off, or the run only transcribed): nothing is translated,
   // the row is skipped, and one log line says the original is missing.

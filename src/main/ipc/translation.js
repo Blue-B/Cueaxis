@@ -144,6 +144,8 @@ function planAddedLanguages(filePath, playerPath, langs, spokenLang, outputOptio
     existing,
     missing: missing.filter((lang) => !candidates.includes(lang)),
     undecided: decided ? [] : candidates,
+    // The language name.srt was taken to be: told in the log, since no file of its own is made for it.
+    assumed: decided ? candidates[0] : null,
   };
 }
 
@@ -196,6 +198,7 @@ function registerTranslationHandlers(ipcMain, translator) {
     let sourceEncoding = null; // the legacy code page the input was read in (the log says so), null for UTF-8/16
     let originalMissing = null; // addLanguages: the original subtitles that are not there (nothing is added)
     let undecidedLangs = []; // addLanguages: languages name.srt could hold, left out
+    let assumedLang = null; // addLanguages: the one language name.srt was taken to be
     let nothingToAdd = false; // addLanguages with no language to translate: no progress events are sent
     const send = (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send(C.TRANSLATION_PROGRESS, { ...payload, sessionId });
@@ -237,6 +240,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         }
         if (plan.originalMissing) originalMissing = filePath;
         undecidedLangs = plan.undecided;
+        assumedLang = plan.assumed || null;
         langs = plan.missing;
         nothingToAdd = !langs.length;
       }
@@ -414,6 +418,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         transcriptPath,
         originalMissing,
         undecidedLangs,
+        assumedLang,
         nothingToAdd,
       };
       if (!nothingToAdd) send({ stage: 'completed', progress: 100, ...result });
@@ -437,6 +442,7 @@ function registerTranslationHandlers(ipcMain, translator) {
         skippedLangs,
         transcriptPath,
         undecidedLangs,
+        assumedLang,
       };
       send({ stage: 'error', errorMessage: message, ...result });
       return result;
