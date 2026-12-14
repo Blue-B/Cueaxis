@@ -2,7 +2,9 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.6.2] - 2026-12-14
+
+Fixes from use and from error reports: one untranslated line no longer fails a whole file, "Skip if it exists" adds missing translation languages, SRT files in older encodings are read, refused translations stop with the reason, OpenAI/Claude/Gemini requests follow the official documentation, your own `.wav` and subtitle files are never overwritten or deleted, updates recover from a dropped connection and start the new version when reopened during the exit. Users of 2.6.0 still need to download this version by hand once.
 
 ### Added
 

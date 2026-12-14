@@ -2,7 +2,7 @@
 
 > Cueaxis は 2.6.0 まで **WhisperSubTranslate** という名前でした。設定、モデル、履歴はそのまま引き継がれます。初回起動時にデータフォルダーが `%APPDATA%\WhisperSubTranslate` から `%APPDATA%\Cueaxis` へ自動で移動します。
 
-> **2.6.0 をお使いの方へ:** アプリ内アップデートでインストールできません。[2.6.1](https://github.com/Blue-B/Cueaxis/releases/tag/v2.6.1) を一度手動で入手し、アプリフォルダーを置き換えてください。設定とモデルは `%APPDATA%\Cueaxis` にそのまま残ります。2.6.1 からは自動でアップデートされます。
+> **2.6.0 をお使いの方へ:** アプリ内アップデートでインストールできません。[最新版](https://github.com/Blue-B/Cueaxis/releases/latest) を一度手動で入手し、アプリフォルダーを置き換えてください。設定とモデルは `%APPDATA%\Cueaxis` にそのまま残ります。2.6.1 からは自動でアップデートされます。
 
 [English](../README.md) | [한국어](./README.ko.md) | 日本語 | [中文](./README.zh.md) | [Polski](./README.pl.md)
 
