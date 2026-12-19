@@ -6134,6 +6134,16 @@ async function runProviderModelFiltering() {
           },
           { name: 'models/gemini-4-hydrogen', supportedGenerationMethods: ['generateContent'] },
           { name: 'models/gemini-4-carbon', supportedGenerationMethods: ['generateContent'] },
+          // 2.6.2 listed known names only and hid Helium. A name this version does not know is listed;
+          // video, transcription and retired models are not.
+          { name: 'models/gemini-helium', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-5-lithium', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-omni-1.2-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.5-transcribe', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-nano-banana-3', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-2.5-computer-use-preview-10-2025', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-4-argon', supportedGenerationMethods: ['generateContent'] },
           { name: 'models/gemini-4-live-audio', supportedGenerationMethods: ['generateContent'] },
           { name: 'models/aqa', supportedGenerationMethods: ['generateContent'] },
           { name: 'models/antigravity-preview-05-2026', supportedGenerationMethods: ['generateContent'] },
@@ -6155,6 +6165,8 @@ async function runProviderModelFiltering() {
       'gemini-3.6-flash',
       'gemini-4-carbon',
       'gemini-4-hydrogen',
+      'gemini-5-lithium',
+      'gemini-helium',
     ]);
 
     axios.get = async () => ({ data: { data: [{ id: 'gpt-test' }] } });
@@ -6165,7 +6177,7 @@ async function runProviderModelFiltering() {
       baseUrl: 'https://openai.test/v1',
     });
     assert.deepStrictEqual(openaiModels, ['gpt-test'], 'non-Gemini model lists must remain unchanged');
-    console.log('[ProviderModels] Gemini list keeps general Flash/Pro text models only (ok)');
+    console.log('[ProviderModels] Gemini list keeps the text models, also new names (ok)');
   } finally {
     axios.get = originalGet;
   }

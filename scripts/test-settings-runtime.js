@@ -53,9 +53,10 @@ async function testModels() {
       if (format === 'openai') {
         assert.ok(request.url.endsWith('/chat/completions'));
         assert.ok(!('max_tokens' in request.body), `${model}: official OpenAI takes max_completion_tokens`);
-        // The model pages (2026-12-13): gpt-6.2-astra/sol and gpt-6.1-sol reject effort "none"; the others accept it.
-        // Every preset has its rule: one added later without a rule fails here.
+        // The model pages (2026-12-20): gpt-6.3-astra, gpt-6.2-astra/sol and gpt-6.1-sol reject effort "none"; the
+        // others accept it. Every preset has its rule: one added later without a rule fails here.
         const effort = {
+          'gpt-6.3-astra': 'low',
           'gpt-6.2-astra': 'low',
           'gpt-6.2-sol': 'low',
           'gpt-6.1-sol': 'low',
@@ -72,7 +73,10 @@ async function testModels() {
         // Every preset thinks at level low; Gemini 4 gets the 32,768 output limit Google asks for.
         assert.deepStrictEqual(
           request.body.generationConfig,
-          { maxOutputTokens: model.startsWith('gemini-4-') ? 32768 : 4096, thinkingConfig: { thinkingLevel: 'low' } },
+          {
+            maxOutputTokens: /^gemini-(4-|helium$)/.test(model) ? 32768 : 4096,
+            thinkingConfig: { thinkingLevel: 'low' },
+          },
           model
         );
       } else {
@@ -88,6 +92,7 @@ async function testModels() {
     for (const [model, effort, tokens] of [
       ['gpt-6.1-sol-2026-11-20', 'low', 4096],
       ['gpt-6.2-astra-2026-12-01', 'low', 4096],
+      ['gpt-6.3-astra-2026-12-11', 'low', 4096],
       ['gpt-6-sol-2026-06-10', 'none', 100],
       ['gpt-5.6-sol-2026-03-01', 'none', 100],
       ['gpt-6.1-terra-mini', 'none', 100],
@@ -130,6 +135,17 @@ async function testModels() {
       [
         'https://generativelanguage.googleapis.com/v1beta',
         'gemini-4-hydrogen-preview-12-2026',
+        { maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'low' } },
+      ],
+      // The live list also names Helium with the number.
+      [
+        'https://generativelanguage.googleapis.com/v1beta',
+        'gemini-4-helium',
+        { maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'low' } },
+      ],
+      [
+        'https://generativelanguage.googleapis.com/v1beta',
+        'gemini-helium-preview-12-2026',
         { maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'low' } },
       ],
     ]) {
@@ -198,6 +214,7 @@ async function testModels() {
     assert.strictEqual(translator.resolveProvider('gemini').model, 'saved-gemini');
     assert.strictEqual(translator.resolveProvider('claude').model, 'saved-claude');
     assert.deepStrictEqual(Translator.PROVIDER_MODEL_PRESETS.openai, [
+      'gpt-6.3-astra',
       'gpt-6.2-astra',
       'gpt-6.2-sol',
       'gpt-6.1-terra',
@@ -209,6 +226,7 @@ async function testModels() {
     assert.deepStrictEqual(Translator.PROVIDER_MODEL_PRESETS.gemini, [
       'gemini-4-carbon',
       'gemini-4-neon',
+      'gemini-helium',
       'gemini-4-hydrogen',
       'gemini-3.8-flash',
       'gemini-3.6-flash',

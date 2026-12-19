@@ -36,13 +36,23 @@ const PROVIDER_DEFAULTS = {
   },
 };
 
-// 키 없이도 드롭다운에서 고를 수 있는 모델 목록 (공식 문서 확인: 2026-12-05).
+// 키 없이도 드롭다운에서 고를 수 있는 모델 목록 (공식 문서 확인: 2026-12-20).
 // 키가 등록되면 models API로 최신 목록을 받아와 이 목록을 대체한다.
 const PROVIDER_MODEL_PRESETS = {
-  openai: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6-sol'],
+  openai: [
+    'gpt-6.3-astra',
+    'gpt-6.2-astra',
+    'gpt-6.2-sol',
+    'gpt-6.1-terra',
+    'gpt-6-luna',
+    'gpt-6.1-sol',
+    'gpt-6-sol',
+    'gpt-5.6-sol',
+  ],
   gemini: [
     'gemini-4-carbon',
     'gemini-4-neon',
+    'gemini-helium',
     'gemini-4-hydrogen',
     'gemini-3.8-flash',
     'gemini-3.6-flash',
@@ -80,8 +90,9 @@ function migrateModelId(provider, id) {
 // max_completion_tokens counts reasoning tokens plus the visible answer, so a model that reasons gets a 4096 floor.
 // Dated snapshots and suffixes of an id (gpt-6.1-sol-2026-11-01) follow the id.
 function openAiReasoning(model) {
-  // gpt-6.2-astra/sol and gpt-6.1-sol reject reasoning effort "none": use "low" and leave room for reasoning tokens.
-  if (/^gpt-6\.2-/.test(model) || /^(?:gpt-6-astra|gpt-6\.1-sol)(?:-|$)/.test(model)) {
+  // gpt-6.3-astra, gpt-6.2-astra/sol and gpt-6.1-sol reject reasoning effort "none": use "low" and leave room for
+  // reasoning tokens.
+  if (/^gpt-6\.[23]-/.test(model) || /^(?:gpt-6-astra|gpt-6\.1-sol)(?:-|$)/.test(model)) {
     return { effort: 'low', minTokens: 4096 };
   }
   // gpt-6-sol/luna, gpt-6.1-terra and gpt-5.6-sol accept "none" (their default is "medium").
@@ -1015,11 +1026,17 @@ class EnhancedSubtitleTranslator {
         );
       }
       if (provider.format !== 'gemini') return true;
+      // Every Gemini text model, also one whose name this version does not know yet (2.6.2 listed known names only
+      // and hid Helium). Hidden are the kinds that do not translate a subtitle line: image, speech (audio, tts),
+      // video (omni), transcription, live, robotics, computer use and embedding models. Hidden too are the retired Gemini 2.5
+      // models and Gemini 4 Argon: the list still names them, but a key made since gets 404 (checked 2026-12-20)
+      // and older keys are answered by another model. A saved or typed id stays as it is.
       const id = modelId(entry).toLowerCase();
       return (
         entry?.supportedGenerationMethods?.includes('generateContent') &&
-        /^gemini-(?:\d[\w.]*-)?(?:flash|pro|carbon|neon|hydrogen)(?:-|$)/.test(id) &&
-        !/(?:^|-)(?:image|audio|tts|live)(?:-|$)/.test(id)
+        id.startsWith('gemini-') &&
+        !/(?:^|-)(?:image|banana|audio|tts|live|transcribe|omni|robotics|computer|embedding)(?:-|$)/.test(id) &&
+        !/^gemini-(?:2\.5-|4-argon(?:-|$))/.test(id)
       );
     });
     const ids = compatible.map(modelId).filter(Boolean);
@@ -1070,12 +1087,14 @@ class EnhancedSubtitleTranslator {
 
     if (provider.format === 'gemini') {
       // Gemini 3 and 4 think and take thinkingLevel; Google asks for an output limit of at least 32,768 on Gemini 4
-      // (fewer tokens come from the lower thinking level). An id outside these on the official endpoint (a -latest
-      // alias) gets room for thinking but no thinkingConfig, which 2.5 models reject.
-      const thinkingLevelModel = /^gemini-[34][.-]/.test(provider.model);
+      // (fewer tokens come from the lower thinking level). Helium belongs to Gemini 4 but its id has no number
+      // (gemini-helium). An id outside these on the official endpoint (a -latest alias) gets room for thinking but
+      // no thinkingConfig, which 2.5 models reject.
+      const gemini4 = /^gemini-(?:4-|helium(?:-|$))/.test(provider.model);
+      const thinkingLevelModel = gemini4 || /^gemini-3[.-]/.test(provider.model);
       const generationConfig = thinkingLevelModel
         ? {
-            maxOutputTokens: Math.max(/^gemini-4-/.test(provider.model) ? 32768 : 4096, maxTokens),
+            maxOutputTokens: Math.max(gemini4 ? 32768 : 4096, maxTokens),
             thinkingConfig: { thinkingLevel: 'low' },
           }
         : isOfficialHost(provider.baseUrl, 'generativelanguage.googleapis.com')
