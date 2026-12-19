@@ -874,6 +874,13 @@ const LOG_FROM_ENGLISH = [
     pl: 'Transkrypcja (Sync $1, $2)… $3%',
   },
   {
+    re: /^Cohere engine update could not be installed; using the installed engine for now\.$/,
+    ko: 'Cohere 엔진 업데이트를 설치하지 못해 지금 있는 엔진으로 작업해요. 나중에 다시 시도해요',
+    ja: 'Cohere エンジンの更新をインストールできなかったため、今あるエンジンで処理します。後でもう一度試します',
+    zh: '无法安装 Cohere 引擎更新，暂时使用已安装的引擎。稍后会再次尝试',
+    pl: 'Nie udało się zainstalować aktualizacji silnika Cohere; na razie używam zainstalowanego. Spróbuję ponownie później',
+  },
+  {
     re: /^Preparing speaker change detection \(first time only\)\.\.\.$/,
     ko: '화자 구분을 준비하는 중… (처음 한 번만)',
     ja: '話者の切り替わり検出を準備中… (初回のみ)',

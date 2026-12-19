@@ -565,6 +565,37 @@ function runCohereWordCues() {
   );
   assert.strictEqual(cues[0].end, 1200, 'a cue stays 0.2 s past its last word when the next one starts later');
   assert.match(cuesToSrt(cues), /^1\n00:00:00,000 --> 00:00:01,200\nHi, welcome back\.\n/);
+  // CrispASR 0.8.60 and later write Japanese punctuation on the word ("です。"): the sentence end still ends the cue,
+  // and no character is written twice or lost.
+  const attached = wordsToCues([
+    {
+      text: '公用語はスペイン語です。約半数が好み、全員が知っています。',
+      words: [
+        w('公用語は', 0, 500),
+        w('スペイン語', 500, 900),
+        w('です。', 900, 1200),
+        w('約半数が', 1250, 1700),
+        w('好み、', 1700, 2100),
+        w('全員が', 2100, 2500),
+        w('知っています。', 2500, 3200),
+      ],
+    },
+  ]);
+  assert.deepStrictEqual(
+    attached.map((c) => c.text),
+    ['公用語はスペイン語です。', '約半数が好み、全員が知っています。']
+  );
+  // A word in Latin letters inside Japanese speech ends its sentence the same way.
+  const latin = wordsToCues([
+    {
+      text: 'それでOK。次に行きましょう。',
+      words: [w('それで', 0, 400), w('OK。', 400, 800), w('次に', 850, 1200), w('行きましょう。', 1200, 2000)],
+    },
+  ]);
+  assert.deepStrictEqual(
+    latin.map((c) => c.text),
+    ['それでOK。', '次に行きましょう。']
+  );
   console.log('[CohereWordCues] word timestamps become subtitle cues (ok)');
 }
 
@@ -3896,6 +3927,116 @@ async function runCancelCohereDuringEngineExtraction() {
   }
 }
 
+async function runCohereEngineIsReplaced() {
+  // The engine of 2.6.2 (CrispASR v0.8.57) dropped up to a minute of Japanese speech. An installed copy has no
+  // version file: it is replaced whole by the pinned version, once. Without a connection it keeps working.
+  const childProcess = require('child_process');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const downloaderPath = require.resolve('../src/main/services/verified-downloader');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalExecFile = childProcess.execFile;
+  require(downloaderPath);
+  const downloader = require.cache[downloaderPath].exports;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cohere-engine-'));
+  const engineDir = path.join(root, 'models', 'speech', 'cohere', 'engine');
+  const oldDir = path.join(engineDir, 'crispasr-windows-x86_64-vulkan');
+  const versionFile = path.join(engineDir, 'version.txt');
+  const engineDownloads = [];
+  const realNow = Date.now;
+  let clock = 0;
+  let offline = true;
+  let cancelDuringDownload = false;
+  let brokenArchive = false;
+  let transcription = null;
+  const untouched = (when) => {
+    assert.strictEqual(fs.readFileSync(path.join(oldDir, 'crispasr.exe'), 'utf8'), 'old', `${when}: old engine stays`);
+    assert.ok(fs.existsSync(path.join(oldDir, 'old-only.dll')), `${when}: the old engine stays whole`);
+    assert.ok(!fs.existsSync(versionFile), `${when}: the old engine is not marked as current`);
+    assert.deepStrictEqual(
+      fs.readdirSync(path.dirname(engineDir)).sort(),
+      ['engine', 'models'],
+      `${when}: no archive or half-unpacked engine is left`
+    );
+  };
+  try {
+    Date.now = () => realNow() + clock;
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(oldDir, 'crispasr.exe'), 'old');
+    fs.writeFileSync(path.join(oldDir, 'old-only.dll'), 'old');
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    require.cache[downloaderPath].exports = {
+      ...downloader,
+      downloadVerifiedFile: async ({ partialPath }) => {
+        const name = path.basename(partialPath);
+        if (name.startsWith('crispasr')) {
+          if (offline) throw new Error('getaddrinfo ENOTFOUND github.com');
+          engineDownloads.push(name);
+          if (cancelDuringDownload) {
+            transcription.cancelModelDownload('cohere-2');
+            throw new Error('cancelled');
+          }
+        }
+        fs.writeFileSync(partialPath, 'data');
+      },
+    };
+    childProcess.execFile = (_file, args, _options, callback) => {
+      const dest = path.join(args[args.indexOf('-C') + 1], 'crispasr-windows-x86_64-vulkan');
+      fs.mkdirSync(dest, { recursive: true });
+      // A broken archive, or an antivirus that takes the new exe away: files but no exe.
+      fs.writeFileSync(path.join(dest, brokenArchive ? 'crispasr.dll' : 'crispasr.exe'), 'new');
+      setImmediate(() => callback(null, '', ''));
+      return { once() {} };
+    };
+    delete require.cache[servicePath];
+    transcription = require(servicePath);
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+
+    assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: true });
+    untouched('offline');
+
+    // The next file of the batch does not wait for the same failure again; ten minutes later the app asks again.
+    offline = false;
+    assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: true });
+    assert.deepStrictEqual(engineDownloads, [], 'a failed update is not asked again right away');
+
+    clock += 11 * 60 * 1000;
+    brokenArchive = true;
+    assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: true });
+    assert.strictEqual(engineDownloads.length, 1);
+    untouched('new engine without its exe');
+
+    clock += 11 * 60 * 1000;
+    brokenArchive = false;
+    cancelDuringDownload = true;
+    assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: false, error: 'cancelled' });
+    assert.strictEqual(engineDownloads.length, 2);
+    untouched('cancelled');
+
+    cancelDuringDownload = false;
+    engineDownloads.length = 0;
+    assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: true });
+    assert.deepStrictEqual(engineDownloads, ['crispasr-vulkan.zip.partial'], 'the engine is downloaded again');
+    assert.strictEqual(fs.readFileSync(path.join(oldDir, 'crispasr.exe'), 'utf8'), 'new');
+    assert.ok(!fs.existsSync(path.join(oldDir, 'old-only.dll')), 'no file of the old engine stays');
+    assert.match(fs.readFileSync(versionFile, 'utf8'), /^v\d+\.\d+\.\d+$/);
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(engineDir)).sort(), ['engine', 'models']);
+
+    assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: true });
+    assert.strictEqual(engineDownloads.length, 1, 'a current engine is not downloaded again');
+    console.log('[CohereEngineIsReplaced] an installed older engine is replaced once; offline it keeps working (ok)');
+  } finally {
+    Date.now = realNow;
+    Object.defineProperty(process, 'platform', platform);
+    childProcess.execFile = originalExecFile;
+    require.cache[downloaderPath].exports = downloader;
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function runJobKeepsInstallExtraction() {
   // A job's cleanup between files and its Stop killed every tracked child, also the archive extraction of a model
   // install running beside it (here the Cohere engine), which then failed. Only quit kills an install's extraction.
@@ -6117,6 +6258,7 @@ async function run() {
   await runSharedModelDownload();
   await runCancelOneModelOutsideNetwork();
   await runCancelCohereDuringEngineExtraction();
+  await runCohereEngineIsReplaced();
   await runJobKeepsInstallExtraction();
   await runNoSpeechWritesNoFile();
   await runSweepOldTempFiles();

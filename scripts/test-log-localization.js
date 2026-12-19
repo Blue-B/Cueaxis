@@ -198,6 +198,10 @@ function runLogLocalizationTests() {
     ['GPU run failed (out of memory). Falling back to CPU...', 'GPU 실행이 실패해 CPU로 다시 시도해요 (out of memory)'],
     ['Transcribing (sync-first large-v2 lite, CPU)... 40%', '받아쓰는 중 (싱크 특화 large-v2 lite, CPU)… 40%'],
     ["Speaker change marks: 12 of 80 lines start with '-'", "화자 표시: 80줄 중 12줄 앞에 '-'를 붙였어요"],
+    [
+      'Cohere engine update could not be installed; using the installed engine for now.',
+      'Cohere 엔진 업데이트를 설치하지 못해 지금 있는 엔진으로 작업해요. 나중에 다시 시도해요',
+    ],
   ]) {
     assert.strictEqual(context.localizeLog(`${from}\n`), `${to}\n`, from);
   }

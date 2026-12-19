@@ -3322,10 +3322,15 @@ async function runFasterWhisperExtraction(
 // Two sizes on one dial: Nano (456M parameters) and the full 2B model, both q5_k GGUF from the same converter.
 const COHERE_MODEL_ID = 'cohere-2';
 const COHERE_NANO_MODEL_ID = 'cohere-2-nano';
+// v0.8.57 repeated a word up to the token limit when the speaker repeated it, and dropped the speech after it:
+// up to a minute without subtitles, mostly in Japanese. v0.8.60 retries such a piece (CrispASR #668, #674).
+// Measured 2026-12-19 with v0.8.61: both reported clips have no such hole, and 118 of 120 FLEURS sentences
+// (Korean, Japanese, English, Chinese) give the same text as v0.8.57.
 const CRISP_ENGINE = Object.freeze({
-  url: 'https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.57/crispasr-windows-x86_64-vulkan.zip',
-  size: 38090665,
-  sha256: '71170db79c9d0e42f1d652a98eabca19198e5eaceb517201437c9d28a38db568',
+  version: 'v0.8.61',
+  url: 'https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.61/crispasr-windows-x86_64-vulkan.zip',
+  size: 38348609,
+  sha256: '528de6bcf1c98691a7c6900ab2599c194725b62613b77429ea534b43b70a8071',
   exe: 'crispasr.exe',
 });
 const COHERE_MODELS = Object.freeze({
@@ -3361,6 +3366,19 @@ function getCrispExePath() {
   return findFileNamed(path.join(getCrispRootDir(), 'engine'), CRISP_ENGINE.exe);
 }
 
+// The engine folder names the version it holds; a folder without this file holds the engine of 2.6.2 or older.
+function crispEngineVersionFile() {
+  return path.join(getCrispRootDir(), 'engine', 'version.txt');
+}
+
+function isCrispEngineCurrent() {
+  try {
+    return fs.readFileSync(crispEngineVersionFile(), 'utf8').trim() === CRISP_ENGINE.version;
+  } catch (_e) {
+    return false;
+  }
+}
+
 function getCohereModelPath(model = COHERE_MODEL_ID) {
   return path.join(getCrispRootDir(), 'models', COHERE_MODELS[model].file);
 }
@@ -3389,6 +3407,58 @@ function isCohereInstalled(model = COHERE_MODEL_ID) {
   return !!getCrispExePath() && hasExpectedSize(getCohereModelPath(model), COHERE_MODELS[model]);
 }
 
+// One engine serves both sizes: a second install waits for the running one, then looks at the folder again.
+let crispEngineInstall = null;
+// A failed update is not asked again for every file of a batch.
+const CRISP_ENGINE_RETRY_MS = 10 * 60 * 1000;
+let crispEngineRetryAt = 0;
+
+// Downloads the pinned engine and puts it in place of the installed one. It is unpacked next to the old engine and
+// swapped in only when its exe is there, so a failed download, a failed unpack or an exe an antivirus took away
+// leaves the installed engine as it was.
+async function installCrispEngine(root, cancel, emit) {
+  const engineDir = path.join(root, 'engine');
+  const stagingDir = path.join(root, 'engine.new');
+  const oldDir = path.join(root, 'engine.old');
+  const zipPath = path.join(root, 'crispasr-vulkan.zip');
+  const remove = (target) => fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    await downloadFileWithProgress(
+      CRISP_ENGINE.url,
+      `${zipPath}.partial`,
+      'Cohere engine (CrispASR)',
+      (pct) => emit(pct * 0.03),
+      CRISP_ENGINE,
+      cancel
+    );
+    fs.renameSync(`${zipPath}.partial`, zipPath);
+    emit(3, 'extracting');
+    remove(stagingDir);
+    await extract7z(zipPath, stagingDir);
+    if (!findFileNamed(stagingDir, CRISP_ENGINE.exe)) {
+      throw new Error(`CrispASR extraction failed (${CRISP_ENGINE.exe} not found)`);
+    }
+    fs.writeFileSync(path.join(stagingDir, 'version.txt'), CRISP_ENGINE.version, 'utf8');
+    // The old engine goes whole, so none of its files stays next to the new one. Windows does not move a folder
+    // whose exe is running: the swap then fails before anything has changed.
+    remove(oldDir);
+    const hadOld = fs.existsSync(engineDir);
+    if (hadOld) fs.renameSync(engineDir, oldDir);
+    try {
+      fs.renameSync(stagingDir, engineDir);
+    } catch (error) {
+      if (hadOld) fs.renameSync(oldDir, engineDir);
+      throw error;
+    }
+  } finally {
+    for (const leftover of [zipPath, stagingDir, oldDir]) {
+      try {
+        remove(leftover);
+      } catch (_e) {}
+    }
+  }
+}
+
 // Engine first (small), then the model; one shared promise so the Models page and a job never download twice.
 async function ensureCohereAssets(model, onProgress) {
   if (process.platform !== 'win32') throw new Error('Cohere Transcribe is currently available on Windows only.');
@@ -3412,23 +3482,27 @@ async function ensureCohereAssets(model, onProgress) {
     };
     const promise = (async () => {
       const root = getCrispRootDir();
-      const engineDir = path.join(root, 'engine');
       fs.mkdirSync(path.join(root, 'models'), { recursive: true });
-      if (!getCrispExePath()) {
-        const zipPath = path.join(root, 'crispasr-vulkan.zip');
-        await downloadFileWithProgress(
-          CRISP_ENGINE.url,
-          `${zipPath}.partial`,
-          'Cohere engine (CrispASR)',
-          (pct) => emit(pct * 0.03),
-          CRISP_ENGINE,
-          cancel
-        );
-        fs.renameSync(`${zipPath}.partial`, zipPath);
-        emit(3, 'extracting');
-        await extract7z(zipPath, engineDir);
-        fs.rmSync(zipPath, { force: true });
-        if (!getCrispExePath()) throw new Error(`CrispASR extraction failed (${CRISP_ENGINE.exe} not found)`);
+      while (crispEngineInstall) await crispEngineInstall.catch(() => {});
+      const hadEngine = !!getCrispExePath();
+      if (!hadEngine || (!isCrispEngineCurrent() && Date.now() >= crispEngineRetryAt)) {
+        crispEngineInstall = installCrispEngine(root, cancel, emit).finally(() => {
+          crispEngineInstall = null;
+        });
+        try {
+          await crispEngineInstall;
+        } catch (error) {
+          // Without a connection the installed older engine keeps working; the update is asked again later.
+          if (!hadEngine || cancel.isCancelled()) throw error;
+          crispEngineRetryAt = Date.now() + CRISP_ENGINE_RETRY_MS;
+          console.warn(
+            `[Cohere] engine update to ${CRISP_ENGINE.version} failed, keeping the installed one: ${error.message}`
+          );
+          sendToRenderer(
+            'output-update',
+            'Cohere engine update could not be installed; using the installed engine for now.\n'
+          );
+        }
         if (cancel.isCancelled()) throw new Error('cancelled');
       }
       const modelPath = getCohereModelPath(model);

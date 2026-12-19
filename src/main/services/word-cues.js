@@ -27,7 +27,11 @@ function wordsWithPunctuation(segment) {
       at = Math.max(at, index + t.length);
       continue;
     }
-    out.push({ text: t, start, end, tail: '' });
+    // CrispASR 0.8.60 and later keep Japanese and Chinese punctuation on the word it follows ("です。"); the cue
+    // rules below read punctuation from the tail, as they did when it stood only in the segment text. A word in
+    // Latin letters or digits inside such speech ends the same way ("OK。").
+    const split = NO_SPACE.test(t) || /[、。，！？]$/.test(t) ? t.match(/^(.*[^\p{P}])(\p{P}+)$/u) : null;
+    out.push({ text: split ? split[1] : t, start, end, tail: split ? split[2] : '' });
     at = Math.max(at, index + t.length);
   }
   if (out.length && at < text.length) out[out.length - 1].tail += text.slice(at);
