@@ -2,6 +2,24 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.6.3] - 2026-12-20
+
+Cohere Transcribe 2 no longer skips stretches of speech (reported for Japanese), speaker change marks can be installed again, and a Gemini key lists new models such as Gemini Helium. Users of 2.6.0 still need to download this version by hand once.
+
+### Added
+
+- **GPT-6.3 Astra and Gemini Helium:** both are in the translation model lists, also before a key is registered. Gemini Helium is asked the way the Gemini 4 models are (low thinking level, the output limit Google asks for), so a line comes back sooner than with the model's defaults.
+
+### Fixed
+
+- **Cohere Transcribe 2 skipped stretches of speech:** where a speaker repeats a word or a short phrase, the speech engine kept writing that word until it ran out of room and lost the rest of that half minute of audio. Subtitles could be missing for more than a minute, and one subtitle could run to over 1,000 characters of the same word. The engine (CrispASR) is now v0.8.61, which notices the loop and transcribes that part again. The first Cohere job after the update downloads the new engine once (38 MB) and replaces the old one; the old engine stays in place until the new one is unpacked and complete, so when the download or the unpacking fails the job runs on the old engine (the log says so) and the app tries again later. Model files are not downloaded again. The new engine attaches Japanese and Chinese punctuation to the word before it, so the app now splits subtitles after that punctuation and lines still end at sentence ends.
+- **Speaker change marks could not be turned on:** since 19 November a first-time install failed with "server reports a different file size". The speaker model the feature downloads was replaced at its source, and the app accepts only the file it was tested with. It now comes from an address that always holds that exact file. Installs made before that date were not affected.
+- **A Gemini key did not list new models:** with an API key registered, the model list showed only the names this app version knew, so Gemini Helium was missing. The list now shows every Gemini text model, also ones released after this version. Models that cannot translate subtitles (image, speech, video, transcription, robotics and computer-use models) stay hidden, and so do Gemini 2.5 and Gemini 4 Argon, which keys made recently can no longer use. A model name you saved or typed yourself is used as it is.
+
+### Changed
+
+- **CrispASR v0.8.57 to v0.8.61** for the Cohere Transcribe 2 models (see above). whisper.cpp and the speaker change engine are unchanged.
+
 ## [2.6.2] - 2026-12-14
 
 Fixes from use and from error reports: one untranslated line no longer fails a whole file, "Skip if it exists" adds missing translation languages, SRT files in older encodings are read, refused translations stop with the reason, OpenAI/Claude/Gemini requests follow the official documentation, your own `.wav` and subtitle files are never overwritten or deleted, updates recover from a dropped connection and start the new version when reopened during the exit. Users of 2.6.0 still need to download this version by hand once.
