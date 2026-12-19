@@ -44,7 +44,9 @@ const SPEAKER_DIARIZATION_ASSETS = Object.freeze([
     file: '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
     size: 28281164,
     sha256: 'aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2',
-    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
+    // The sherpa-onnx GitHub release replaced this file on 2026-11-19 (28,281,165 bytes), and every new install
+    // failed the size check. The maintainer's Hugging Face repository keeps the pinned bytes at this revision.
+    url: 'https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/0743f301363dec56491a490f6d6cbc9d67f9a3bf/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
   }),
 ]);
 const [ENGINE_ASSET, SEGMENTATION_ASSET, EMBEDDING_ASSET] = SPEAKER_DIARIZATION_ASSETS;

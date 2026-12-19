@@ -470,6 +470,12 @@ async function runInstall() {
       sha256: speaker.SPEAKER_DIARIZATION_ASSETS[0].archive.sha256,
     });
     assert.ok(downloads[0].url.startsWith('https://github.com/k2-fsa/sherpa-onnx/releases/download/'));
+    // The embedding model's GitHub release asset was replaced in place (2026-11-19) and new installs failed the
+    // size check: it comes from a revision, which cannot change.
+    assert.match(
+      speaker.SPEAKER_DIARIZATION_ASSETS[2].url,
+      /^https:\/\/huggingface\.co\/csukuangfj\/speaker-embedding-models\/resolve\/[0-9a-f]{40}\//
+    );
     assert.deepStrictEqual(fs.readdirSync(dirs.engineDir), [], 'failed install leaves no archive or extraction dir');
 
     // Cancel mid-download removes the half-downloaded archive; a crash-left .extract-* is cleaned on the next run.
