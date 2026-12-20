@@ -1676,6 +1676,46 @@ function cueTextSimilarity(a, b, allowPartialSubstring = false) {
   return 0;
 }
 
+// A cut often truncates one of the two passes over the overlap, so of two duplicates across a cut the longer wording
+// is kept, with its own times. Which lines survive is decided in mergeSrtFiles and does not change here: a dropped
+// duplicate only takes the place of the nearest kept cue it duplicates (another piece, start within 1.5 s; the nearest,
+// not the first match, so that an earlier similar line stays), and only when that loses or repeats nothing:
+//  - a kept cue that ended before the audio of the duplicate's piece began is an earlier line, which only its own
+//    piece heard;
+//  - when the kept cue's piece has another cue inside the duplicate's time, that piece split the same words over two
+//    cues and already has them all.
+//  - wording that is longer because it says the kept line more than once is a recognition loop, not the whole line.
+function keepLongerWordingAcrossCut(keptEntries, droppedDuplicates, startTimes) {
+  const wording = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '');
+  for (const dropped of droppedDuplicates) {
+    let nearest = -1;
+    let nearestGapMs = 1500;
+    keptEntries.forEach((kept, j) => {
+      const gapMs = Math.abs(kept.startMs - dropped.startMs);
+      if (kept.chunk === dropped.chunk || gapMs >= nearestGapMs) return;
+      if (kept.endMs <= startTimes[dropped.chunk] * 1000) return;
+      if (cueTextSimilarity(dropped.text.trim(), kept.text.trim()) < 0.85) return;
+      nearest = j;
+      nearestGapMs = gapMs;
+    });
+    if (nearest < 0) continue;
+    const kept = keptEntries[nearest];
+    const longer = wording(dropped.text);
+    const shorter = wording(kept.text);
+    if (longer.length <= shorter.length || (shorter && longer.split(shorter).length > 2)) continue;
+    const splitInKeptPiece = keptEntries.some(
+      (other) =>
+        other !== kept &&
+        other.chunk === kept.chunk &&
+        other.startMs >= dropped.startMs &&
+        other.startMs < dropped.endMs
+    );
+    if (!splitInKeptPiece) keptEntries[nearest] = dropped;
+  }
+}
+
+// A cue that the cut clamp in mergeSrtFiles leaves with under this many ms is dropped instead of kept as a 1 ms cue.
+const MIN_CLAMPED_CUE_MS = 100;
 function mergeSrtFiles(srtContents, startTimes) {
   const allEntries = [];
 
@@ -1701,6 +1741,7 @@ function mergeSrtFiles(srtContents, startTimes) {
   // 중복 제거 (오버랩 구간에서 같은 자막이 양쪽 세그먼트에 중복 인식됨)
   // 시간 + 텍스트 유사도 모두 확인하여 실제 다른 대사는 보존
   const uniqueEntries = [];
+  const droppedCutDuplicates = [];
   for (const entry of allEntries) {
     const a = entry.text.trim();
     let duplicate = false;
@@ -1745,6 +1786,7 @@ function mergeSrtFiles(srtContents, startTimes) {
       // (VAD 스냅이 시작을 늦춰 2.2초 간격이 1.3초가 되면서 실제 대사가 지워졌었다).
       if (sim >= 0.85 && existing.chunk !== entry.chunk) {
         duplicate = true;
+        droppedCutDuplicates.push(entry);
         break;
       }
     }
@@ -1753,30 +1795,54 @@ function mergeSrtFiles(srtContents, startTimes) {
     }
   }
 
+  keepLongerWordingAcrossCut(uniqueEntries, droppedCutDuplicates, startTimes);
+
   // 조각 경계에서 앞 큐의 끝이 뒤 큐의 시작을 넘지 않게 한다. 조각의 음성은 다음 조각 시작 + 오버랩(5초)에서 끝나므로 그 뒤로도 못 간다.
   // (30:10.65에서 시작한 큐가 whisper 타임스탬프 때문에 30:15.20까지 늘어나 30:13.14의 다음 조각 큐와 겹쳤다.)
-  // 같은 조각 안의 큐는 건드리지 않는다. 최소 길이는 1ms.
+  // 같은 조각 안의 큐는 건드리지 않는다.
+  // A cue left with under MIN_CLAMPED_CUE_MS is dropped, not shortened to 1 ms: it starts where a cue of the next piece
+  // starts or where the audio of its own piece ends, and the next piece transcribed that part of the overlap too.
+  // A cue the clamp does not shorten is never dropped, however short, and `end === next.start` is not an overlap.
+  // The pair can also come the other way round: the next piece's cue starts just before the earlier piece's cue and
+  // runs to its end or beyond (the earlier piece heard the line cut short). The earlier piece's cue goes then.
   const setEndMs = (entry, endMs) => {
     entry.endMs = endMs;
     entry.timestamp = `${formatSrtTime(entry.startMs)} --> ${formatSrtTime(endMs)}`;
   };
   // 잔재 큐를 다음 조각의 큐로 바꿔 넣으면 순서가 어긋날 수 있다. 자르기 전에 시작순(같으면 그대로)으로 되돌린다.
   uniqueEntries.sort((x, y) => x.startMs - y.startMs);
-  for (let i = 0; i < uniqueEntries.length; i++) {
+  // Walked from the last cue so that the cue before a dropped one is checked against the cue that follows it now.
+  const mergedEntries = [];
+  for (let i = uniqueEntries.length - 1; i >= 0; i--) {
     const entry = uniqueEntries[i];
-    const next = uniqueEntries[i + 1];
+    let next = mergedEntries[mergedEntries.length - 1];
+    while (
+      next &&
+      next.chunk < entry.chunk &&
+      next.startMs - entry.startMs < MIN_CLAMPED_CUE_MS &&
+      entry.endMs > next.startMs &&
+      entry.endMs >= next.endMs
+    ) {
+      mergedEntries.pop();
+      next = mergedEntries[mergedEntries.length - 1];
+    }
     let limitMs =
       entry.chunk + 1 < startTimes.length
         ? Math.round((startTimes[entry.chunk + 1] + OVERLAP_DURATION) * 1000)
         : Infinity;
     if (next && next.chunk !== entry.chunk) limitMs = Math.min(limitMs, next.startMs);
-    if (entry.endMs > limitMs) setEndMs(entry, Math.max(limitMs, entry.startMs + 1));
+    if (entry.endMs > limitMs) {
+      if (limitMs - entry.startMs < MIN_CLAMPED_CUE_MS) continue;
+      setEndMs(entry, limitMs);
+    }
+    mergedEntries.push(entry);
   }
+  mergedEntries.reverse();
 
   // SRT 형식으로 재생성
   let result = '';
-  for (let i = 0; i < uniqueEntries.length; i++) {
-    const entry = uniqueEntries[i];
+  for (let i = 0; i < mergedEntries.length; i++) {
+    const entry = mergedEntries[i];
     result += `${i + 1}\n`;
     result += `${entry.timestamp}\n`;
     result += `${entry.text}\n\n`;

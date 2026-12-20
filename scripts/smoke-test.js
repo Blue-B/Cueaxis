@@ -3399,10 +3399,49 @@ function runMergeSrtFilesNoOverlapAcrossCut() {
       '00:30:12,000 --> 00:30:16,740 はい',
       '00:30:41,740 --> 00:31:01,740 ええ',
     ]);
-    // 다음 큐가 같은 ms에 시작하면 앞 큐는 최소 길이 1ms로 남는다 (끝이 시작보다 앞서지 않게).
+    // When the next piece's cue starts at the same ms (or under 100 ms later), the clamp would leave a 1 ms (or 40 ms)
+    // cue. Both pieces transcribed that stretch of the overlap, so the earlier piece's cue is dropped, not kept at 1 ms.
     assert.deepStrictEqual(
       cues(mergeSrtFiles(['1\n00:30:13,140 --> 00:30:15,000\nあ', '1\n00:00:01,400 --> 00:00:02,000\nい'], startTimes)),
-      ['00:30:13,140 --> 00:30:13,141 あ', '00:30:13,140 --> 00:30:13,740 い']
+      ['00:30:13,140 --> 00:30:13,740 い']
+    );
+    assert.deepStrictEqual(
+      cues(mergeSrtFiles(['1\n00:30:13,100 --> 00:30:15,000\nあ', '1\n00:00:01,400 --> 00:00:02,000\nい'], startTimes)),
+      ['00:30:13,140 --> 00:30:13,740 い']
+    );
+    // The cue before a dropped one ends at the next piece's cue too.
+    const beforeDropped = ['1\n00:30:12,000 --> 00:30:14,000\nえ', '2\n00:30:13,140 --> 00:30:15,000\nあ'].join('\n\n');
+    assert.deepStrictEqual(cues(mergeSrtFiles([beforeDropped, '1\n00:00:01,400 --> 00:00:02,000\nい'], startTimes)), [
+      '00:30:12,000 --> 00:30:13,140 え',
+      '00:30:13,140 --> 00:30:13,740 い',
+    ]);
+    // Only a cue the clamp shortens can be dropped: a 50 ms cue that ends where the next piece's cue starts stays, and
+    // so does a cue the clamp leaves with 100 ms.
+    assert.deepStrictEqual(
+      cues(mergeSrtFiles(['1\n00:30:13,090 --> 00:30:13,140\nあ', '1\n00:00:01,400 --> 00:00:02,000\nい'], startTimes)),
+      ['00:30:13,090 --> 00:30:13,140 あ', '00:30:13,140 --> 00:30:13,740 い']
+    );
+    assert.deepStrictEqual(
+      cues(mergeSrtFiles(['1\n00:30:13,040 --> 00:30:15,000\nあ', '1\n00:00:01,400 --> 00:00:02,000\nい'], startTimes)),
+      ['00:30:13,040 --> 00:30:13,140 あ', '00:30:13,140 --> 00:30:13,740 い']
+    );
+    // The other way round: the next piece heard a line whole and its cue starts just before the earlier piece's cut-short
+    // one (wording too different to count as a duplicate). The whole line stays, whichever of the two starts first.
+    const cutShortLine = '1\n00:30:13,140 --> 00:30:15,000\n今日はここまで';
+    for (const [start, merged] of [
+      ['00:00:01,390', '00:30:13,130'],
+      ['00:00:01,400', '00:30:13,140'],
+      ['00:00:01,410', '00:30:13,150'],
+    ]) {
+      const wholeLine = `1\n${start} --> 00:00:04,400\n今日はここまでにして、続きはまた明日`;
+      assert.deepStrictEqual(cues(mergeSrtFiles([cutShortLine, wholeLine], startTimes)), [
+        `${merged} --> 00:30:16,140 今日はここまでにして、続きはまた明日`,
+      ]);
+    }
+    // A next piece's cue that ends inside the earlier piece's cue does not cover it: the earlier piece's cue stays.
+    assert.deepStrictEqual(
+      cues(mergeSrtFiles([cutShortLine, '1\n00:00:01,390 --> 00:00:02,000\nえっと'], startTimes)),
+      ['00:30:13,140 --> 00:30:15,000 今日はここまで']
     );
     // 1ms 잔재 큐가 다음 조각의 같은 대사로 교체돼도 큐 순서는 시작 시각순이고, 교체된 큐가 같은 시작의 이웃 때문에 1ms로 줄지 않는다.
     const residueChunk0 = [
@@ -3433,6 +3472,110 @@ function runMergeSrtFilesNoOverlapAcrossCut() {
       '00:30:13,140 --> 00:30:15,390 彼氏さんとは',
     ]);
     console.log('[MergeSrtFiles] no cue overlaps the next cue or runs past its piece across a cut (ok)');
+  } finally {
+    require.cache[electronPath].exports = originalElectron;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runMergeSrtFilesKeepsLongerWordingAcrossCut() {
+  // A line that runs past the end of a piece is cut short there, and the next piece hears it whole. The earlier cue
+  // used to win, so the cut-short wording stayed. Pieces here: piece 0 ends at 30:00, piece 1 starts at 29:55.
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-merge-'));
+  try {
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
+    delete require.cache[servicePath];
+    const { mergeSrtFiles } = require(servicePath);
+    const cues = (srt) => srt.split(/\n\n+/).map((b) => b.split('\n').slice(1).join(' '));
+    const startTimes = [0, 1795];
+    const cutShort = '1\n00:29:58,030 --> 00:30:00,000\n今日はここまでにして、続きは';
+    const whole = [
+      '1\n00:00:03,040 --> 00:00:06,100\n今日はここまでにして、続きはまた明日',
+      '2\n00:00:06,500 --> 00:00:07,500\nはい',
+    ].join('\n\n');
+    assert.deepStrictEqual(cues(mergeSrtFiles([cutShort, whole], startTimes)), [
+      '00:29:58,040 --> 00:30:01,100 今日はここまでにして、続きはまた明日',
+      '00:30:01,500 --> 00:30:02,500 はい',
+    ]);
+    // The other way round (the next piece starts inside the line), the earlier, longer cue stays as before. Wording
+    // that differs only in punctuation is not longer: the earlier cue stays.
+    assert.deepStrictEqual(
+      cues(
+        mergeSrtFiles(
+          [
+            '1\n00:29:54,500 --> 00:29:57,000\nまた明日、今日はここまでにして',
+            '1\n00:00:00,000 --> 00:00:02,000\n今日はここまでにして',
+          ],
+          startTimes
+        )
+      ),
+      ['00:29:54,500 --> 00:29:57,000 また明日、今日はここまでにして']
+    );
+    assert.deepStrictEqual(
+      cues(
+        mergeSrtFiles(
+          ['1\n00:29:57,000 --> 00:29:58,000\nはいそうです', '1\n00:00:02,010 --> 00:00:03,000\nはい、そうです。'],
+          startTimes
+        )
+      ),
+      ['00:29:57,000 --> 00:29:58,000 はいそうです']
+    );
+    // Wording that is longer because it repeats the line (a recognition loop) does not replace the single line.
+    assert.deepStrictEqual(
+      cues(
+        mergeSrtFiles(
+          [
+            '1\n00:29:58,040 --> 00:30:00,000\nThank you very much.',
+            '1\n00:00:03,300 --> 00:00:06,100\nThank you very much. Thank you very much.',
+          ],
+          startTimes
+        )
+      ),
+      ['00:29:58,040 --> 00:30:00,000 Thank you very much.']
+    );
+    // When piece 0 has the rest of the line as a cue of its own, it already has every word: nothing is replaced, or
+    // the rest would be there twice.
+    const split = [
+      '1\n00:29:56,000 --> 00:29:57,500\n今日はここまでにして、続きは',
+      '2\n00:29:57,600 --> 00:29:58,400\nまた明日',
+    ].join('\n\n');
+    const unsplit = '1\n00:00:01,020 --> 00:00:03,400\n今日はここまでにして、続きはまた明日';
+    assert.deepStrictEqual(cues(mergeSrtFiles([split, unsplit], startTimes)), [
+      '00:29:56,000 --> 00:29:57,500 今日はここまでにして、続きは',
+      '00:29:57,600 --> 00:29:58,400 また明日',
+    ]);
+    // A similar line just before the overlap, which only piece 0 heard, is not the duplicate: the longer wording
+    // replaces the cue next to it (whichever of the two sorts first), or nothing when piece 0 has no such cue.
+    const said = '1\n00:29:54,000 --> 00:29:54,900\nありがとうございま';
+    const saidAgain = '2\n00:29:55,200 --> 00:29:56,100\nありがとうございま';
+    for (const start of ['00:00:00,190', '00:00:00,210']) {
+      const heardWhole = `1\n${start} --> 00:00:01,200\nありがとうございます`;
+      assert.deepStrictEqual(cues(mergeSrtFiles([`${said}\n\n${saidAgain}`, heardWhole], startTimes)), [
+        '00:29:54,000 --> 00:29:54,900 ありがとうございま',
+        `00:29:55,${start.slice(-3)} --> 00:29:56,200 ありがとうございます`,
+      ]);
+      assert.deepStrictEqual(cues(mergeSrtFiles([said, heardWhole], startTimes)), [
+        '00:29:54,000 --> 00:29:54,900 ありがとうございま',
+      ]);
+    }
+    // Two lines said one after the other in the overlap stay two cues, each with its longer wording.
+    const twice0 = [
+      '1\n00:29:56,000 --> 00:29:56,900\nありがとうございまし',
+      '2\n00:29:57,200 --> 00:29:58,100\nありがとうございましたよね',
+    ].join('\n\n');
+    const twice1 = [
+      '1\n00:00:01,010 --> 00:00:01,900\nありがとうございました',
+      '2\n00:00:02,210 --> 00:00:03,100\nありがとうございましたよねえ',
+    ].join('\n\n');
+    assert.deepStrictEqual(cues(mergeSrtFiles([twice0, twice1], startTimes)), [
+      '00:29:56,010 --> 00:29:56,900 ありがとうございました',
+      '00:29:57,210 --> 00:29:58,100 ありがとうございましたよねえ',
+    ]);
+    console.log('[MergeSrtFiles] of two duplicates across a cut the longer wording is kept, nearby lines stay (ok)');
   } finally {
     require.cache[electronPath].exports = originalElectron;
     delete require.cache[servicePath];
@@ -6536,6 +6679,7 @@ async function run() {
   await runMissedSpeechCheck();
   runMergeSrtFilesKeepsRepeatsWithinChunk();
   runMergeSrtFilesNoOverlapAcrossCut();
+  runMergeSrtFilesKeepsLongerWordingAcrossCut();
   runRecoveredCueInsideCue();
   runSplitCutsAtQuietPoint();
   runWavHeaderSafety();
