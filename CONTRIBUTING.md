@@ -162,7 +162,7 @@ Dependency installation builds whisper.cpp from source automatically. If that fa
 
 ```bash
 # Match the engine version pinned in scripts/postinstall.js.
-git clone --branch v1.9.1 --depth 1 https://github.com/ggml-org/whisper.cpp
+git clone --branch v1.9.6 --depth 1 https://github.com/ggml-org/whisper.cpp
 cd whisper.cpp
 
 # CPU only
@@ -175,4 +175,19 @@ cmake -B build -DGGML_CUDA=ON && cmake --build build --config Release
 cp build/bin/whisper-cli /path/to/Cueaxis/whisper-cpp/
 ```
 
-On Windows, if the automatic download during `npm install` fails, download a build from the [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases) and extract it into the `whisper-cpp/` folder.
+On Windows, if the automatic download during `npm install` fails, download the build pinned in `scripts/postinstall.js` (`WHISPER_CPP_RELEASE_TAG`) from the [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases) and extract it into the `whisper-cpp/` folder.
+
+## Vulkan build of whisper.cpp (Windows)
+
+whisper.cpp publishes no Vulkan build for Windows, so `npm install` takes one from this repository's `whisper-vulkan-v<version>` release, pinned by SHA-256 in `scripts/postinstall.js`. It is built with the options of the official Windows build plus `GGML_VULKAN`, with the Visual Studio 2022 Build Tools (MSVC, CMake, Ninja) and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) (1.4.370.0 for v1.9.6):
+
+```bat
+call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+set VULKAN_SDK=C:\VulkanSDK\1.4.370.0
+set PATH=%VULKAN_SDK%\Bin;%PATH%
+git clone --branch v1.9.6 --depth 1 https://github.com/ggml-org/whisper.cpp
+cmake -S whisper.cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DWHISPER_SDL2=OFF -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_VULKAN=ON -DWHISPER_BUILD_IS_DEV=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+cmake --build build --target whisper-cli
+```
+
+The archive holds ten files, without folders: `whisper-cli.exe`, `whisper.dll`, `ggml.dll`, `ggml-base.dll`, `ggml-cpu.dll` and `ggml-vulkan.dll` from `build\bin`, and the Visual C++ runtime they link (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` from `Microsoft.VC143.CRT` and `vcomp140.dll` from `Microsoft.VC143.OpenMP` in the Build Tools' `VC\Redist\MSVC\<version>\x64` folder), so the engine starts on a PC without that runtime installed. To try a new archive before it is published, set `WHISPER_VULKAN_ARCHIVE` to its path and run `npm install`.

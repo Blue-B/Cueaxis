@@ -112,7 +112,8 @@
             "!test-*.exe",
             "!parakeet-*.exe",
             "!whisper-{bench,command,lsp,quantize,server,stream,talk-llama}.exe",
-            "!{nvrtc64_120_0,nvrtc-builtins64_124,nvblas64_12}.dll"
+            "!{nvrtc64_120_0,nvrtc-builtins64_124,nvblas64_12}.dll",
+            "!**/llama.dll"
           ]
         }
       ]

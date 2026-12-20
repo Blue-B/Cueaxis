@@ -893,6 +893,14 @@ function isCudaRuntimeReady() {
   return isCudaAvailable() && cudaPack.isActive();
 }
 
+// whisper.cpp 1.9.6 loads the Vulkan backend only when a model is about to be loaded, so `--version` no longer lists
+// the devices (1.9.1 did). The probe asks for a model that is not one, the exe itself: the backends are loaded, the
+// devices are listed, and the run ends at once with exit code 3. 1.9.1 answers the same way.
+const vulkanProbeArgs = (cliPath) => ['-m', cliPath, '-f', cliPath];
+const VULKAN_DEVICES_FOUND = /ggml_vulkan: Found [1-9]\d* Vulkan devices/;
+// An exit code above 255 is a crash (0xC0000005 and the like), also when the device list was already printed.
+const vulkanProbeFound = (status, output) => status <= 255 && VULKAN_DEVICES_FOUND.test(output);
+
 function isVulkanAvailable(basePath) {
   if (_vulkanAvailableCache !== null) return _vulkanAvailableCache;
   const vulkanDir = path.join(basePath, 'whisper-cpp', 'vulkan');
@@ -904,7 +912,7 @@ function isVulkanAvailable(basePath) {
     // 한 번의 타임아웃을 "Vulkan 없음"으로 캐시해 버리면 재시작 전까지 GPU 가속이
     // 영영 꺼진다. 그래서 여유를 두고, 확답을 못 받았을 때는 캐시하지 않는다.
     // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- fixed bundled CLI path
-    const probe = spawnSync(cliPath, ['--version'], {
+    const probe = spawnSync(cliPath, vulkanProbeArgs(cliPath), {
       cwd: vulkanDir,
       encoding: 'utf8',
       timeout: 20000,
@@ -915,8 +923,7 @@ function isVulkanAvailable(basePath) {
       console.warn(`[Vulkan] probe inconclusive (${probe.error?.code || 'timeout'}); will retry later`);
       return false;
     }
-    const output = `${probe.stdout || ''}\n${probe.stderr || ''}`;
-    _vulkanAvailableCache = probe.status === 0 && /ggml_vulkan: Found [1-9]\d* Vulkan devices/.test(output);
+    _vulkanAvailableCache = vulkanProbeFound(probe.status, `${probe.stdout || ''}\n${probe.stderr || ''}`);
   } catch {
     return false;
   }
@@ -961,17 +968,17 @@ function warmVulkan(basePath) {
     return Promise.resolve();
   }
   // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- fixed bundled CLI path
-  _vulkanWarm ||= execFileAsync(cliPath, ['--version'], {
+  _vulkanWarm ||= execFileAsync(cliPath, vulkanProbeArgs(cliPath), {
     cwd: vulkanDir,
     encoding: 'utf8',
     timeout: 20000,
     windowsHide: true,
   })
     .then(
-      ({ stdout, stderr }) => /ggml_vulkan: Found [1-9]\d* Vulkan devices/.test(`${stdout}\n${stderr}`),
+      ({ stdout, stderr }) => vulkanProbeFound(0, `${stdout}\n${stderr}`),
       (error) => {
-        // A numeric exit code is an answer (no Vulkan); a timeout or a blocked start is not.
-        if (typeof error.code === 'number') return false;
+        // A numeric exit code is an answer (the probe ends with 3); a timeout or a blocked start is not.
+        if (typeof error.code === 'number') return vulkanProbeFound(error.code, `${error.stdout}\n${error.stderr}`);
         _vulkanAskAgainAt = Date.now() + 60000;
         console.warn(`[Vulkan] probe inconclusive (${error.code || 'timeout'}); will retry later`);
         return null;

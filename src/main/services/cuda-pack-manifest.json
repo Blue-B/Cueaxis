@@ -1,5 +1,5 @@
 {
-  "packVersion": "cuda-wc1.9.1-nlc3.22.3-cu12",
+  "packVersion": "cuda-wc1.9.6-nlc3.22.3-cu12",
   "files": [
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda-ext/bins/win-x64-cuda/fallback/cudart64_12.dll",
@@ -133,8 +133,8 @@
     },
     {
       "path": "whisper-cpp/ggml-cuda.dll",
-      "size": 564585984,
-      "sha256": "bdf5ba84f7014eaa8a4fae7a090ce222edf03432ef8d39d57fb615beea5c68ac"
+      "size": 681573376,
+      "sha256": "8d3577a656c3cee098d59f607feb979f88b92512a7c07d58c928db40a92fcdff"
     }
   ]
 }

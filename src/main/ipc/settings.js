@@ -190,7 +190,7 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
       platform: process.platform,
       arch: process.arch,
       electron: process.versions.electron,
-      whisper: 'v1.9.1',
+      whisper: 'v1.9.6',
       cudaAvailable: !!(gpu.available && gpu.cudaCompatible),
       vulkanAvailable: !!gpu.vulkanAvailable,
       ...require('../services/error-logger').getDiagnosticSummary(),

@@ -14,7 +14,7 @@ const PACK_LLAMA_PACKAGES = ['win-x64-cuda', 'win-x64-cuda-ext'].map((name) => `
 
 // Release (tag) whose assets carry the pack with this packVersion: the first release that shipped it.
 const PACK_RELEASES = Object.freeze({
-  'cuda-wc1.9.1-nlc3.22.3-cu12': 'v2.6.0',
+  'cuda-wc1.9.6-nlc3.22.3-cu12': 'v2.6.4',
 });
 
 const PACK_ASSET_PREFIX = 'Cueaxis-cuda-pack-';

@@ -57,6 +57,13 @@ Japanese and Chinese text uses the system fonts (Yu Gothic UI, Microsoft YaHei U
   source). Tencent's technical report: <https://arxiv.org/abs/2611.27673>.
 - **whisper.cpp models**: distributed under the MIT license by the ggml-org
   project; the model files themselves are made available under that license.
+- **Vulkan build of whisper.cpp (Windows, `whisper-cpp/vulkan/`)**: built for
+  this app from the whisper.cpp v1.9.6 source (MIT), because the project
+  publishes no Vulkan build for Windows. The folder also holds the Microsoft
+  Visual C++ runtime files that build needs (`msvcp140.dll`,
+  `vcruntime140.dll`, `vcruntime140_1.dll`, `vcomp140.dll`), unmodified, as
+  redistributable files of Microsoft Visual Studio 2022 under its license
+  terms.
 - **Faster-Whisper-XXL**: a standalone repackaging of
   [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) with
   CUDA runtime libraries bundled; see its repository for the exact terms of

@@ -1616,7 +1616,7 @@ async function runPostinstallVadTests() {
   const overrides = `
 function ensureLlamaBinaries() { return []; }
 async function verifyFfmpegStatic() {}
-async function fetchPinnedWhisperRelease() { return { tag_name: WHISPER_CPP_VERSION, assets: [] }; }
+async function fetchPinnedWhisperRelease() { return { tag_name: WHISPER_CPP_RELEASE_TAG, assets: [] }; }
 function hasCudaToolkit() { return false; }
 async function buildWhisperFromSource() { steps.push('build'); return built; }
 async function downloadVadModel() { steps.push('vad'); }
@@ -1649,6 +1649,61 @@ module.exports.main = main;
     }
   }
   console.log('[Postinstall] VAD models and failure marker after a build from source (ok)');
+}
+
+// An engine left by an earlier install counts as installed only when it is the pinned version, and the files of the
+// new archive replace the old ones (folders such as cpu/ stay).
+function runPostinstallEngineVersionTests() {
+  const source = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-postinstall-version-'));
+  try {
+    fs.mkdirSync(path.join(root, 'scripts'));
+    const engineDir = path.join(root, 'whisper-cpp');
+    fs.mkdirSync(engineDir);
+    fs.writeFileSync(path.join(engineDir, 'whisper-cli'), '');
+    let reported = '';
+    const childProcess = {
+      ...require('child_process'),
+      spawnSync: () => ({ status: 0, stdout: reported, stderr: '' }),
+    };
+    const module = { exports: {} };
+    vm.runInNewContext(
+      `${source}\nmodule.exports.isPinnedWhisperCli = isPinnedWhisperCli; module.exports.moveFilesUp = moveFilesUp;`,
+      {
+        require: (name) => (name === 'child_process' ? childProcess : require(name)),
+        module,
+        __dirname: path.join(root, 'scripts'),
+        process: { platform: 'linux', env: {}, arch: process.arch, pid: process.pid },
+        console: { log() {}, warn() {}, error() {} },
+      }
+    );
+    const { isPinnedWhisperCli, moveFilesUp, WHISPER_CPP_VERSION } = module.exports;
+    const pinned = WHISPER_CPP_VERSION.slice(1);
+    for (const [version, expected] of [
+      ['1.9.1', false],
+      [pinned, true],
+      [`${pinned}-dev`, true], // a build from source
+      ['', false],
+    ]) {
+      reported = version && `whisper.cpp version: ${version}\n`;
+      assert.strictEqual(isPinnedWhisperCli(), expected, `installed engine reports "${version}"`);
+    }
+
+    const extracted = path.join(engineDir, 'Release');
+    fs.mkdirSync(path.join(extracted, 'cpu'), { recursive: true });
+    fs.mkdirSync(path.join(engineDir, 'cpu'));
+    fs.writeFileSync(path.join(engineDir, 'cpu', 'kept.dll'), 'installed');
+    fs.writeFileSync(path.join(engineDir, 'whisper.dll'), 'old');
+    fs.writeFileSync(path.join(extracted, 'whisper.dll'), 'new');
+    fs.writeFileSync(path.join(extracted, 'ggml.dll'), 'new');
+    moveFilesUp(extracted, engineDir);
+    assert.strictEqual(fs.readFileSync(path.join(engineDir, 'whisper.dll'), 'utf8'), 'new', 'an old file is replaced');
+    assert.strictEqual(fs.readFileSync(path.join(engineDir, 'ggml.dll'), 'utf8'), 'new');
+    assert.strictEqual(fs.readFileSync(path.join(engineDir, 'cpu', 'kept.dll'), 'utf8'), 'installed', 'a folder stays');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  console.log('[Postinstall] another engine version is replaced; the pinned one and a source build are kept (ok)');
 }
 
 // A minimal zip writer (deflate, no data descriptors), shaped like the 7za release zip the file list is built from.
@@ -1802,6 +1857,7 @@ async function run() {
   await runAppUpdaterTests();
   await runAppLifecycleTests();
   await runPostinstallVadTests();
+  runPostinstallEngineVersionTests();
   await runPartialUpdateTests();
   await runUpdateWorkerTests();
   await runReportWorkerTests();

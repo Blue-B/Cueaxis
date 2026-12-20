@@ -2,7 +2,7 @@
  * postinstall.js - Auto-download whisper-cpp after npm install
  *
  * Downloads CUDA version (falls back to CPU if GPU not available)
- * Priority: CUDA 12 > CUDA 11 > CPU-only
+ * Priority: CUDA 12 > CPU-only
  */
 
 const https = require('https');
@@ -22,14 +22,20 @@ const CPU_CLI = path.join(CPU_DIR, CLI_NAME);
 // 1.9.1 -> 1.9.2로 조용히 갈아끼운 사례), 같은 소스를 빌드해도 결과가
 // 달라져 문제 추적이 불가능해진다. 올릴 때는 이 태그를 바꾸고 릴리스
 // 워크플로우의 실제 자막 추출 검증을 통과시킨 뒤에 올린다.
-const WHISPER_CPP_VERSION = 'v1.9.1';
-const GITHUB_API = `https://api.github.com/repos/ggml-org/whisper.cpp/releases/tags/${WHISPER_CPP_VERSION}`;
+const WHISPER_CPP_VERSION = 'v1.9.6';
+// Since v1.9.3 the Windows builds are attached to a build-number release, not to the version tag: b5907 is
+// v1.9.6 (commit 5eaee0cc; the v1.9.6 tag is that commit plus one CMake-only change). Both change together.
+const WHISPER_CPP_RELEASE_TAG = 'b5907';
+const GITHUB_API = `https://api.github.com/repos/ggml-org/whisper.cpp/releases/tags/${WHISPER_CPP_RELEASE_TAG}`;
 const MAX_RESPONSE_SIZE = 10 * 1024 * 1024; // 10MB limit for API response
 const MAX_REDIRECTS = 5;
+// whisper.cpp publishes no Vulkan build for Windows: this one is built from the v1.9.6 tag with the options of the
+// official Windows build plus GGML_VULKAN (CONTRIBUTING.md, "Vulkan build of whisper.cpp"). The archive carries the
+// Visual C++ runtime DLLs it links, so the Vulkan engine also starts on a PC without that runtime installed.
 const VULKAN_ARCHIVE_URL =
-  'https://github.com/Blue-B/Cueaxis/releases/download/whisper-vulkan-v1.9.1/whisper-vulkan-v1.9.1-win-x64.zip';
-const VULKAN_ARCHIVE_SHA256 = '9524205a8f74c69a327c2a4316d1cae2857c507b344a563bf55f0e45c7093f20';
-const VULKAN_ARCHIVE_NAME = 'whisper-vulkan-v1.9.1-win-x64.zip';
+  'https://github.com/Blue-B/Cueaxis/releases/download/whisper-vulkan-v1.9.6/whisper-vulkan-v1.9.6-win-x64.zip';
+const VULKAN_ARCHIVE_SHA256 = 'f723eee670659d8019cb90e88175853a428793bb58e34fd092054e3d3f199d74';
+const VULKAN_ARCHIVE_NAME = 'whisper-vulkan-v1.9.6-win-x64.zip';
 
 // Silero VAD model (ggml) — lets whisper process only speech segments, which
 // removes the repeated/hallucinated lines whisper emits on silent/music parts
@@ -45,22 +51,20 @@ const VAD_MODEL_SHA256 = '29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28f
 const SECOND_VAD_MODEL_NAME = 'ggml-silero-v6.2.0.bin';
 const SECOND_VAD_MODEL_SHA256 = '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987';
 
-// whisper.cpp v1.9.1 Windows 아카이브는 자산 이름별로 크기와 SHA-256을 로컬 고정한다.
+// whisper.cpp v1.9.6 Windows 아카이브는 자산 이름별로 크기와 SHA-256을 로컬 고정한다.
 // GitHub API 응답의 asset.digest는 응답 자체가 변조되면 함께 믿게 되므로,
 // API digest ↔ 로컬 고정값 ↔ 받은 바이트를 3중으로 대조한다(verifyWhisperAsset).
-// 값 출처: https://api.github.com/repos/ggml-org/whisper.cpp/releases/tags/v1.9.1
+// 값 출처: https://api.github.com/repos/ggml-org/whisper.cpp/releases/tags/b5907
+const WHISPER_CUDA_ASSET = 'whisper-bin-win-cuda-12.4.0-x64.zip';
+const WHISPER_CPU_ASSET = 'whisper-bin-x64.zip';
 const WHISPER_ASSET_MANIFEST = Object.freeze({
-  'whisper-cublas-12.4.0-bin-x64.zip': Object.freeze({
-    size: 677887125,
-    sha256: '106a2030eff8998e4ef320fe72e263a78449e9040386ee27c41ea80b001b601b',
+  [WHISPER_CUDA_ASSET]: Object.freeze({
+    size: 735571214,
+    sha256: '34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039',
   }),
-  'whisper-cublas-11.8.0-bin-x64.zip': Object.freeze({
-    size: 278557654,
-    sha256: 'aecdce0e4d4bb758a7c72a31f3f9f19a7b6d861405fd2da743cd86398633c963',
-  }),
-  'whisper-bin-x64.zip': Object.freeze({
-    size: 7982101,
-    sha256: '7d8be46ecd31828e1eb7a2ecdd0d6b314feafd82163038ab6092594b0a063539',
+  [WHISPER_CPU_ASSET]: Object.freeze({
+    size: 9168428,
+    sha256: 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b',
   }),
 });
 
@@ -101,7 +105,7 @@ const FFMPEG_STATIC_MANIFEST = Object.freeze({
   }),
 });
 
-// 스트리밍 해시. cublas 12.4 아카이브(~677MB)도 통째로 readFileSync하지 않는다.
+// 스트리밍 해시. CUDA 12.4 아카이브(~700MB)도 통째로 readFileSync하지 않는다.
 function sha256File(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
@@ -200,7 +204,7 @@ function findFileRecursive(dir, filename) {
 
 function hasVulkanRuntimeLibraries() {
   const dir = path.join(WHISPER_CPP_DIR, 'vulkan');
-  return hasWhisperRuntimeLibraries(path.join(dir, CLI_NAME), dir) && fs.existsSync(path.join(dir, 'ggml-vulkan.dll'));
+  return isPinnedWhisperCli(path.join(dir, CLI_NAME), dir) && fs.existsSync(path.join(dir, 'ggml-vulkan.dll'));
 }
 
 // Linux and macOS look for whisper-cli's shared libraries through the loader path, so the install folder goes first.
@@ -216,6 +220,20 @@ const hasWhisperRuntimeLibraries = (cliPath = WHISPER_CLI, libDir = WHISPER_CPP_
   fs.existsSync(cliPath) &&
   // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- installer-owned CLI path
   spawnSync(cliPath, ['--help'], { ...PROBE_OPTIONS, cwd: libDir, env: withLibDir(libDir) }).status === 0;
+// Installed means more than "it starts": an engine left by an earlier install (another version) is replaced, not
+// kept under the new version's name. A build from source reports "1.9.6-dev".
+const isPinnedWhisperCli = (cliPath = WHISPER_CLI, libDir = WHISPER_CPP_DIR) => {
+  if (!hasWhisperRuntimeLibraries(cliPath, libDir)) return false;
+  // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- installer-owned CLI path
+  const probe = spawnSync(cliPath, ['--version'], {
+    encoding: 'utf8',
+    timeout: 5000,
+    windowsHide: true,
+    cwd: libDir,
+    env: withLibDir(libDir),
+  });
+  return `${probe.stdout}\n${probe.stderr}`.includes(`whisper.cpp version: ${WHISPER_CPP_VERSION.slice(1)}`);
+};
 /**
  * Fetch latest release info from GitHub API
  * @returns {Promise<Object>} Release data
@@ -520,9 +538,12 @@ function moveFilesUp(sourceDir, destDir) {
   for (const file of files) {
     const src = path.join(sourceDir, file);
     const dest = path.join(destDir, file);
-    if (!fs.existsSync(dest)) {
-      fs.renameSync(src, dest);
+    // A file of an engine installed earlier (another version) is replaced; a folder such as cpu/ stays.
+    if (fs.existsSync(dest)) {
+      if (fs.statSync(dest).isDirectory()) continue;
+      fs.rmSync(dest, { force: true });
     }
+    fs.renameSync(src, dest);
   }
   // Remove empty directory
   try {
@@ -825,7 +846,10 @@ async function main() {
   console.log('\n[postinstall] Checking whisper-cpp...\n');
 
   // Skip if already installed
-  const installedCliRuns = hasWhisperRuntimeLibraries();
+  // A cpu/ folder left by another engine version (its download failed during an upgrade) is installed again too.
+  const installedCliRuns =
+    isPinnedWhisperCli() &&
+    (process.platform !== 'win32' || !fs.existsSync(CPU_CLI) || isPinnedWhisperCli(CPU_CLI, CPU_DIR));
   if (installedCliRuns) {
     console.log('  whisper-cpp already installed. Skipping.\n');
     clearInstallFailure('whisper');
@@ -836,7 +860,9 @@ async function main() {
   }
 
   if (fs.existsSync(WHISPER_CLI))
-    console.log('  whisper-cpp is present but cannot start; installing it again with its runtime libraries...\n');
+    console.log(
+      `  whisper-cpp is present but cannot start or is not ${WHISPER_CPP_VERSION}; installing it again with its runtime libraries...\n`
+    );
   console.log('  whisper-cpp not found. Downloading...\n');
 
   // A build from source, done or failed, leaves this block, not main(): the marker, VAD and Vulkan steps below still run.
@@ -844,8 +870,8 @@ async function main() {
     // 1. Fetch the pinned release info
     console.log(`  Fetching whisper.cpp ${WHISPER_CPP_VERSION} release info...`);
     const release = await fetchPinnedWhisperRelease();
-    if (release.tag_name !== WHISPER_CPP_VERSION) {
-      throw new Error(`Expected whisper.cpp ${WHISPER_CPP_VERSION} but the API returned ${release.tag_name}`);
+    if (release.tag_name !== WHISPER_CPP_RELEASE_TAG) {
+      throw new Error(`Expected whisper.cpp ${WHISPER_CPP_RELEASE_TAG} but the API returned ${release.tag_name}`);
     }
 
     // 2. Find suitable asset based on platform
@@ -853,26 +879,15 @@ async function main() {
     let asset = null;
 
     if (process.platform === 'win32') {
-      // Windows: Priority CUDA 12 > CUDA 11 > CPU
-      asset = release.assets.find(
-        (a) => a.name.includes('cublas') && a.name.includes('12') && a.name.endsWith('.zip') && a.name.includes('x64')
-      );
-
-      if (!asset) {
-        console.log('  [INFO] CUDA 12 not found, trying CUDA 11...');
-        asset = release.assets.find(
-          (a) => a.name.includes('cublas') && a.name.endsWith('.zip') && a.name.includes('x64')
-        );
-      }
+      // Windows: CUDA 12 first, then CPU. The assets are taken by their pinned names (the release also carries
+      // CUDA 11, arm64 and BLAS builds whose names overlap).
+      asset = release.assets.find((a) => a.name === WHISPER_CUDA_ASSET);
 
       if (asset) {
         isCudaBuild = true;
       } else {
         console.log('  [INFO] CUDA version not found, using CPU version...');
-        asset = release.assets.find(
-          (a) =>
-            a.name.includes('bin') && a.name.endsWith('.zip') && !a.name.includes('cublas') && a.name.includes('x64')
-        );
+        asset = release.assets.find((a) => a.name === WHISPER_CPU_ASSET);
       }
 
       if (!asset) {
@@ -989,7 +1004,7 @@ async function main() {
     // (a chmod failure is not fatal: a CLI that still cannot run is reported just below)
     if (process.platform !== 'win32' && fs.existsSync(WHISPER_CLI))
       await fs.promises.chmod(WHISPER_CLI, 0o755).catch(() => {});
-    const downloadedCliRuns = hasWhisperRuntimeLibraries();
+    const downloadedCliRuns = isPinnedWhisperCli();
     if (downloadedCliRuns) console.log('\n  whisper-cpp installed successfully!\n');
     else {
       console.log('\n  [WARN] whisper-cpp is incomplete, or whisper-cli cannot load its runtime libraries.\n');
@@ -997,10 +1012,8 @@ async function main() {
     }
 
     // 9. Download CPU fallback build (when main build is CUDA, Windows only)
-    if (process.platform === 'win32' && isCudaBuild && !fs.existsSync(CPU_CLI)) {
-      const cpuAsset = release.assets.find(
-        (a) => a.name.includes('bin') && a.name.endsWith('.zip') && !a.name.includes('cublas') && a.name.includes('x64')
-      );
+    if (process.platform === 'win32' && isCudaBuild && !isPinnedWhisperCli(CPU_CLI, CPU_DIR)) {
+      const cpuAsset = release.assets.find((a) => a.name === WHISPER_CPU_ASSET);
 
       if (cpuAsset && cpuAsset.browser_download_url && cpuAsset.browser_download_url.startsWith('https://')) {
         console.log(`\n  Downloading CPU fallback build: ${cpuAsset.name}...`);
@@ -1111,10 +1124,13 @@ async function main() {
 
   // whisper-cpp 설치가 불완전하면 실패 마커 (런타임에서 경고 표시 가능).
   // 성공 경로에서는 이전 실패 마커를 제거한다 (LOW-5).
-  if (hasWhisperRuntimeLibraries()) {
+  if (isPinnedWhisperCli()) {
     clearInstallFailure('whisper');
   } else {
-    markInstallFailure('whisper', 'runtime libraries are missing or broken');
+    markInstallFailure(
+      'whisper',
+      `runtime libraries are missing or broken, or the engine is not ${WHISPER_CPP_VERSION}`
+    );
   }
 
   // Silero VAD model (separate from the whisper-cli release). Optional — a
@@ -1201,6 +1217,7 @@ async function downloadPinnedVadModel(name, sha256) {
 if (require.main === module) main().catch((error) => console.log('  [postinstall] step skipped:', error.message));
 module.exports = {
   WHISPER_CPP_VERSION,
+  WHISPER_CPP_RELEASE_TAG,
   hasWhisperRuntimeLibraries,
   hasVulkanRuntimeLibraries,
   ensureVulkanBundle,

@@ -783,7 +783,58 @@ function runVulkanBundleManifest() {
   assert.match(source, /WHISPER_VULKAN_ARCHIVE/);
   assert.match(source, /VULKAN_ARCHIVE_SHA256/);
   assert.match(source, /hasVulkanRuntimeLibraries/);
+  // The version the diagnostics report is written by hand: it follows the pinned engine.
+  const { WHISPER_CPP_VERSION } = require('./postinstall');
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'ipc', 'settings.js'), 'utf8');
+  assert.ok(settings.includes(`whisper: '${WHISPER_CPP_VERSION}'`), 'diagnostics name the pinned whisper.cpp version');
   console.log('[VulkanBundle] pinned archive hash and local override seam are wired (ok)');
+}
+
+async function runVulkanProbeReadsDeviceList() {
+  // whisper.cpp 1.9.6 lists the Vulkan devices only on the way to loading a model: `--version` no longer shows
+  // them. The probe run ends with exit code 3 and the device list on stderr, which is an answer, not a failure.
+  const childProcess = require('child_process');
+  const electronPath = require.resolve('electron');
+  const servicePath = require.resolve('../src/main/services/transcription');
+  const originalElectron = require.cache[electronPath].exports;
+  const originalExecFile = childProcess.execFile;
+  const resourcesPath = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-vulkan-probe-'));
+  try {
+    const vulkanDir = path.join(root, 'whisper-cpp', 'vulkan');
+    fs.mkdirSync(vulkanDir, { recursive: true });
+    for (const name of ['whisper-cli', 'whisper-cli.exe']) fs.writeFileSync(path.join(vulkanDir, name), '');
+    require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: true } };
+    Object.defineProperty(process, 'resourcesPath', { value: root, configurable: true });
+    for (const [stderr, expected, code = 3] of [
+      ['ggml_vulkan: Found 2 Vulkan devices:\nerror: failed to initialize whisper context\n', true],
+      ['load_backend: loaded CPU backend from ggml-cpu.dll\nerror: failed to initialize whisper context\n', false],
+      // A crash after the list (here an access violation) is not a working backend.
+      ['ggml_vulkan: Found 1 Vulkan devices:\n', false, 0xc0000005],
+    ]) {
+      const probes = [];
+      childProcess.execFile = (file, args, _options, callback) => {
+        if (path.dirname(file) === vulkanDir) probes.push(args);
+        setImmediate(() => callback(Object.assign(new Error('Command failed'), { code }), '', stderr));
+        return { pid: 0, once() {} };
+      };
+      delete require.cache[servicePath];
+      const transcription = require(servicePath);
+      await transcription.warmGpuProbes();
+      assert.strictEqual(probes.length, 1);
+      assert.strictEqual(probes[0][0], '-m');
+      assert.strictEqual(path.dirname(probes[0][1]), vulkanDir, 'the probe loads a file that is not a model');
+      assert.strictEqual(transcription.getGpuStatus({ probe: false }).vulkanAvailable, expected);
+    }
+    console.log('[VulkanProbe] the device list of a probe run that ends with exit code 3 is read (ok)');
+  } finally {
+    childProcess.execFile = originalExecFile;
+    require.cache[electronPath].exports = originalElectron;
+    if (resourcesPath) Object.defineProperty(process, 'resourcesPath', resourcesPath);
+    else delete process.resourcesPath;
+    delete require.cache[servicePath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 async function runVerifiedDownloader() {
@@ -1343,6 +1394,8 @@ function runWindowsWhisperPackageLayout() {
       '!whisper-{bench,command,lsp,quantize,server,stream,talk-llama}.exe',
       // NVRTC and NVBLAS are loaded by nothing the app runs (checked against real CUDA runs of every engine).
       '!{nvrtc64_120_0,nvrtc-builtins64_124,nvblas64_12}.dll',
+      // Since whisper.cpp 1.9.6 the archives carry llama.dll for whisper-talk-llama.exe, which is not shipped.
+      '!**/llama.dll',
     ],
     'Windows whisper-cpp resources must exclude Linux shared libraries and only the unused upstream tools'
   );
@@ -6271,6 +6324,7 @@ async function run() {
   await runCancelOneModelOutsideNetwork();
   await runCancelCohereDuringEngineExtraction();
   await runCohereEngineIsReplaced();
+  await runVulkanProbeReadsDeviceList();
   await runJobKeepsInstallExtraction();
   await runNoSpeechWritesNoFile();
   await runSweepOldTempFiles();
