@@ -112,6 +112,15 @@ function runLogLocalizationTests() {
     assert.ok(!text.includes('LOCAL_UNSUPPORTED') && !text.includes('{langs}'), `${lang}: localized`);
     assert.ok(text.includes(`${I18N[lang].langNames.hu} (hu)`) && text.includes('xx (xx)'), `${lang}: language names`);
   }
+  // A language saved unchanged because the subtitles already were in it: the line is written in the interface
+  // language (processing.js), names the language, passes the log unchanged and is not shown as an error or a stop.
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    context.currentUiLang = lang;
+    const line = I18N[lang].translationAlreadyInLanguage.replace('{lang}', I18N[lang].langNames.en);
+    assert.ok(line.startsWith(I18N[lang].langNames.en) && !line.includes('{'), `${lang}: ${line}`);
+    assert.strictEqual(context.localizeLog(`${line}\n`), `${line}\n`, lang);
+    assert.ok(!['error', 'stop'].includes(context._classifyLog(line).id), `${lang}: ${context._classifyLog(line).id}`);
+  }
   const output = {
     children: [],
     appendChild(node) {

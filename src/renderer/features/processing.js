@@ -61,6 +61,16 @@ function logUntranslatedLines(result) {
   }
 }
 
+// Saved languages the subtitles already were in (the engine returned every line unchanged and was checked to
+// translate): say so, since that file has the text of the original subtitles.
+function logUnchangedLanguages(result) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  for (const lang of result.unchangedLangs || []) {
+    const name = (d.langNames || I18N.ko.langNames)[lang] || lang;
+    addOutput(`${d.translationAlreadyInLanguage.replace('{lang}', name)}\n`);
+  }
+}
+
 // The SRT was not UTF-8 or UTF-16 and was read in the legacy code page the app recognized: say which one.
 function logSourceEncoding(result) {
   const d = I18N[currentUiLang] || I18N.ko;
@@ -438,6 +448,7 @@ async function continueProcessing() {
         // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
         if (translationResult.failedLangs?.length) logPartialTranslation(translationResult);
         logUntranslatedLines(translationResult);
+        logUnchangedLanguages(translationResult);
         // 성공: 파일 상태만 갱신. 완료 토스트/사운드/allTasksComplete는
         // translation-progress 'completed' 이벤트 핸들러가 단독 처리 (중복 방지)
         applyTranslationResult(file, translationResult);
@@ -779,6 +790,7 @@ async function continueProcessing() {
             // 일부 언어만 실패한 경우 부분 실패를 사용자에게 알린다 (F5).
             if (translationResult.failedLangs?.length) logPartialTranslation(translationResult);
             logUntranslatedLines(translationResult);
+            logUnchangedLanguages(translationResult);
             // 성공한 언어의 실제 저장 파일 이름만 완료 문구에 포함 (실패 언어가 '번역 완료'에 끼지 않게)
             // Added languages: only the files this run wrote.
             const savedNames = (

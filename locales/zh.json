@@ -114,6 +114,7 @@
   "btnDeleting": "删除中…",
   "toastDownloadFailed": "下载失败",
   "translationLangsSucceeded": "({total} 种语言中 {done} 种完成)",
+  "translationAlreadyInLanguage": "{lang}：字幕已经是这种语言，已原样保存",
   "errorTranslationAuth": "{provider} API 密钥无效或没有权限。请在设置中检查密钥",
   "errorTranslationAuthDeeplFx": "DeepL API 密钥无效或没有权限。DeepL Free 密钥必须包含末尾的“:fx”。请在设置中检查密钥",
   "errorTranslationNetwork": "无法连接翻译服务。请检查网络连接",

@@ -114,6 +114,7 @@
   "btnDeleting": "Usuwanie…",
   "toastDownloadFailed": "Pobieranie nieudane",
   "translationLangsSucceeded": "(ukończono {done} z {total} języków)",
+  "translationAlreadyInLanguage": "{lang}: napisy są już w tym języku, więc zapisano je bez zmian",
   "errorTranslationAuth": "Klucz API {provider} został odrzucony. Sprawdź klucz w Ustawieniach",
   "errorTranslationAuthDeeplFx": "Klucz API DeepL został odrzucony. Klucz DeepL Free musi zawierać końcówkę „:fx”. Sprawdź klucz w Ustawieniach",
   "errorTranslationNetwork": "Nie udało się połączyć z usługą tłumaczenia. Sprawdź połączenie z internetem",

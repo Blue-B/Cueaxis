@@ -298,6 +298,163 @@ async function runSpokenLanguageTargetIsCopied(dir) {
   console.log('[SpokenLanguageTarget] a target equal to the spoken language is saved as a copy (ok)');
 }
 
+// Spoken language "Auto" with a speech engine that names no language (Cohere): nothing says the subtitles already are
+// in the target language, so every line goes to the engine and comes back unchanged. The engine is then asked one
+// sentence in another language: when it translates that one, the language is saved with its text unchanged and the log
+// says so. An engine that echoes that sentence too, fails on it, or failed or rewrote any line fails as before.
+async function runUnchangedSubtitlesAreSavedOnceTheEngineTranslates(dir) {
+  const english = ['How are you doing today?', 'I think we should leave now.', 'That was not what I meant.'];
+  // One line is a name only: such a line is the same in every language and says nothing either way.
+  const cues = Array.from({ length: 20 }, (_, i) => (i === 2 ? 'NASA' : `${english[i % 3]} (${i})`));
+  const transcript = cues
+    .map(
+      (text, i) =>
+        `${i + 1}\n00:00:${String(i).padStart(2, '0')},000 --> 00:00:${String(i).padStart(2, '0')},500\n${text}\n`
+    )
+    .join('\n');
+  const input = path.join(dir, 'video.srt');
+  const isCheck = (text) => /Hoy hace buen tiempo/.test(text);
+  // A working engine: text already in English comes back as it is, the Spanish sentence comes back in English.
+  const working = (text) => (isCheck(text) ? 'The weather is nice today, so let us go for a walk.' : text);
+  const engines = {
+    deepl: (translator, answer, sent) => {
+      translator.deeplTranslator = { translateText: async (text) => (sent.push(text), { text: answer(text) }) };
+    },
+    mymemory: (translator, answer, sent) => {
+      translator.myMemoryTranslator.translate = async (text) => (sent.push(text), answer(text));
+    },
+    // An LLM provider: context-aware JSON batches for the lines, one request for the check sentence.
+    chatgpt: (translator, answer, sent) => {
+      translator.callLLM = async (_provider, { user }) => {
+        const lines = [...user.matchAll(/<subtitle>([^<]*)<\/subtitle>/g)].map((match) => match[1]);
+        if (!/^Translate the following subtitle lines/.test(user)) {
+          sent.push(lines.at(-1));
+          return { content: answer(lines.at(-1)) };
+        }
+        sent.push(...lines);
+        return { content: JSON.stringify({ translations: lines.map(answer) }) };
+      };
+    },
+  };
+  const srtOf = (texts) =>
+    texts.map((text, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},500\n${text}\n`).join('\n');
+  const run = async (method, answer, lang = 'en', source = transcript) => {
+    fs.writeFileSync(input, source);
+    const translator = quietTranslator({ deepl: 'key:fx', openai: 'sk-test', maxConcurrent: 1 });
+    const sent = [];
+    engines[method](translator, answer, sent);
+    // An extraction with "Auto" whose speech engine named no language: no spokenLang, no sourceLang.
+    const request = loadRenderer([lang]).translationRequest({}, input, method, 'auto', false, { language: null });
+    assert.strictEqual(request.spokenLang, null);
+    const result = await makeIpc(translator)(request);
+    const saved = result.outputs?.[lang] && fs.readFileSync(result.outputs[lang], 'utf8');
+    for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name));
+    return { result, sent, saved };
+  };
+  for (const method of Object.keys(engines)) {
+    const { result, sent, saved } = await run(method, working);
+    assert.strictEqual(result.success, true, `${method}: ${result.error}`);
+    assert.deepStrictEqual(Array.from(result.unchangedLangs), ['en'], method);
+    assert.deepStrictEqual(Array.from(result.failedLangs), [], method);
+    assert.strictEqual(path.basename(result.outputs.en), 'video.en.srt', method);
+    assert.strictEqual(saved, transcript, `${method}: the saved text is the transcript's`);
+    // Nothing is skipped: every line was sent, then the one check sentence.
+    assert.deepStrictEqual(sent.slice(0, -1).sort(), [...cues].sort(), `${method}: every line is sent`);
+    assert.ok(isCheck(sent.at(-1)), `${method}: one check sentence, after the lines`);
+
+    // An engine that returns everything as it was sent translates nothing: the language fails as before.
+    const echoing = await run(method, (text) => text);
+    assert.match(String(echoing.result.error), /^TRANSLATION_PASSTHROUGH: 19\/20 /, method);
+    assert.strictEqual(echoing.saved, undefined, method);
+    // So does an engine that fails on the check sentence, or answers it with nothing.
+    for (const answer of [
+      (text) => {
+        if (isCheck(text)) throw httpError(500);
+        return text;
+      },
+      (text) => (isCheck(text) ? ' ' : text),
+    ]) {
+      const failing = await run(method, answer);
+      assert.match(String(failing.result.error), /^TRANSLATION_PASSTHROUGH/, method);
+    }
+  }
+  // A target other than English is checked with the English sentence.
+  const toKorean = (text) => (/^The weather is nice/.test(text) ? '오늘은 날씨가 좋으니 산책하러 가요.' : text);
+  const korean = await run('deepl', toKorean, 'ko', srtOf(['오늘은 어떻게 지내세요?', '이제 가야 할 것 같아요.']));
+  assert.deepStrictEqual(Array.from(korean.result.unchangedLangs), ['ko']);
+  assert.match(korean.sent.at(-1), /^The weather is nice today/);
+  // Text in another writing system than the target's is not "already in that language", whatever the engine does with
+  // the check sentence: English lines for Korean, Thai lines for English, Chinese lines for Japanese and the reverse.
+  for (const [lang, lines] of [
+    ['ko', ['How are you doing today?', 'I think we should leave now.']],
+    ['en', ['วันนี้คุณเป็นอย่างไรบ้าง', 'ฉันคิดว่าเราควรไปได้แล้ว']],
+    ['ja', ['你今天过得怎么样?', '我想我们现在该走了。']],
+    ['zh', ['今日はどうですか?', 'もう行かなければなりません。']],
+  ]) {
+    const other = await run('deepl', lang === 'en' ? working : toKorean, lang, srtOf(lines));
+    assert.match(String(other.result.error), /^TRANSLATION_PASSTHROUGH/, lang);
+    assert.strictEqual(other.sent.length, lines.length, `${lang}: the check sentence is not sent`);
+  }
+
+  // No check and no saved file when the unchanged text is not the engine's own answer for every line: a line that
+  // failed and kept its source text, or a line the engine rewrote among the unchanged ones.
+  for (const answer of [
+    (text) => {
+      if (text.endsWith('(4)')) throw httpError(500);
+      return text;
+    },
+    (text) => (text.endsWith('(4)') ? 'Something else entirely.' : text),
+  ]) {
+    const { result, sent } = await run('deepl', answer);
+    assert.match(String(result.error), /^TRANSLATION_PASSTHROUGH/);
+    assert.ok(!sent.some(isCheck), 'the check sentence is not sent');
+  }
+  // The local model keeps its own rule: unchanged lines are a failed model, and nothing is sent anywhere.
+  const local = quietTranslator();
+  local.translateBatch = async (texts) => texts;
+  local.translateAuto = async () => assert.fail('the local engine is never asked the check sentence');
+  await assert.rejects(() => local.translateSRTContent(transcript, 'local', 'en'), /^Error: TRANSLATION_PASSTHROUGH/);
+  assert.strictEqual(local.alreadyInTargetLanguage, false);
+  // A spoken language the user named: unchanged lines are a failed engine, and the check sentence is not sent.
+  const named = quietTranslator();
+  named.supportsContextAware = () => false;
+  named.translateBatch = async (texts) => texts;
+  named.translateAuto = async () => assert.fail('no check sentence when the spoken language is named');
+  await assert.rejects(
+    () => named.translateSRTContent(transcript, 'mymemory', 'en', null, 'ja'),
+    /^Error: TRANSLATION_PASSTHROUGH/
+  );
+  // A translated file is not marked, and the mark does not stay for the next file.
+  const translating = quietTranslator();
+  translating.supportsContextAware = () => false;
+  translating.translateBatch = async (texts) => texts;
+  translating.translateAuto = async () => 'The weather is nice today, so let us go for a walk.';
+  await translating.translateSRTContent(transcript, 'mymemory', 'en');
+  assert.strictEqual(translating.alreadyInTargetLanguage, true);
+  translating.translateBatch = async (texts) => texts.map((_, i) => `번역 ${i}`);
+  await translating.translateSRTContent(transcript, 'mymemory', 'ko');
+  assert.strictEqual(translating.alreadyInTargetLanguage, false);
+
+  // The log names the language, in every interface language.
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    const logged = [];
+    const renderer = loadRenderer(['en']);
+    renderer.I18N = I18N;
+    renderer.currentUiLang = lang;
+    renderer.addOutput = (text) => logged.push(text);
+    renderer.logUnchangedLanguages({ unchangedLangs: ['en'] });
+    renderer.logUnchangedLanguages({});
+    assert.deepStrictEqual(logged, [
+      `${I18N[lang].translationAlreadyInLanguage.replace('{lang}', I18N[lang].langNames.en)}\n`,
+    ]);
+    assert.ok(logged[0].startsWith(I18N[lang].langNames.en) && !logged[0].includes('{lang}'), logged[0]);
+  }
+  console.log(
+    '[UnchangedSubtitles] every line unchanged is saved only when the engine translates a check sentence (ok)'
+  );
+}
+
 async function runFailureReasonsReachTheUser(dir) {
   const input = path.join(dir, 'movie.srt');
   fs.writeFileSync(input, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
@@ -1958,6 +2115,7 @@ module.exports = async function runTranslationFailureTests() {
     await runOfflineStopsAtOnce();
     await runMyMemoryLengthIsNotQuota();
     await runSpokenLanguageTargetIsCopied(dir);
+    await runUnchangedSubtitlesAreSavedOnceTheEngineTranslates(dir);
     await runFailureReasonsReachTheUser(dir);
     await runUntranslatedLinesAreReported(dir);
     await runSrtEncodings(dir);

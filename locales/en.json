@@ -114,6 +114,7 @@
   "btnDeleting": "Deleting…",
   "toastDownloadFailed": "Download failed",
   "translationLangsSucceeded": "({done}/{total} languages succeeded)",
+  "translationAlreadyInLanguage": "{lang}: the subtitles are already in this language, so they were saved unchanged",
   "errorTranslationAuth": "The {provider} API key was rejected. Check the key in Settings",
   "errorTranslationAuthDeeplFx": "The DeepL API key was rejected. A DeepL Free key must include the “:fx” at its end. Check the key in Settings",
   "errorTranslationNetwork": "Couldn't reach the translation service. Check your internet connection",

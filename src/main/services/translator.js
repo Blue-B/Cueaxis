@@ -254,6 +254,41 @@ function isFatalTranslationError(error) {
   return fatalTranslationError(error) !== null;
 }
 
+// Sent to an online engine that returned every subtitle line unchanged, to tell subtitles that already are in the target
+// language from an engine that translates nothing: one sentence in a language other than the target (Spanish for
+// English, English for every other target). Only an engine that translates it has its unchanged lines saved.
+const ENGINE_CHECK_SENTENCES = {
+  en: 'The weather is nice today, so let us go for a walk.',
+  es: 'Hoy hace buen tiempo, así que vamos a dar un paseo.',
+};
+
+// The writing system of each target language that does not use Latin letters. Unchanged subtitles are only taken for
+// "already in the target language" when their letters are in it: text in a language the engine cannot read comes back
+// unchanged as well, and must not be saved under the target's name.
+const TARGET_SCRIPTS = {
+  ko: /\p{Script=Hangul}/u,
+  ja: /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u,
+  zh: /\p{Script=Han}/u,
+  ru: /\p{Script=Cyrillic}/u,
+  uk: /\p{Script=Cyrillic}/u,
+  ar: /\p{Script=Arabic}/u,
+  fa: /\p{Script=Arabic}/u,
+};
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+function isWrittenLikeLanguage(texts, targetLang) {
+  const lang = String(targetLang || '')
+    .toLowerCase()
+    .split('-')[0];
+  const script = TARGET_SCRIPTS[lang] || /\p{Script=Latin}/u;
+  const letters = [...texts.join('')].filter((char) => /\p{L}/u.test(char));
+  if (!letters.length) return false;
+  const kana = letters.filter((char) => KANA.test(char)).length;
+  // Japanese has kana, Chinese has none: Han letters alone do not tell the two apart.
+  if ((lang === 'ja' && !kana) || (lang === 'zh' && kana)) return false;
+  return letters.filter((char) => script.test(char)).length / letters.length >= 0.8;
+}
+
 // Lines in a row that the engine refused with the same HTTP status before the job stops with ENGINE_REJECTED. A shorter
 // file stops too when every one of its lines was refused that way.
 const ENGINE_REJECTED_LINES = 10;
@@ -387,6 +422,9 @@ class EnhancedSubtitleTranslator {
     this.cacheMisses = 0;
     // Lines of the last translateSRTContent that kept their source text because translating them failed.
     this.untranslatedLines = 0;
+    // The last translateSRTContent found the subtitles already in the target language (the engine returned every line
+    // unchanged and does translate, see engineTranslates): their text was kept as it is.
+    this.alreadyInTargetLanguage = false;
     // The legacy code page (CP949, Windows-1252, ...) the last translateSRTFile read its input in, null for UTF-8/16.
     this.sourceEncoding = null;
     // The HTTP status and count of the lines the engine refused in a row (noteRefusedLine), counted only until a line
@@ -1408,6 +1446,21 @@ class EnhancedSubtitleTranslator {
     return !!key && !key.endsWith(':fx');
   }
 
+  // Whether the engine translates at all: a sentence in a language other than the target has to come back as other
+  // text, judged like a subtitle line. An echo, an empty answer and every failure count as "does not translate".
+  async engineTranslates(method, targetLang) {
+    const sentence = /^en/i.test(targetLang || '') ? ENGINE_CHECK_SENTENCES.es : ENGINE_CHECK_SENTENCES.en;
+    try {
+      const answer = await this.translateAuto(sentence, method, targetLang, null);
+      return (
+        typeof answer === 'string' && !!answer.trim() && !localTranslator.isEffectivelySameText(answer, sentence, 1)
+      );
+    } catch (_error) {
+      this.throwIfAborted();
+      return false;
+    }
+  }
+
   // The engine's name in AUTH_FAILED / NETWORK_OFFLINE messages: the user sees it next to "check the key".
   engineName(method) {
     const names = { mymemory: 'MyMemory', deepl: 'DeepL', chatgpt: 'OpenAI', gemini: 'Gemini', claude: 'Claude' };
@@ -1972,6 +2025,7 @@ ${lines}`;
     sourceLang = null
   ) {
     this.untranslatedLines = 0;
+    this.alreadyInTargetLanguage = false;
     // Hy-MT cannot translate into every language the UI offers: refuse before any prompt is sent.
     if (method === 'local' && !localTranslator.isSupportedTargetLang(targetLang || 'ko'))
       throw new Error(`LOCAL_UNSUPPORTED_LANGUAGE: ${targetLang}`);
@@ -2126,6 +2180,7 @@ ${lines}`;
     // 1~4개짜리 짧은 SRT의 전체 echo와 5개 이상에서 80% 이상 echo를 막는다.
     // 정상 번역은 원문과 정규화 결과가 달라 이 비율에 도달하지 않는다.
     let unchanged = 0;
+    let rewritten = 0; // lines the engine answered with other text
     for (let k = 0; k < translatedTexts.length; k++) {
       const src = (textsToTranslate[k] || '').trim();
       const out = (translatedTexts[k] || '').trim();
@@ -2139,6 +2194,7 @@ ${lines}`;
         /^[A-Z][A-Za-z'’.-]*\p{N}/u.test(src);
       if (isProperNounOnly) continue;
       if (src && localTranslator.isEffectivelySameText(out, src, 1)) unchanged++;
+      else if (out !== src) rewritten++;
     }
     const unchangedRatio = translatedTexts.length > 0 ? unchanged / translatedTexts.length : 0;
     const passthroughDetected =
@@ -2150,10 +2206,26 @@ ${lines}`;
           (translatedTexts.length >= 1 && unchangedRatio === 1) ||
           (translatedTexts.length >= 5 && unchangedRatio >= 0.9);
     if (passthroughDetected) {
-      throw new Error(
-        `TRANSLATION_PASSTHROUGH: ${unchanged}/${translatedTexts.length} segments were left untranslated ` +
-          `(translation engine likely failed or crashed). The subtitles were NOT translated.`
-      );
+      // An online engine that answered every line itself, each with the text it was sent: either the subtitles already
+      // are in the target language (an English video translated into English with "Auto", where no spoken language is
+      // known) or the engine translates nothing. No line is skipped on a guess: the text has to be in the target's
+      // writing system, the engine is asked one more sentence, and only when it translates that one is the unchanged
+      // text saved. Otherwise the file fails as before.
+      const engine = this.normalizeTranslationMethod(method);
+      const everyLineEchoed =
+        engine !== 'local' &&
+        // A spoken language the user named is not the target (that case is saved as a copy before any request).
+        (!sourceLang || sourceLang === 'auto') &&
+        rewritten === 0 &&
+        this.untranslatedLines === 0 &&
+        isWrittenLikeLanguage(textsToTranslate, targetLang);
+      if (!everyLineEchoed || !(await this.engineTranslates(engine, targetLang))) {
+        throw new Error(
+          `TRANSLATION_PASSTHROUGH: ${unchanged}/${translatedTexts.length} segments were left untranslated ` +
+            `(translation engine likely failed or crashed). The subtitles were NOT translated.`
+        );
+      }
+      this.alreadyInTargetLanguage = true;
     }
     // Fewer failures than that still save the file, but the lines that kept their source text are counted and reported
     // so a partly translated file does not look fully done.

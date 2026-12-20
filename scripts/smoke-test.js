@@ -5726,6 +5726,8 @@ async function runLocalTranslationGuards() {
 
   const onlinePassthrough = new EnhancedSubtitleTranslator();
   onlinePassthrough.translateBatch = async (texts) => texts;
+  // The engine returns the check sentence as it was sent too: it translates nothing.
+  onlinePassthrough.translateAuto = async (text) => text;
   await assert.rejects(
     () => onlinePassthrough.translateSRTContent(makeSrt(Array(5).fill('Hola mundo')), 'chatgpt', 'en'),
     /TRANSLATION_PASSTHROUGH/
@@ -6192,6 +6194,7 @@ async function runPassthroughProperNounBalance() {
   const srt = (text) => `1\n00:00:01,000 --> 00:00:02,000\n${text}\n`;
   const runCase = async (text) => {
     translator.translateBatch = async (texts) => texts.map((t) => t.trim()); // echo 시뮬레이션
+    translator.translateAuto = async (t) => t; // the check sentence comes back unchanged too
     return translator.translateSRTContent(srt(text), 'mymemory', 'ko');
   };
   // 약어/고유명사 1줄 echo → 성공 (PASSTHROUGH 아님)

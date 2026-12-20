@@ -114,6 +114,7 @@
   "btnDeleting": "削除中…",
   "toastDownloadFailed": "ダウンロード失敗",
   "translationLangsSucceeded": "({total}言語中{done}言語完了)",
+  "translationAlreadyInLanguage": "{lang}: 字幕はすでにこの言語のため、そのまま保存しました",
   "errorTranslationAuth": "{provider}のAPIキーが無効か、権限がありません。設定でキーを確認してください",
   "errorTranslationAuthDeeplFx": "DeepLのAPIキーが無効か、権限がありません。DeepL Freeのキーは末尾の「:fx」まで入力する必要があります。設定でキーを確認してください",
   "errorTranslationNetwork": "翻訳サービスに接続できませんでした。インターネット接続を確認してください",

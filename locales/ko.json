@@ -114,6 +114,7 @@
   "btnDeleting": "삭제 중…",
   "toastDownloadFailed": "받지 못했어요",
   "translationLangsSucceeded": "(언어 {total}개 중 {done}개 완료)",
+  "translationAlreadyInLanguage": "{lang}: 자막이 이미 이 언어라서 그대로 저장했어요",
   "errorTranslationAuth": "{provider} API 키가 맞지 않거나 권한이 없어요. 설정에서 키를 확인하세요",
   "errorTranslationAuthDeeplFx": "DeepL API 키가 맞지 않거나 권한이 없어요. DeepL Free 키는 끝의 “:fx”까지 넣어야 해요. 설정에서 키를 확인하세요",
   "errorTranslationNetwork": "번역 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요",

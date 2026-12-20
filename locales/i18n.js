@@ -134,6 +134,7 @@ const I18N = {
     btnDeleting: '삭제 중…',
     toastDownloadFailed: '받지 못했어요',
     translationLangsSucceeded: '(언어 {total}개 중 {done}개 완료)',
+    translationAlreadyInLanguage: '{lang}: 자막이 이미 이 언어라서 그대로 저장했어요',
     errorTranslationAuth: '{provider} API 키가 맞지 않거나 권한이 없어요. 설정에서 키를 확인하세요',
     errorTranslationAuthDeeplFx:
       'DeepL API 키가 맞지 않거나 권한이 없어요. DeepL Free 키는 끝의 “:fx”까지 넣어야 해요. 설정에서 키를 확인하세요',
@@ -934,6 +935,7 @@ const I18N = {
     btnDeleting: 'Deleting…',
     toastDownloadFailed: 'Download failed',
     translationLangsSucceeded: '({done}/{total} languages succeeded)',
+    translationAlreadyInLanguage: '{lang}: the subtitles are already in this language, so they were saved unchanged',
     errorTranslationAuth: 'The {provider} API key was rejected. Check the key in Settings',
     errorTranslationAuthDeeplFx:
       'The DeepL API key was rejected. A DeepL Free key must include the “:fx” at its end. Check the key in Settings',
@@ -1747,6 +1749,7 @@ const I18N = {
     btnDeleting: '削除中…',
     toastDownloadFailed: 'ダウンロード失敗',
     translationLangsSucceeded: '({total}言語中{done}言語完了)',
+    translationAlreadyInLanguage: '{lang}: 字幕はすでにこの言語のため、そのまま保存しました',
     errorTranslationAuth: '{provider}のAPIキーが無効か、権限がありません。設定でキーを確認してください',
     errorTranslationAuthDeeplFx:
       'DeepLのAPIキーが無効か、権限がありません。DeepL Freeのキーは末尾の「:fx」まで入力する必要があります。設定でキーを確認してください',
@@ -2540,6 +2543,7 @@ const I18N = {
     btnDeleting: '删除中…',
     toastDownloadFailed: '下载失败',
     translationLangsSucceeded: '({total} 种语言中 {done} 种完成)',
+    translationAlreadyInLanguage: '{lang}：字幕已经是这种语言，已原样保存',
     errorTranslationAuth: '{provider} API 密钥无效或没有权限。请在设置中检查密钥',
     errorTranslationAuthDeeplFx: 'DeepL API 密钥无效或没有权限。DeepL Free 密钥必须包含末尾的“:fx”。请在设置中检查密钥',
     errorTranslationNetwork: '无法连接翻译服务。请检查网络连接',
@@ -3330,6 +3334,7 @@ const I18N = {
     btnDeleting: 'Usuwanie…',
     toastDownloadFailed: 'Pobieranie nieudane',
     translationLangsSucceeded: '(ukończono {done} z {total} języków)',
+    translationAlreadyInLanguage: '{lang}: napisy są już w tym języku, więc zapisano je bez zmian',
     errorTranslationAuth: 'Klucz API {provider} został odrzucony. Sprawdź klucz w Ustawieniach',
     errorTranslationAuthDeeplFx:
       'Klucz API DeepL został odrzucony. Klucz DeepL Free musi zawierać końcówkę „:fx”. Sprawdź klucz w Ustawieniach',
