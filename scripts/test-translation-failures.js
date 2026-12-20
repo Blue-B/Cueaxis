@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const axios = require('axios');
+const deepl = require('deepl-node');
 const C = require('../src/shared/ipc-channels');
 const Translator = require('../src/main/services/translator');
 const MyMemoryTranslator = require('../src/main/services/mymemory-translator');
@@ -1518,6 +1519,72 @@ async function runQuotesAndLineBreaks(dir) {
   console.log('[QuotesAndLines] only a wrapping quote pair is removed; one block per translated cue (ok)');
 }
 
+// DeepL rejects a Free key typed without its ":fx" (deepl-node sends such a key to the Pro endpoint). The failed
+// translation says so in every interface language; a key that ends in ":fx", a used-up quota, no connection and
+// another engine's rejected key get the lines they had.
+async function runDeeplKeyWithoutFxIsExplained() {
+  const srt = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n';
+  const rejected = new deepl.AuthorizationError('Authorization failure, check auth_key');
+  const failure = async (key, error) => {
+    const translator = quietTranslator({ deepl: key });
+    translator.deeplTranslator = {
+      translateText: async () => {
+        throw error;
+      },
+    };
+    const reason = await translator.translateSRTContent(srt, 'deepl', 'ko').then(
+      () => assert.fail('the translation must fail'),
+      (e) => e
+    );
+    assert.ok(Translator.isFatalTranslationError(reason), reason.message);
+    return reason.message;
+  };
+  const withoutFx = await failure('free-key', rejected);
+  assert.strictEqual(withoutFx, 'AUTH_FAILED: DeepL (DEEPL_KEY_WITHOUT_FX)');
+  assert.strictEqual(await failure(' free-key:fx ', rejected), 'AUTH_FAILED: DeepL');
+  const quota = await failure(
+    'free-key',
+    new deepl.QuotaExceededError('Quota for this billing period has been exceeded')
+  );
+  assert.match(quota, /^API_QUOTA_EXCEEDED: /);
+  const offline = await failure(
+    'free-key',
+    Object.assign(new deepl.ConnectionError('Connection failure: getaddrinfo ENOTFOUND'), {
+      error: offlineError('ENOTFOUND'),
+    })
+  );
+  assert.match(offline, /^NETWORK_OFFLINE: DeepL/);
+  // Another engine's rejected key is not about the DeepL key that happens to be saved without ":fx".
+  const claude = quietTranslator({ deepl: 'free-key', claude: 'c-key' });
+  claude.translateWithLLM = async () => {
+    throw httpError(401);
+  };
+  await assert.rejects(
+    () => claude.translateAuto('Hello', 'claude', 'ko'),
+    /^Error: AUTH_FAILED: Claude \(HTTP 401\)$/
+  );
+
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    logs.currentUiLang = lang;
+    assert.ok(I18N[lang].errorTranslationAuthDeeplFx.includes(':fx'), lang);
+    for (const raw of [withoutFx, `All target languages failed: ko, en (ko: ${withoutFx})`])
+      assert.strictEqual(logs.getLocalizedError(raw), I18N[lang].errorTranslationAuthDeeplFx, `${lang}: ${raw}`);
+    assert.strictEqual(
+      logs.getLocalizedError('AUTH_FAILED: DeepL'),
+      I18N[lang].errorTranslationAuth.replace('{provider}', 'DeepL'),
+      lang
+    );
+    for (const raw of ['AUTH_FAILED: DeepL', quota, offline])
+      assert.ok(!logs.getLocalizedError(raw).includes(':fx'), `${lang}: no hint for ${raw}`);
+  }
+  console.log(
+    '[DeepLFreeKey] a rejected DeepL key without ":fx" says so in five languages; other failures do not (ok)'
+  );
+}
+
 // A comma run the speech engine wrote ("아,,,,,,,,") is one comma in the text every engine gets and in its answer.
 // Other repeated marks and ordinary punctuation are never touched.
 async function runCommaRunsAreCollapsed() {
@@ -1904,6 +1971,7 @@ module.exports = async function runTranslationFailureTests() {
     await runQuotedBracketedAndCancelledDownload(dir);
     await runQuotesAndLineBreaks(dir);
     await runCommaRunsAreCollapsed();
+    await runDeeplKeyWithoutFxIsExplained();
     await runPromptsAndModelLists();
   } finally {
     console.error = error;

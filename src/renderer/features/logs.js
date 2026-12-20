@@ -1004,6 +1004,9 @@ function getLocalizedError(errorMessage) {
   if (errorMessage.includes('NO_SPEECH')) return lang.errorNoSpeech || errorMessage;
   // The translation engine the user chose rejected its key, or could not be reached at all.
   const authFailed = String(errorMessage).match(/AUTH_FAILED: ([^()\n]+?)\s*(?:[()]|$)/m);
+  // DeepL rejected a key that does not end in ":fx": the line also says that a DeepL Free key needs that ending.
+  if (authFailed && errorMessage.includes('DEEPL_KEY_WITHOUT_FX') && lang.errorTranslationAuthDeeplFx)
+    return lang.errorTranslationAuthDeeplFx;
   if (authFailed && lang.errorTranslationAuth) return lang.errorTranslationAuth.replace('{provider}', authFailed[1]);
   // The engine refused line after line with the same HTTP status (a retired model id, a language it does not take).
   // The provider name may have parentheses of its own ("Ollama (local)").

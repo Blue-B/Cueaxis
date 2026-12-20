@@ -282,6 +282,10 @@ function isKeyRejected(error) {
   );
 }
 
+// Added to AUTH_FAILED when DeepL rejects a key that does not end in ":fx": the app then says that a DeepL Free key
+// needs the suffix (without it deepl-node sends the key to the Pro endpoint, which refuses it).
+const DEEPL_KEY_WITHOUT_FX = 'DEEPL_KEY_WITHOUT_FX';
+
 // A failure of the engine the user chose, with a code the app explains: AUTH_FAILED when the key is rejected,
 // NETWORK_OFFLINE, API_QUOTA_EXCEEDED. Other errors stay as they are.
 function engineFailure(error, engine, hasApiKey = true) {
@@ -1347,7 +1351,12 @@ class EnhancedSubtitleTranslator {
       } catch (err) {
         this.throwIfAborted();
         console.error(`[${m.name} Translation Failed] ${err.message}`);
-        if (explicit) throw engineFailure(err, this.engineName(m.name), m.name !== 'mymemory');
+        if (explicit) {
+          const failure = engineFailure(err, this.engineName(m.name), m.name !== 'mymemory');
+          if (m.name === 'deepl' && /^AUTH_FAILED\b/.test(failure.message) && this.deeplKeyLacksFx())
+            throw new Error(`${failure.message} (${DEEPL_KEY_WITHOUT_FX})`, { cause: failure.cause });
+          throw failure;
+        }
 
         // 429/쿼터 초과면 즉시 중단하지 않고 다음 서비스로 넘어간다 (F2).
         const is429Error = isQuotaError(err.message);
@@ -1390,6 +1399,13 @@ class EnhancedSubtitleTranslator {
       this.untranslatedLines++;
       return text;
     }
+  }
+
+  // The saved DeepL key has no ":fx" at its end. Every DeepL Free key has one, so a rejected key without it gets the
+  // hint about the suffix, in the key test and when a translation fails.
+  deeplKeyLacksFx() {
+    const key = String(this.apiKeys?.deepl || '').trim();
+    return !!key && !key.endsWith(':fx');
   }
 
   // The engine's name in AUTH_FAILED / NETWORK_OFFLINE messages: the user sees it next to "check the key".
@@ -2157,7 +2173,8 @@ ${lines}`;
       mymemory: true, // 항상 사용 가능
       errors: {},
       // Why each failed provider failed, for the key test's line: { cause: 'key' | 'model' | 'network' | 'timeout' |
-      // 'other', status: the HTTP status or null }. Custom providers by id under custom, like the results.
+      // 'other', status: the HTTP status or null }. Custom providers by id under custom, like the results. DeepL has
+      // one more cause, 'keyWithoutFx': a rejected key that does not end in ":fx".
       failures: { custom: {} },
       usage: {},
     };
@@ -2200,7 +2217,9 @@ ${lines}`;
         console.error('[DeepL Validation Error]', error);
         results.deepl = false;
         results.errors.deepl = this.classifyError(error, 'deepl', 'ko');
-        results.failures.deepl = failureOf(error);
+        const failure = failureOf(error);
+        if (failure.cause === 'key' && this.deeplKeyLacksFx()) failure.cause = 'keyWithoutFx';
+        results.failures.deepl = failure;
       }
     } else {
       const errorMsg = this.getErrorMessages('ko');

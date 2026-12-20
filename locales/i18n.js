@@ -135,6 +135,8 @@ const I18N = {
     toastDownloadFailed: '받지 못했어요',
     translationLangsSucceeded: '(언어 {total}개 중 {done}개 완료)',
     errorTranslationAuth: '{provider} API 키가 맞지 않거나 권한이 없어요. 설정에서 키를 확인하세요',
+    errorTranslationAuthDeeplFx:
+      'DeepL API 키가 맞지 않거나 권한이 없어요. DeepL Free 키는 끝의 “:fx”까지 넣어야 해요. 설정에서 키를 확인하세요',
     errorTranslationNetwork: '번역 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요',
     errorEngineRejected:
       '번역 서비스({provider})가 요청을 계속 거절했어요 (HTTP {status}). 설정에서 모델 이름과 언어를 확인하거나 다른 번역 방식을 고르세요.',
@@ -676,6 +678,7 @@ const I18N = {
     apiTestFail: '실패',
     apiTestCause: {
       key: 'API 키가 맞지 않아요',
+      keyWithoutFx: 'API 키가 맞지 않아요 (DeepL Free 키는 끝의 “:fx”까지 넣어야 해요)',
       model: '모델을 찾을 수 없어요',
       network: '연결할 수 없어요',
       timeout: '응답 시간이 지났어요',
@@ -932,6 +935,8 @@ const I18N = {
     toastDownloadFailed: 'Download failed',
     translationLangsSucceeded: '({done}/{total} languages succeeded)',
     errorTranslationAuth: 'The {provider} API key was rejected. Check the key in Settings',
+    errorTranslationAuthDeeplFx:
+      'The DeepL API key was rejected. A DeepL Free key must include the “:fx” at its end. Check the key in Settings',
     errorTranslationNetwork: "Couldn't reach the translation service. Check your internet connection",
     errorEngineRejected:
       '{provider} kept refusing the translation requests (HTTP {status}). Check the model name and the languages in Settings, or pick another translation method.',
@@ -1479,6 +1484,7 @@ const I18N = {
     apiTestFail: 'Failed',
     apiTestCause: {
       key: 'wrong API key',
+      keyWithoutFx: 'wrong API key (a DeepL Free key must include the “:fx” at its end)',
       model: 'model not found',
       network: 'no connection',
       timeout: 'timed out',
@@ -1742,6 +1748,8 @@ const I18N = {
     toastDownloadFailed: 'ダウンロード失敗',
     translationLangsSucceeded: '({total}言語中{done}言語完了)',
     errorTranslationAuth: '{provider}のAPIキーが無効か、権限がありません。設定でキーを確認してください',
+    errorTranslationAuthDeeplFx:
+      'DeepLのAPIキーが無効か、権限がありません。DeepL Freeのキーは末尾の「:fx」まで入力する必要があります。設定でキーを確認してください',
     errorTranslationNetwork: '翻訳サービスに接続できませんでした。インターネット接続を確認してください',
     errorEngineRejected:
       '{provider}が翻訳リクエストを拒否し続けました（HTTP {status}）。設定でモデル名と言語を確認するか、別の翻訳方式を選んでください。',
@@ -2284,6 +2292,7 @@ const I18N = {
     apiTestFail: '失敗',
     apiTestCause: {
       key: 'API キーが正しくありません',
+      keyWithoutFx: 'API キーが正しくありません（DeepL Freeのキーは末尾の「:fx」まで入力してください）',
       model: 'モデルが見つかりません',
       network: '接続できません',
       timeout: 'タイムアウトしました',
@@ -2532,6 +2541,7 @@ const I18N = {
     toastDownloadFailed: '下载失败',
     translationLangsSucceeded: '({total} 种语言中 {done} 种完成)',
     errorTranslationAuth: '{provider} API 密钥无效或没有权限。请在设置中检查密钥',
+    errorTranslationAuthDeeplFx: 'DeepL API 密钥无效或没有权限。DeepL Free 密钥必须包含末尾的“:fx”。请在设置中检查密钥',
     errorTranslationNetwork: '无法连接翻译服务。请检查网络连接',
     errorEngineRejected:
       '{provider} 一直拒绝翻译请求（HTTP {status}）。请在设置中检查模型名称和语言，或选择其他翻译方式。',
@@ -3063,6 +3073,7 @@ const I18N = {
     apiTestFail: '失败',
     apiTestCause: {
       key: 'API 密钥不正确',
+      keyWithoutFx: 'API 密钥不正确（DeepL Free 密钥必须包含末尾的“:fx”）',
       model: '找不到模型',
       network: '无法连接',
       timeout: '请求超时',
@@ -3320,6 +3331,8 @@ const I18N = {
     toastDownloadFailed: 'Pobieranie nieudane',
     translationLangsSucceeded: '(ukończono {done} z {total} języków)',
     errorTranslationAuth: 'Klucz API {provider} został odrzucony. Sprawdź klucz w Ustawieniach',
+    errorTranslationAuthDeeplFx:
+      'Klucz API DeepL został odrzucony. Klucz DeepL Free musi zawierać końcówkę „:fx”. Sprawdź klucz w Ustawieniach',
     errorTranslationNetwork: 'Nie udało się połączyć z usługą tłumaczenia. Sprawdź połączenie z internetem',
     errorEngineRejected:
       '{provider} stale odrzuca prośby o tłumaczenie (HTTP {status}). Sprawdź nazwę modelu i języki w Ustawieniach albo wybierz inną metodę tłumaczenia.',
@@ -3869,6 +3882,7 @@ const I18N = {
     apiTestFail: 'Błąd',
     apiTestCause: {
       key: 'nieprawidłowy klucz API',
+      keyWithoutFx: 'nieprawidłowy klucz API (klucz DeepL Free musi zawierać końcówkę „:fx”)',
       model: 'nie znaleziono modelu',
       network: 'brak połączenia',
       timeout: 'przekroczono czas oczekiwania',

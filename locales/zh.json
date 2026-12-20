@@ -115,6 +115,7 @@
   "toastDownloadFailed": "下载失败",
   "translationLangsSucceeded": "({total} 种语言中 {done} 种完成)",
   "errorTranslationAuth": "{provider} API 密钥无效或没有权限。请在设置中检查密钥",
+  "errorTranslationAuthDeeplFx": "DeepL API 密钥无效或没有权限。DeepL Free 密钥必须包含末尾的“:fx”。请在设置中检查密钥",
   "errorTranslationNetwork": "无法连接翻译服务。请检查网络连接",
   "errorEngineRejected": "{provider} 一直拒绝翻译请求（HTTP {status}）。请在设置中检查模型名称和语言，或选择其他翻译方式。",
   "toastDeleteFailed": "删除失败",
@@ -631,6 +632,7 @@
   "apiTestFail": "失败",
   "apiTestCause": {
     "key": "API 密钥不正确",
+    "keyWithoutFx": "API 密钥不正确（DeepL Free 密钥必须包含末尾的“:fx”）",
     "model": "找不到模型",
     "network": "无法连接",
     "timeout": "请求超时"

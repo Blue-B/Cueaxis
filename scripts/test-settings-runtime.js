@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const axios = require('axios');
+const deepl = require('deepl-node');
 const Translator = require('../src/main/services/translator');
 const { registerTranscriptionHandlers } = require('../src/main/ipc/transcription');
 const C = require('../src/shared/ipc-channels');
@@ -563,6 +564,72 @@ async function testAutosaveOwnership() {
     selectedTranslation: 'local',
     uiLanguage: 'ko',
   });
+}
+
+// The key test in Settings: DeepL rejects a Free key typed without its ":fx" (deepl-node sends such a key to the Pro
+// endpoint), and the row says that a Free key needs it, in every interface language. A key that ends in ":fx" and a
+// used-up quota keep their rows.
+async function testDeeplKeyWithoutFxInKeyTest() {
+  const { mergeTemporaryKeys } = require('../src/main/ipc/settings');
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const providers = fs.readFileSync(path.join(__dirname, '../src/renderer/features/providers.js'), 'utf8');
+  const realGetUsage = deepl.Translator.prototype.getUsage;
+  const error = console.error;
+  console.error = () => {};
+  // The renderer's own key test, with the main-process check behind it as the VALIDATE_API_KEYS handler runs it.
+  const keyTest = async (key, uiLang, failure) => {
+    deepl.Translator.prototype.getUsage = async () => {
+      throw failure;
+    };
+    const elements = { deeplApiKey: { value: key }, apiKeyStatus: { style: {}, textContent: '' } };
+    let results;
+    const context = vm.createContext({
+      I18N,
+      currentUiLang: uiLang,
+      cachedDefaultPrompt: '',
+      document: {
+        addEventListener() {},
+        querySelectorAll: () => [],
+        getElementById: (id) => elements[id] || null,
+      },
+      window: {
+        electronAPI: {
+          validateApiKeys: async (tempKeys) => {
+            const checker = new Translator();
+            checker.apiKeys = mergeTemporaryKeys(checker.apiKeys, tempKeys);
+            results = await checker.validateApiKeys();
+            return { success: true, results: structuredClone(results) };
+          },
+        },
+      },
+    });
+    vm.runInContext(providers, context);
+    await context.testApiKeys();
+    return { row: elements.apiKeyStatus.textContent, failure: results.failures.deepl };
+  };
+  try {
+    const rejected = new deepl.AuthorizationError('Authorization failure, check auth_key');
+    for (const uiLang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+      const d = I18N[uiLang];
+      const withoutFx = await keyTest('free-key', uiLang, rejected);
+      assert.deepStrictEqual(withoutFx.failure, { cause: 'keyWithoutFx', status: null });
+      assert.strictEqual(withoutFx.row, `✗ DeepL ${d.apiTestFail}: ${d.apiTestCause.keyWithoutFx}`);
+      assert.ok(withoutFx.row.includes(':fx'), uiLang);
+      const withFx = await keyTest('free-key:fx', uiLang, rejected);
+      assert.deepStrictEqual(withFx.failure, { cause: 'key', status: null });
+      assert.strictEqual(withFx.row, `✗ DeepL ${d.apiTestFail}: ${d.apiTestCause.key}`);
+      const quota = await keyTest(
+        'free-key',
+        uiLang,
+        new deepl.QuotaExceededError('Quota for this billing period has been exceeded')
+      );
+      assert.strictEqual(quota.failure.cause, 'other');
+      for (const row of [withFx.row, quota.row]) assert.ok(!row.includes(':fx'), `${uiLang}: ${row}`);
+    }
+  } finally {
+    deepl.Translator.prototype.getUsage = realGetUsage;
+    console.error = error;
+  }
 }
 
 // A model list or key check with a changed base URL never sends the saved key there.
@@ -1224,6 +1291,7 @@ async function run() {
   testUnknownSettingsCarried();
   await testSendErrorReportUsesBuiltPayload();
   testTemporaryKeysKeepSavedKeysHome();
+  await testDeeplKeyWithoutFxInKeyTest();
   console.log(
     '[SettingsRuntime] provider requests, saved selections, cleanup/atomic outputs and private error-log location (ok; no paid API/ASR call)'
   );
