@@ -64,6 +64,94 @@ function _liveOf(file) {
   return file.live;
 }
 
+// The search field in the list's header: only the lines that hold its text are drawn, with that text marked.
+let _liveDocQuery = '';
+let _liveDocReveal = -1; // the line the next draw scrolls to
+
+function liveDocSetQuery(text) {
+  const query = String(text || '')
+    .trim()
+    .toLowerCase();
+  if (query === _liveDocQuery) return;
+  // Emptying the search shows the whole list again at the result that was in view, so the lines around it can be read.
+  if (!query) _liveDocReveal = _topShownIndex();
+  _liveDocQuery = query;
+  scheduleLiveDocRender(true);
+}
+
+// A new run starts with the whole list: text left in the search field would hide its lines.
+function resetLiveDocSearch() {
+  const input = document.getElementById('docSearch');
+  if (input) input.value = '';
+  liveDocSetQuery('');
+}
+
+// The first line that is (partly) in view, -1 for an empty list.
+function _topShownIndex() {
+  const top = document.getElementById('docScroll')?.getBoundingClientRect().top ?? 0;
+  const rows = [...(document.getElementById('liveDoc')?.querySelectorAll('.cue[data-index]') || [])];
+  const row = rows.find((el) => el.getBoundingClientRect().bottom > top);
+  return row ? Number(row.dataset.index) : -1;
+}
+
+function _cueMatches(cue) {
+  return cue.text.toLowerCase().includes(_liveDocQuery) || (cue.tr || '').toLowerCase().includes(_liveDocQuery);
+}
+
+// The numbers of the lines the search leaves: all of them while the search field is empty.
+function _matchingIndexes(live) {
+  const all = live.cues.map((_cue, index) => index);
+  return _liveDocQuery ? all.filter((index) => _cueMatches(live.cues[index])) : all;
+}
+
+// Copied lines are plain text: "[start → end] text", and a translation on a line of its own below it.
+function liveDocText(cues) {
+  const flat = (text) => text.replace(/\s*\n\s*/g, ' ');
+  return cues
+    .flatMap((cue) => [
+      `[${formatStamp(cue.start)} → ${formatStamp(cue.end)}] ${flat(cue.text)}`,
+      ...(cue.tr ? [`  ${flat(cue.tr)}`] : []),
+    ])
+    .join('\n');
+}
+
+// The selection inside the list: whole lines when it touches more than one row, else the selected text itself.
+function _selectedDocText(doc) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return '';
+  const range = selection.getRangeAt(0);
+  if (!doc.contains(range.commonAncestorContainer)) return '';
+  const cues = fileQueue[selectedRunIndex]?.live?.cues || [];
+  const rows = [...doc.querySelectorAll('.cue[data-index]')].filter((row) => range.intersectsNode(row));
+  if (rows.length < 2) return selection.toString();
+  return liveDocText(rows.map((row) => cues[Number(row.dataset.index)]).filter(Boolean));
+}
+
+// 'all': every line of the file, or every line the search leaves. 'selection': the selected lines, or else the row
+// that was right-clicked.
+async function copyLiveDoc(mode = 'all', row = null) {
+  const doc = document.getElementById('liveDoc');
+  const live = fileQueue[selectedRunIndex]?.live;
+  if (!doc || !live) return false;
+  const text =
+    mode === 'all'
+      ? liveDocText(_matchingIndexes(live).map((index) => live.cues[index]))
+      : _selectedDocText(doc) || liveDocText([live.cues[Number(row?.dataset.index)]].filter(Boolean));
+  if (!text) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (_e) {
+    return false;
+  }
+  showCopiedNote('docCopied');
+  return true;
+}
+
+function _setFinalCues(live, cues) {
+  live.cues = cues;
+  live.final = true;
+}
+
 // The output stream gives one line per decoded segment while the current file is being transcribed.
 function liveDocPushTranscript(line) {
   const file = fileQueue[currentProcessingIndex];
@@ -94,8 +182,7 @@ async function liveDocLoadSource(file) {
   live.phase = 'translating';
   const cues = await _readCues(file.translationInput || file.path);
   if (cues?.length && !live.final && live.phase !== 'done') {
-    live.cues = cues;
-    live.final = true;
+    _setFinalCues(live, cues);
     scheduleLiveDocRender(true);
   }
 }
@@ -106,10 +193,7 @@ async function liveDocExtractionDone(file, srtPath) {
   live.phase = 'translating';
   const cues = await _readCues(srtPath);
   // A translation that finished while the file was read already holds the final lines with their translations.
-  if (cues?.length && live.phase !== 'done') {
-    live.cues = cues;
-    live.final = true;
-  }
+  if (cues?.length && live.phase !== 'done') _setFinalCues(live, cues);
   scheduleLiveDocRender(true);
 }
 
@@ -171,10 +255,7 @@ async function liveDocTranslationDone(file, result) {
     if (translated?.length) {
       if (!live.cues.length || !live.final) {
         const source = await _readCues(result.transcriptPath || file.translationInput);
-        if (source?.length) {
-          live.cues = source;
-          live.final = true;
-        }
+        if (source?.length) _setFinalCues(live, source);
       }
       _applyTranslation(live, translated);
       live.trLang = lang;
@@ -203,6 +284,23 @@ function formatStamp(seconds) {
   return h ? `${h}:${rest}` : rest;
 }
 
+// A cue's text; every place that holds the search text is a <mark>.
+function _fillText(el, text) {
+  const lower = text.toLowerCase();
+  if (!_liveDocQuery || lower.length !== text.length || !lower.includes(_liveDocQuery)) {
+    el.textContent = text;
+    return;
+  }
+  let at = 0;
+  for (let hit = lower.indexOf(_liveDocQuery); hit >= 0; hit = lower.indexOf(_liveDocQuery, at)) {
+    const mark = document.createElement('mark');
+    mark.textContent = text.slice(hit, hit + _liveDocQuery.length);
+    el.append(text.slice(at, hit), mark);
+    at = hit + _liveDocQuery.length;
+  }
+  el.append(text.slice(at));
+}
+
 function _cueRow(cue, index, live, translating) {
   const li = document.createElement('li');
   li.className = 'cue';
@@ -217,12 +315,12 @@ function _cueRow(cue, index, live, translating) {
   body.className = 'cue-body';
   const text = document.createElement('div');
   text.className = 'cue-text';
-  text.textContent = cue.text;
+  _fillText(text, cue.text);
   body.appendChild(text);
   if (cue.tr) {
     const tr = document.createElement('div');
     tr.className = 'cue-tr';
-    tr.textContent = cue.tr;
+    _fillText(tr, cue.tr);
     body.appendChild(tr);
   } else if (translating) {
     const pending = document.createElement('div');
@@ -258,8 +356,62 @@ function _skeletonRows(count) {
   return rows;
 }
 
+function _hintRow(text) {
+  const li = document.createElement('li');
+  li.className = 'doc-hint helper';
+  li.textContent = text;
+  return li;
+}
+
+// What stands under the lines. A search that finds nothing says so. For a file that is being transcribed: before the
+// first line (audio conversion, splitting and the model load can take minutes) one sentence says what the list is
+// for, since rows that look like loading text would promise lines that are not on their way yet; from the first line
+// on placeholder rows mark the lines still to come.
+function _pendingRows(file, live, shown) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  if (_liveDocQuery && live.cues.length) return shown ? [] : [_hintRow(d.liveDocNoMatch)];
+  if (file.status !== 'processing') return [];
+  return live.cues.length ? _skeletonRows(LIVE_DOC_SKELETON_ROWS) : [_hintRow(d.liveDocWaiting)];
+}
+
 function _isDocAtBottom(scroller) {
   return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 24;
+}
+
+// The list's header, like the Activity log's: the title folds the list away (fitActivityLog then gives its room to
+// the log), the search field filters it, and Copy all or a right-click copies lines.
+function initLiveDocHeader() {
+  const toggle = document.getElementById('docToggleBtn');
+  const scroller = document.getElementById('docScroll');
+  if (!toggle || !scroller) return;
+  let followed = true;
+  toggle.addEventListener('click', () => {
+    const fold = toggle.getAttribute('aria-expanded') === 'true';
+    if (fold) followed = _isDocAtBottom(scroller);
+    toggle.setAttribute('aria-expanded', String(!fold));
+    scroller.hidden = fold;
+    // Lines kept arriving while the list was folded: a list that followed them shows the newest one again.
+    if (!fold && followed) scroller.scrollTop = scroller.scrollHeight;
+  });
+  document.getElementById('docSearch')?.addEventListener('input', (event) => {
+    // Searching a folded list opens it: the result is the list.
+    if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+    liveDocSetQuery(event.target.value);
+  });
+  document.getElementById('docCopyAllBtn')?.addEventListener('click', () => copyLiveDoc('all'));
+  const doc = document.getElementById('liveDoc');
+  // Ctrl+C on a selection over several rows copies them as plain lines, like Copy in the right-click menu.
+  doc?.addEventListener('copy', (event) => {
+    const text = _selectedDocText(doc);
+    if (!text) return;
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault();
+  });
+  doc?.addEventListener('contextmenu', (event) => {
+    const row = event.target.closest('.cue[data-index]');
+    openCopyMenu(event, !!_selectedDocText(doc) || !!row, (mode) => copyLiveDoc(mode, row));
+  });
+  scroller.addEventListener('scroll', closeLogMenu);
 }
 
 // Draws the selected file's cues. While the file is still being transcribed rows are appended; any other change
@@ -277,26 +429,36 @@ function renderLiveDoc() {
   const live = file.live || { cues: [], final: false, trIndex: -1, phase: 'extracting' };
   const translating = file.status === 'translating' && live.phase === 'translating';
   const follow = _isDocAtBottom(scroller);
-  const visible = live.cues.slice(-LIVE_DOC_MAX_ROWS);
-  const offset = live.cues.length - visible.length;
+  const matching = _matchingIndexes(live);
+  const shown = matching.slice(-LIVE_DOC_MAX_ROWS);
+  const count = document.getElementById('docSearchCount');
+  if (count) {
+    count.hidden = !_liveDocQuery;
+    count.textContent = _liveDocQuery ? `${matching.length}/${live.cues.length}` : '';
+  }
+  // A search redraws the list: a new line belongs in it only when it holds the search text.
   const canAppend =
-    _liveDocRenderedFor === file && !translating && !live.final && _liveDocRenderedCount <= live.cues.length;
+    _liveDocRenderedFor === file &&
+    !translating &&
+    !live.final &&
+    !_liveDocQuery &&
+    _liveDocRenderedCount <= live.cues.length;
 
   // The failure note is drawn again below; never keep an older copy when rows are only appended.
   doc.querySelectorAll('.doc-error').forEach((el) => el.remove());
   if (canAppend) {
-    doc.querySelectorAll('.cue-skeleton, .cue.is-current').forEach((el) => {
-      if (el.classList.contains('cue-skeleton')) el.remove();
-      else el.classList.remove('is-current');
+    doc.querySelectorAll('.cue-skeleton, .doc-hint, .cue.is-current').forEach((el) => {
+      if (el.classList.contains('is-current')) el.classList.remove('is-current');
+      else el.remove();
     });
     // Past the row limit only the new rows are added and the oldest drop off the top (no redraw of 2,000 rows).
-    for (let i = Math.max(_liveDocRenderedCount, offset); i < live.cues.length; i++) {
+    for (let i = Math.max(_liveDocRenderedCount, shown[0] ?? 0); i < live.cues.length; i++) {
       doc.appendChild(_cueRow(live.cues[i], i, live, false));
     }
     const rows = doc.querySelectorAll('.cue:not(.cue-skeleton)');
     for (let i = 0; i < rows.length - LIVE_DOC_MAX_ROWS; i++) rows[i].remove();
   } else {
-    doc.replaceChildren(...visible.map((cue, i) => _cueRow(cue, i + offset, live, translating)));
+    doc.replaceChildren(...shown.map((index) => _cueRow(live.cues[index], index, live, translating)));
   }
   _liveDocRenderedFor = file;
   _liveDocRenderedCount = live.cues.length;
@@ -304,11 +466,7 @@ function renderLiveDoc() {
   // The current line: the newest decoded one, or the one being translated.
   const currentIndex = file.status === 'processing' ? live.cues.length - 1 : translating ? live.trIndex : -1;
   if (currentIndex >= 0) doc.querySelector(`.cue[data-index="${currentIndex}"]`)?.classList.add('is-current');
-  if (file.status === 'processing') {
-    _skeletonRows(visible.length ? LIVE_DOC_SKELETON_ROWS : LIVE_DOC_SKELETON_ROWS + 3).forEach((r) =>
-      doc.appendChild(r)
-    );
-  }
+  _pendingRows(file, live, shown.length).forEach((row) => doc.appendChild(row));
   if (file.status === 'error' && file.lastError) {
     const err = document.createElement('li');
     err.className = 'doc-error';
@@ -328,7 +486,11 @@ function renderLiveDoc() {
     }
     doc.appendChild(err);
   }
-  if (follow) {
+  const reveal = _liveDocReveal >= 0 ? doc.querySelector(`.cue[data-index="${_liveDocReveal}"]`) : null;
+  _liveDocReveal = -1;
+  if (reveal) {
+    reveal.scrollIntoView({ block: 'center' });
+  } else if (follow) {
     scroller.scrollTop = scroller.scrollHeight;
   } else if (!canAppend && translating) {
     doc.querySelector('.cue.is-current')?.scrollIntoView({ block: 'center' });

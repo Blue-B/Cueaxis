@@ -327,7 +327,16 @@ function _selectedLogText(output) {
   return rows.length > 1 ? activityLogText(rows) : selection.toString();
 }
 
-let _logCopiedTimer = null;
+// "Copied" next to the button for a moment, in the header of the Activity log or of the subtitle list.
+function showCopiedNote(id) {
+  const note = document.getElementById(id);
+  if (!note) return;
+  note.textContent = I18N[currentUiLang]?.copyToastText || '복사됨';
+  note.hidden = false;
+  clearTimeout(note.hideTimer);
+  note.hideTimer = setTimeout(() => (note.hidden = true), 1600);
+}
+
 async function copyActivityLog(mode = 'all', row = null) {
   const output = document.getElementById('output');
   if (!output) return false;
@@ -340,14 +349,24 @@ async function copyActivityLog(mode = 'all', row = null) {
   } catch (_e) {
     return false;
   }
-  const note = document.getElementById('logCopied');
-  if (note) {
-    note.textContent = I18N[currentUiLang]?.copyToastText || '복사됨';
-    note.hidden = false;
-    clearTimeout(_logCopiedTimer);
-    _logCopiedTimer = setTimeout(() => (note.hidden = true), 1600);
-  }
+  showCopiedNote('logCopied');
   return true;
+}
+
+// The right-click menu (Copy / Copy all) of the Activity log and of the subtitle list. onCopy gets 'selection' or 'all'.
+let _copyMenuAction = null;
+function openCopyMenu(event, canCopySelection, onCopy) {
+  const menu = document.getElementById('logMenu');
+  if (!menu) return;
+  event.preventDefault();
+  _copyMenuAction = onCopy;
+  menu.querySelector('[data-log-copy="selection"]').disabled = !canCopySelection;
+  menu.hidden = false;
+  const x = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 8);
+  const y = Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 8);
+  menu.style.left = `${Math.max(8, x)}px`;
+  menu.style.top = `${Math.max(8, y)}px`;
+  menu.querySelector('button:not(:disabled)')?.focus();
 }
 
 function closeLogMenu() {
@@ -366,23 +385,15 @@ function initActivityLogCopy() {
     event.stopPropagation();
     copyActivityLog('all');
   });
-  let menuRow = null;
   output.addEventListener('contextmenu', (event) => {
-    event.preventDefault();
-    menuRow = event.target.closest('.log-line');
-    menu.querySelector('[data-log-copy="selection"]').disabled = !_selectedLogText(output) && !menuRow;
-    menu.hidden = false;
-    const x = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 8);
-    const y = Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 8);
-    menu.style.left = `${Math.max(8, x)}px`;
-    menu.style.top = `${Math.max(8, y)}px`;
-    menu.querySelector('button:not(:disabled)')?.focus();
+    const row = event.target.closest('.log-line');
+    openCopyMenu(event, !!_selectedLogText(output) || !!row, (mode) => copyActivityLog(mode, row));
   });
   menu.addEventListener('click', (event) => {
     const item = event.target.closest('[data-log-copy]');
     if (!item) return;
     closeLogMenu();
-    copyActivityLog(item.dataset.logCopy, menuRow);
+    _copyMenuAction?.(item.dataset.logCopy);
   });
   document.addEventListener('mousedown', (event) => {
     if (!menu.hidden && !menu.contains(event.target)) closeLogMenu();

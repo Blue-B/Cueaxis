@@ -469,6 +469,7 @@ function showRunView() {
   _batchSummary = null;
   _runFollow = true;
   selectedRunIndex = _defaultRunIndex();
+  resetLiveDocSearch();
   setWorkspaceMode('progress');
   setView('workspace');
 }
@@ -1190,6 +1191,7 @@ function initShell() {
   renderRecent();
   initActivityLogFit();
   initActivityLogCopy();
+  initLiveDocHeader();
   initTour();
   document.getElementById('viewWorkspace').dataset.mode = 'compose';
   // Shortcut hints follow the platform: Ctrl on Windows and Linux, ⌘ on macOS.
@@ -1201,7 +1203,8 @@ function initShell() {
 }
 
 // The open Activity log takes 200 px when there is room and shrinks (down to 64 px) before the subtitle list gets
-// shorter than 160 px, so a short or narrow window still shows several subtitle lines.
+// shorter than 160 px, so a short or narrow window still shows several subtitle lines. A folded subtitle list needs
+// no room: the log then reaches down to the bottom of the view.
 const LOG_FIT = { min: 64, max: 200, docMin: 160 };
 
 function fitActivityLog() {
@@ -1211,8 +1214,18 @@ function fitActivityLog() {
   const log = document.getElementById('output');
   if (!pane || pane.hidden || !panel?.open || !doc || !log) return;
   const current = log.getBoundingClientRect().height;
-  const room = doc.getBoundingClientRect().height - LOG_FIT.docMin;
-  const next = Math.round(Math.max(LOG_FIT.min, Math.min(LOG_FIT.max, current + room)));
+  let next;
+  if (doc.hidden) {
+    // The panel's bottom margin and border stay below the log.
+    const style = getComputedStyle(panel);
+    const bottom =
+      pane.getBoundingClientRect().bottom - parseFloat(style.marginBottom) - parseFloat(style.borderBottomWidth);
+    next = Math.max(LOG_FIT.min, bottom - log.getBoundingClientRect().top);
+  } else {
+    const room = doc.getBoundingClientRect().height - LOG_FIT.docMin;
+    next = Math.max(LOG_FIT.min, Math.min(LOG_FIT.max, current + room));
+  }
+  next = Math.round(next);
   if (Math.abs(next - current) >= 1) pane.style.setProperty('--log-h', `${next}px`);
 }
 
@@ -1233,6 +1246,12 @@ function initActivityLogFit() {
   const head = pane.querySelector('.run-head');
   if (head) observer.observe(head);
   panel.addEventListener('toggle', schedule);
+  // Folding or unfolding the subtitle list: fit again from the log's normal height, so the unfolded list is not
+  // measured against a log that still has the whole room.
+  document.getElementById('docToggleBtn')?.addEventListener('click', () => {
+    pane.style.removeProperty('--log-h');
+    schedule();
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

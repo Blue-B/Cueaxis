@@ -6781,7 +6781,7 @@ async function run() {
   await runMyMemoryNormalPhrase();
   await runProviderModelFiltering();
   await require('./test-settings-runtime')();
-  require('./test-live-doc')();
+  await require('./test-live-doc')();
   require('./test-recommend')();
   require('./test-gpu-info')();
   require('./test-error-report')();

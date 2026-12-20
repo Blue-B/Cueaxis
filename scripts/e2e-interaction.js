@@ -1848,6 +1848,146 @@ async function run() {
     ok('Activity log: Copy all (folded rows expanded, time on each line, inline Copied), right-click Copy / Copy all');
   }
 
+  // Processing view lists: one sentence before the first line; the subtitle list folds and gives its room to the
+  // Activity log; the search field leaves and marks the lines that hold its text; Copy all and right-click Copy.
+  {
+    const lists = await w.evaluate(async () => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const doc = document.getElementById('liveDoc');
+      const scroller = document.getElementById('docScroll');
+      const toggle = document.getElementById('docToggleBtn');
+      const panel = document.getElementById('activityPanel');
+      const log = document.getElementById('output');
+      const wasOpen = panel.open;
+      const lines = () => [...doc.querySelectorAll('.cue:not(.cue-skeleton) .cue-text')].map((el) => el.textContent);
+      const placeholders = () => doc.querySelectorAll('.cue-skeleton').length;
+      const height = (el) => el.getBoundingClientRect().height;
+      clearQueue();
+      clearOutput();
+      window.__E2E_HOOK__.setFileQueue([{ path: 'C:\\media\\long.mp4', status: 'processing', progress: 0 }]);
+      isProcessing = true;
+      currentProcessingIndex = 0;
+      selectedRunIndex = 0;
+      setWorkspaceMode('progress');
+      setView('workspace');
+      renderRunView();
+      await frame();
+      const r = {};
+      r.sentenceFirst =
+        doc.querySelector('.doc-hint')?.textContent === I18N[currentUiLang].liveDocWaiting && placeholders() === 0;
+      addOutput('[00:00:01.000 --> 00:00:04.000]   first\n[00:29:50.000 --> 00:29:59.000]   second\n');
+      await frame();
+      r.thenPlaceholders = !doc.querySelector('.doc-hint') && placeholders() === 4 && lines().length === 2;
+
+      panel.open = true;
+      await frame();
+      const logHeight = height(log);
+      toggle.click();
+      await frame();
+      r.folded =
+        toggle.getAttribute('aria-expanded') === 'false' && scroller.hidden && !scroller.getClientRects().length;
+      r.logTookTheRoom = height(log) > logHeight + 100;
+      toggle.click();
+      await frame();
+      r.unfolded =
+        toggle.getAttribute('aria-expanded') === 'true' &&
+        height(log) <= LOG_FIT.max + 1 &&
+        height(scroller) >= LOG_FIT.docMin - 1;
+
+      const search = document.getElementById('docSearch');
+      const type = (text) => {
+        search.value = text;
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const count = document.getElementById('docSearchCount');
+      type('SEC');
+      await frame();
+      r.searchLeavesMatches =
+        lines().join('|') === 'second' &&
+        doc.querySelector('.cue mark')?.textContent === 'sec' &&
+        placeholders() === 0 &&
+        !count.hidden &&
+        count.textContent === '1/2';
+      addOutput('[00:30:01.000 --> 00:30:03.000]   third\n[00:30:03.000 --> 00:30:05.000]   a second time\n');
+      await frame();
+      r.searchTakesNewLines = lines().join('|') === 'second|a second time' && count.textContent === '2/4';
+      type('nothing like it');
+      await frame();
+      r.noMatchSaysSo =
+        lines().length === 0 && doc.querySelector('.doc-hint')?.textContent === I18N[currentUiLang].liveDocNoMatch;
+
+      const copied = [];
+      const write = navigator.clipboard.writeText;
+      navigator.clipboard.writeText = async (text) => {
+        copied.push(text);
+      };
+      const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+      type('sec');
+      await frame();
+      document.getElementById('docCopyAllBtn').click();
+      await wait();
+      r.copyAllCopiesTheResult =
+        copied[0] === '[29:50.000 → 29:59.000] second\n[30:03.000 → 30:05.000] a second time' &&
+        !document.getElementById('docCopied').hidden;
+      type('');
+      await frame();
+      r.emptySearchShowsAll = lines().length === 4 && placeholders() === 4 && count.hidden;
+      const row = doc.querySelector('.cue[data-index="0"]');
+      const at = row.getBoundingClientRect();
+      row.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at.left + 40, clientY: at.top + 4 })
+      );
+      const menu = document.getElementById('logMenu');
+      const menuShown = !menu.hidden;
+      menu.querySelector('[data-log-copy="selection"]').click();
+      await wait();
+      r.rightClickCopiesTheRow = menuShown && menu.hidden && copied[1] === '[00:01.000 → 00:04.000] first';
+      // Ctrl+C on a selection over two rows gives the same plain lines.
+      const range = document.createRange();
+      range.setStart(doc.querySelector('.cue[data-index="0"] .cue-text'), 0);
+      range.setEnd(doc.querySelector('.cue[data-index="1"] .cue-text'), 1);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      const data = new DataTransfer();
+      doc.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: data }));
+      r.selectionCopiesWholeRows =
+        data.getData('text/plain') === '[00:01.000 → 00:04.000] first\n[29:50.000 → 29:59.000] second';
+      getSelection().removeAllRanges();
+      navigator.clipboard.writeText = write;
+      // Emptying the search shows the whole list at the line that was found, not at its end.
+      const stamp = (i) => `00:31:${String(i).padStart(2, '0')}`;
+      addOutput(
+        Array.from({ length: 50 }, (_, i) => `[${stamp(i)}.000 --> ${stamp(i)}.500]   line ${i + 100}\n`).join('')
+      );
+      await frame();
+      type('line 110');
+      await frame();
+      type('');
+      await frame();
+      const found = [...doc.querySelectorAll('.cue-text')].find((el) => el.textContent === 'line 110');
+      const view = scroller.getBoundingClientRect();
+      r.emptiedSearchShowsTheFoundLine =
+        found.getBoundingClientRect().top >= view.top && found.getBoundingClientRect().bottom <= view.bottom;
+      // Searching a folded list opens it.
+      toggle.click();
+      await frame();
+      type('first');
+      await frame();
+      r.searchOpensTheList = toggle.getAttribute('aria-expanded') === 'true' && lines().join('|') === 'first';
+      type('');
+
+      isProcessing = false;
+      currentProcessingIndex = -1;
+      clearQueue();
+      clearOutput();
+      panel.open = wasOpen;
+      setWorkspaceMode('compose');
+      return r;
+    });
+    if (Object.values(lists).some((value) => value !== true)) fail(`Processing view lists: ${JSON.stringify(lists)}`);
+    ok('Processing view lists: a sentence before the first line, fold gives the room to Activity, search, copy');
+  }
+
   // -------------------------------------------------------------------------
   // Dropdowns: every select and custom list opens, sits inside its box and takes a value (light and dark).
   // -------------------------------------------------------------------------

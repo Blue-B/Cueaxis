@@ -612,9 +612,40 @@
                 </div>
               </header>
 
-              <div class="doc-scroll" id="docScroll">
-                <ol class="doc" id="liveDoc" aria-live="off"></ol>
-              </div>
+              <!-- The subtitle list has a header like the Activity log: fold it away, search its lines, copy them. -->
+              <section class="doc-panel" aria-labelledby="docTitle">
+                <div class="doc-head">
+                  <button
+                    type="button"
+                    class="doc-toggle"
+                    id="docToggleBtn"
+                    aria-expanded="true"
+                    aria-controls="docScroll"
+                  >
+                    <svg class="icon chev" aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                    <span id="docTitle" data-i18n="inspSubtitles">자막</span>
+                  </button>
+                  <div class="search-field doc-search">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+                    <input
+                      id="docSearch"
+                      type="search"
+                      data-i18n-placeholder="liveDocSearch"
+                      data-i18n-aria-label="liveDocSearch"
+                      placeholder="자막 검색"
+                      aria-label="자막 검색"
+                    />
+                  </div>
+                  <span class="doc-search-count mono" id="docSearchCount" hidden></span>
+                  <span class="log-copied" id="docCopied" role="status" hidden></span>
+                  <button type="button" class="log-copy-btn" id="docCopyAllBtn" data-i18n="logCopyAll">
+                    전체 복사
+                  </button>
+                </div>
+                <div class="doc-scroll" id="docScroll">
+                  <ol class="doc" id="liveDoc" aria-live="off"></ol>
+                </div>
+              </section>
 
               <details class="activity" id="activityPanel">
                 <summary>
