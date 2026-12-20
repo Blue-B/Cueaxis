@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const {
   applySrtCleanup,
+  collapseCommaRuns,
   decodeSrtTextWithEncoding,
   removeTrailingPeriods,
   splitSpeakerTurns,
@@ -2035,7 +2036,8 @@ ${lines}`;
           if (speaker.dash) speakerStarts.add(textsToTranslate.length);
           // 번역 대상에 추가. 화면 줄바꿈(한 큐 안 여러 줄)은 하나의 발화이므로
           // 공백으로 합쳐 완결 문장으로 번역기에 전달(파편 번역 방지). 출력은 다시 줄바꿈됨.
-          textsToTranslate.push(speaker.text.replace(/\s*\n\s*/g, ' '));
+          // A comma run the speech engine wrote ("아,,,,,,,,") is sent as one comma: no engine is paid to echo it.
+          textsToTranslate.push(collapseCommaRuns(speaker.text.replace(/\s*\n\s*/g, ' ')));
           textIndices.push(translatedLines.length);
           translatedLines.push(null); // 나중에 채울 자리 예약
         }
@@ -2087,8 +2089,9 @@ ${lines}`;
     const speakerDash = /^(ko|ja|zh)/i.test(targetLang || '') ? '-' : '- ';
     for (let k = 0; k < translatedTexts.length; k++) {
       const index = textIndices[k];
-      // One line per cue, as the source was sent: a blank line inside a cue would end the SRT block early.
-      const text = translatedTexts[k].trim().replace(/\s*\n\s*/g, ' ');
+      // One line per cue, as the source was sent: a blank line inside a cue would end the SRT block early. A comma run
+      // in the answer is one comma, as in the text that was sent.
+      const text = collapseCommaRuns(translatedTexts[k].trim().replace(/\s*\n\s*/g, ' '));
       translatedLines[index] = speakerStarts.has(k) ? `${speakerDash}${splitSpeakerDash(text).text}` : text;
     }
     // The batches reported their progress as they came back: one closing event, not one per line all at once.

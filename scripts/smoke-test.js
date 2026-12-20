@@ -604,6 +604,30 @@ function runCohereWordCues() {
     latin.map((c) => c.text),
     ['それでOK。', '次に行きましょう。']
   );
+  // A syllable followed by a hundred commas (in the segment text, on the word, or as words of their own) is written
+  // with one comma; ordinary commas and the cues around it stay as they are.
+  const commas = ','.repeat(120);
+  for (const segment of [
+    { text: `아${commas} 네, 알겠습니다.`, words: [w('아', 0, 300), w('네', 2000, 2300), w('알겠습니다', 2300, 3000)] },
+    {
+      text: `아${commas} 네, 알겠습니다.`,
+      words: [w(`아${commas}`, 0, 300), w('네,', 2000, 2300), w('알겠습니다.', 2300, 3000)],
+    },
+    {
+      text: `아${commas} 네, 알겠습니다.`,
+      words: [
+        w('아', 0, 300),
+        ...[...commas].map((comma, i) => w(comma, 300 + i, 301 + i)),
+        w('네', 2000, 2300),
+        w('알겠습니다', 2300, 3000),
+      ],
+    },
+  ]) {
+    assert.deepStrictEqual(
+      wordsToCues([segment]).map((c) => c.text),
+      ['아,', '네, 알겠습니다.']
+    );
+  }
   console.log('[CohereWordCues] word timestamps become subtitle cues (ok)');
 }
 

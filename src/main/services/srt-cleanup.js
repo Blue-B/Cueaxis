@@ -390,6 +390,14 @@ function stripVocalizations(text) {
     .join('\n');
 }
 
+// A speech engine sometimes writes one comma over and over ("아,,,,,,,,," for a hundred commas and more). Four or more
+// commas in a row, with or without spaces between them, become the first one. Up to three stay as written (a typed
+// ",,," pause, ",," for a low quotation mark), and so does every other mark ("!!!", "???", "...").
+const COMMA_RUN_RE = /([,，、،])(?:\s*[,，、،]){3,}/g;
+function collapseCommaRuns(text) {
+  return String(text ?? '').replace(COMMA_RUN_RE, '$1');
+}
+
 /**
  * @param {string} srtText  raw SRT file content
  * @param {{removeSpeakerTags?: boolean, removeSDH?: boolean, removeVocalizations?: boolean, speakerDashes?: boolean}} [opts]
@@ -1457,6 +1465,7 @@ function decodeUtf16WithoutBom(buffer) {
 
 module.exports = {
   applySrtCleanup,
+  collapseCommaRuns,
   decodeSrtText,
   decodeSrtTextWithEncoding,
   isSdhOnlyText,

@@ -4,6 +4,9 @@
 // to a few minutes of speech in one segment). Punctuation lives only in the segment text, so it is put back after
 // the word it follows. A cue ends after a pause of 0.5 s, after a sentence end once it is 0.8 s long, or before it
 // would pass 6 s or 26 CJK / 60 other characters (the measured A/B used exactly these rules).
+
+const { collapseCommaRuns } = require('./srt-cleanup');
+
 const SENTENCE_END = new Set(['。', '？', '！', '?', '!', '.']);
 const CJK = /[぀-ヿ㐀-鿿가-힯]/;
 const NO_SPACE = /[぀-ヿ㐀-鿿]/; // Japanese and Chinese are written without spaces; Korean is not
@@ -48,7 +51,8 @@ function joinWords(words) {
     const hadSpace = /\s$/.test(w.tail);
     if (hadSpace && !(NO_SPACE.test(w.text.slice(-1)) && NO_SPACE.test(next.text[0]))) line += ' ';
   });
-  return line.trim();
+  // The engine sometimes follows a syllable with a hundred commas: the cue keeps one.
+  return collapseCommaRuns(line.trim());
 }
 
 function wordsToCues(segments) {

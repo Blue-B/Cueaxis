@@ -11,6 +11,8 @@ const axios = require('axios');
 const C = require('../src/shared/ipc-channels');
 const Translator = require('../src/main/services/translator');
 const MyMemoryTranslator = require('../src/main/services/mymemory-translator');
+const localTranslator = require('../src/main/services/local-translator');
+const { collapseCommaRuns } = require('../src/main/services/srt-cleanup');
 const { registerTranslationHandlers } = require('../src/main/ipc/translation');
 
 const httpError = (status, data = {}) =>
@@ -1516,6 +1518,94 @@ async function runQuotesAndLineBreaks(dir) {
   console.log('[QuotesAndLines] only a wrapping quote pair is removed; one block per translated cue (ok)');
 }
 
+// A comma run the speech engine wrote ("아,,,,,,,,") is one comma in the text every engine gets and in its answer.
+// Other repeated marks and ordinary punctuation are never touched.
+async function runCommaRunsAreCollapsed() {
+  for (const [text, expected] of [
+    ['아,,,,,,,,,, ,,,,,,,,', '아,'],
+    ['Ah,,,,,, yes', 'Ah, yes'],
+    ['えっ、、、、、', 'えっ、'],
+    ['好，，，，，的', '好，的'],
+    ['نعم،،،،،', 'نعم،'],
+  ])
+    assert.strictEqual(collapseCommaRuns(text), expected, text);
+  for (const text of [
+    'It costs 1,000 won, I think.',
+    '1,2,3,4,5',
+    'a, b, c, d, e',
+    'はい、そうです。',
+    '你好，世界；再见',
+    'Wait,,, what?',
+    ',,Hallo"',
+    'No!!! Why??? Well... ......',
+    '^^;;;;',
+  ])
+    assert.strictEqual(collapseCommaRuns(text), text, text);
+
+  const srt = [
+    '1\n00:00:01,000 --> 00:00:02,000\n아,,,,,,,,,,\n,,,,,,,,',
+    '2\n00:00:03,000 --> 00:00:04,000\n안녕하세요, 1,000원입니다... 정말?!!',
+  ].join('\n\n');
+  // Every mocked engine translates the words and keeps the punctuation it was given.
+  const answer = (text) => (text.startsWith('아') ? text.replace('아', 'Ah') : 'Hello, it is 1,000 won... really?!!');
+  const engines = {
+    mymemory: (translator, sent) => {
+      translator.myMemoryTranslator.translate = async (text) => (sent.push(text), answer(text));
+    },
+    deepl: (translator, sent) => {
+      translator.deeplTranslator = { translateText: async (text) => (sent.push(text), { text: answer(text) }) };
+    },
+    // An LLM provider: context-aware JSON batches.
+    chatgpt: (translator, sent) => {
+      translator.callLLM = async (_provider, { user }) => {
+        const lines = [...user.matchAll(/<subtitle>([^<]*)<\/subtitle>/g)].map((match) => match[1]);
+        sent.push(...lines);
+        return { content: JSON.stringify({ translations: lines.map(answer) }) };
+      };
+    },
+    // An LLM provider, one line per request.
+    claude: (translator, sent) => {
+      translator.supportsContextAware = () => false;
+      translator.callLLM = async (_provider, { user }) => {
+        const line = [...user.matchAll(/<subtitle>([^<]*)<\/subtitle>/g)].at(-1)[1];
+        sent.push(line);
+        return { content: answer(line) };
+      };
+    },
+    local: (_translator, sent) => {
+      localTranslator.translateLocalBatch = async function* (texts) {
+        for (const [index, text] of texts.entries()) yield (sent.push(text), { index, translation: answer(text) });
+      };
+    },
+  };
+  const realLocalBatch = localTranslator.translateLocalBatch;
+  try {
+    for (const [method, mock] of Object.entries(engines)) {
+      const translator = quietTranslator({ deepl: 'key:fx', openai: 'sk-test', claude: 'c-key', maxConcurrent: 1 });
+      const sent = [];
+      mock(translator, sent);
+      const output = await translator.translateSRTContent(srt, method, 'en', null, 'ko');
+      assert.deepStrictEqual(sent, ['아,', '안녕하세요, 1,000원입니다... 정말?!!'], `${method}: text sent`);
+      assert.strictEqual(
+        output,
+        '1\n00:00:01,000 --> 00:00:02,000\nAh,\n\n2\n00:00:03,000 --> 00:00:04,000\nHello, it is 1,000 won... really?!!',
+        method
+      );
+    }
+  } finally {
+    localTranslator.translateLocalBatch = realLocalBatch;
+  }
+  // An engine that writes a comma run of its own: the saved line still has one comma.
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async () => ['Well,,,,,,,,,, I see'];
+  assert.match(
+    await translator.translateSRTContent('1\n00:00:01,000 --> 00:00:02,000\n그래, 알겠어\n', 'mymemory', 'en'),
+    /\nWell, I see\n$/
+  );
+  console.log('[CommaRuns] a comma run is one comma for every engine and in its answer; other marks stay (ok)');
+}
+
 async function runPromptsAndModelLists() {
   // The default prompt no longer says "never use English" when English is the target.
   assert.doesNotMatch(Translator.DEFAULT_SYSTEM_PROMPT, /never use English/);
@@ -1813,6 +1903,7 @@ module.exports = async function runTranslationFailureTests() {
     await runDisplayWrapKeepsCues(dir);
     await runQuotedBracketedAndCancelledDownload(dir);
     await runQuotesAndLineBreaks(dir);
+    await runCommaRunsAreCollapsed();
     await runPromptsAndModelLists();
   } finally {
     console.error = error;
