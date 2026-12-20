@@ -480,18 +480,6 @@ try {
   console.log('[FFmpeg] ffmpeg-static not available, will use system PATH or local binary');
 }
 
-// ffprobe-static: npm 패키지에서 자동으로 플랫폼별 ffprobe 바이너리 제공
-let ffprobeStaticPath = null;
-try {
-  ffprobeStaticPath = require('ffprobe-static').path;
-  if (ffprobeStaticPath && ffprobeStaticPath.includes('app.asar')) {
-    ffprobeStaticPath = ffprobeStaticPath.replace('app.asar', 'app.asar.unpacked');
-  }
-  console.log('[FFprobe] Using ffprobe-static:', ffprobeStaticPath);
-} catch (_error) {
-  console.log('[FFprobe] ffprobe-static not available, will use system PATH or local binary');
-}
-
 // Runtime state owned by the transcription service
 let mainWindow;
 let currentProcess = null;
@@ -1429,37 +1417,19 @@ function findQuietCutSec(ffmpegPath, wavPath, nominalSec, duration) {
   });
 }
 
-// 영상/오디오 길이 확인 (ffprobe 사용)
+// "  Duration: 00:11:52.20" in what ffmpeg prints about its input; "N/A" (no length known) gives 0. Only a line
+// that starts with it counts: a tag of the file (title, comment) may hold such text and is printed first.
+function parseFfmpegDuration(text) {
+  const match = /^\s*Duration: (\d+):(\d{2}):(\d{2}(?:\.\d+)?)/m.exec(text);
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : 0;
+}
+
+// Length of the audio in seconds, 0 when it cannot be read (the job then runs without splitting). ffmpeg reads
+// it: run with an input and no output it describes the input and ends with exit code 1, so the code says
+// nothing and only the text counts. A separate ffprobe (63 MB unpacked) used to ship for this one number.
 function getMediaDuration(inputPath) {
-  return new Promise((resolve, reject) => {
-    const basePath = app.isPackaged ? process.resourcesPath : SOURCE_ROOT;
-    let ffprobePath = 'ffprobe';
-
-    // ffprobe 경로 설정 (우선순위: ffprobe-static > 로컬 파일 > 시스템 PATH)
-    if (ffprobeStaticPath && fs.existsSync(ffprobeStaticPath)) {
-      ffprobePath = ffprobeStaticPath;
-      console.log('[Media] Using ffprobe-static');
-    } else {
-      const localFfprobe = path.join(basePath, process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
-      if (fs.existsSync(localFfprobe)) {
-        ffprobePath = localFfprobe;
-        console.log('[Media] Using local ffprobe');
-      } else {
-        console.log('[Media] Using system PATH ffprobe');
-      }
-    }
-
-    const args = [
-      '-v',
-      'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'default=noprint_wrappers=1:nokey=1',
-      inputPath,
-    ];
-
-    const proc = spawn(ffprobePath, args, { windowsHide: true });
+  return new Promise((resolve) => {
+    const proc = spawn(getFfmpegPath(), ['-hide_banner', '-i', inputPath], { windowsHide: true });
     // stop/quit 시 즉시 종료되도록 추적 자식에 등록 (30초 타임아웃과 별개로 중단 대응).
     if (proc?.pid) childProcessIds.add(proc.pid);
     proc.once('close', () => childProcessIds.delete(proc.pid));
@@ -1468,35 +1438,26 @@ function getMediaDuration(inputPath) {
 
     const probeTimeout = setTimeout(() => {
       if (proc && !proc.killed) {
-        console.log('[Media] ffprobe timeout, proceeding without split');
+        console.log('[Media] duration check timed out, proceeding without split');
         proc.kill('SIGKILL');
       }
     }, 30000);
 
-    proc.stdout.on('data', (data) => {
-      output += data.toString();
+    proc.stderr.on('data', (data) => {
+      output = (output + data).slice(-20000);
     });
 
-    proc.on('close', (code) => {
+    proc.on('close', () => {
       clearTimeout(probeTimeout);
-      if (code === 0) {
-        const duration = parseFloat(output.trim());
-        if (!isNaN(duration)) {
-          console.log(`[Media] Duration: ${duration.toFixed(1)}s (${(duration / 60).toFixed(1)} min)`);
-          resolve(duration);
-        } else {
-          reject(new Error('Failed to parse duration'));
-        }
-      } else {
-        // ffprobe 실패 시 분할 없이 진행
-        console.log('[Media] ffprobe failed, proceeding without split');
-        resolve(0);
-      }
+      const duration = parseFfmpegDuration(output);
+      if (duration > 0) console.log(`[Media] Duration: ${duration.toFixed(1)}s (${(duration / 60).toFixed(1)} min)`);
+      else console.log('[Media] duration unknown, proceeding without split');
+      resolve(duration);
     });
 
     proc.on('error', () => {
       clearTimeout(probeTimeout);
-      console.log('[Media] ffprobe not found, proceeding without split');
+      console.log('[Media] ffmpeg not found, proceeding without split');
       resolve(0);
     });
   });

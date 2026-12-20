@@ -58,9 +58,6 @@
       "!node_modules/node-llama-cpp/llama/gitRelease.bundle",
       "!node_modules/@node-llama-cpp/**/*.{lib,exp}",
       "!node_modules/@node-llama-cpp/mac-*/**",
-      "!node_modules/ffprobe-static/bin/linux/**",
-      "!node_modules/ffprobe-static/bin/darwin/**",
-      "!node_modules/ffprobe-static/bin/win32/ia32/**",
       "!node_modules/7zip-bin/linux/**",
       "!node_modules/7zip-bin/mac/**",
       "!node_modules/7zip-bin/win/arm64/**",
@@ -82,7 +79,6 @@
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
-      "node_modules/ffprobe-static/**",
       "node_modules/node-llama-cpp/**",
       "node_modules/@node-llama-cpp/**",
       "node_modules/7zip-bin/win/x64/**"
@@ -113,7 +109,7 @@
             "!parakeet-*.exe",
             "!whisper-{bench,command,lsp,quantize,server,stream,talk-llama}.exe",
             "!{nvrtc64_120_0,nvrtc-builtins64_124,nvblas64_12}.dll",
-            "!**/llama.dll"
+            "!**/{llama,SDL2,parakeet}.dll"
           ]
         }
       ]
@@ -174,7 +170,6 @@
     "axios": "^1.21.0",
     "deepl-node": "^1.29.0",
     "ffmpeg-static": "^5.3.0",
-    "ffprobe-static": "^3.1.0",
     "node-llama-cpp": "^3.22.3"
   },
   "optionalDependencies": {

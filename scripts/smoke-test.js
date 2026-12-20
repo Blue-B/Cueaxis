@@ -153,6 +153,14 @@ async function runAfterPackSharedCudaRuntime() {
     fallback: ['win-x64-cuda-ext', 'bins', 'win-x64-cuda', 'fallback'],
   };
   try {
+    // Electron's WebGPU shader compiler leaves the Windows package, also when no CUDA package is in it.
+    const bareDir = path.join(root, 'bare', 'win-unpacked');
+    fs.mkdirSync(bareDir, { recursive: true });
+    for (const name of ['Cueaxis.exe', 'dxcompiler.dll', 'dxil.dll']) fs.writeFileSync(path.join(bareDir, name), name);
+    await runAfterPack({ electronPlatformName: 'linux', appOutDir: bareDir, outDir: path.dirname(bareDir) });
+    assert.deepStrictEqual(fs.readdirSync(bareDir).sort(), ['Cueaxis.exe', 'dxcompiler.dll', 'dxil.dll']);
+    await runAfterPack({ electronPlatformName: 'win32', appOutDir: bareDir, outDir: path.dirname(bareDir) });
+    assert.deepStrictEqual(fs.readdirSync(bareDir), ['Cueaxis.exe'], 'dxcompiler.dll and dxil.dll are removed');
     for (const [name, presentDestinations, missingSource, differentCopy, withGgmlCuda] of [
       ['both', ['core', 'fallback'], null, false, true],
       ['core-only', ['core'], null, false, true],
@@ -790,6 +798,29 @@ function runVulkanBundleManifest() {
   console.log('[VulkanBundle] pinned archive hash and local override seam are wired (ok)');
 }
 
+// The audio length comes from what ffmpeg prints about its input (no separate ffprobe ships).
+function runMediaDurationFromFfmpeg() {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'services', 'transcription.js'), 'utf8');
+  const start = source.indexOf('function parseFfmpegDuration');
+  const parse = new Function(
+    `${source.slice(start, source.indexOf('\n}\n', start) + 2)}\nreturn parseFfmpegDuration;`
+  )();
+  const describe = (duration) =>
+    `Input #0, wav, from 'audio.wav':\n  Duration: ${duration}, bitrate: 256 kb/s\n  Stream #0:0: Audio: pcm_s16le\n`;
+  assert.strictEqual(parse(describe('00:11:52.20')), 712.2);
+  assert.strictEqual(parse(describe('01:31:40.00')), 5500);
+  assert.strictEqual(parse(describe('00:00:00.51')), 0.51);
+  assert.strictEqual(parse(describe('N/A')), 0, 'a length ffmpeg does not know');
+  assert.strictEqual(parse('audio.wav: No such file or directory\n'), 0);
+  // A tag of the file that holds such text is printed before the real line and is not the length.
+  const tagged = "Input #0, wav, from 'audio.wav':\n  Metadata:\n    title           : Duration: 00:00:05.00\n";
+  assert.strictEqual(parse(`${tagged}  Duration: 00:40:00.00, bitrate: 256 kb/s\n`), 2400);
+  assert.strictEqual(parse(`${tagged}  Duration: N/A, bitrate: N/A\n`), 0);
+  const pkg = readPackageConfig();
+  assert.ok(!JSON.stringify(pkg).includes('ffprobe'), 'ffprobe is neither a dependency nor packaged');
+  console.log('[MediaDuration] read from ffmpeg; ffprobe is not packaged (ok)');
+}
+
 async function runVulkanProbeReadsDeviceList() {
   // whisper.cpp 1.9.6 lists the Vulkan devices only on the way to loading a model: `--version` no longer shows
   // them. The probe run ends with exit code 3 and the device list on stderr, which is an answer, not a failure.
@@ -1394,8 +1425,10 @@ function runWindowsWhisperPackageLayout() {
       '!whisper-{bench,command,lsp,quantize,server,stream,talk-llama}.exe',
       // NVRTC and NVBLAS are loaded by nothing the app runs (checked against real CUDA runs of every engine).
       '!{nvrtc64_120_0,nvrtc-builtins64_124,nvblas64_12}.dll',
-      // Since whisper.cpp 1.9.6 the archives carry llama.dll for whisper-talk-llama.exe, which is not shipped.
-      '!**/llama.dll',
+      // DLLs of upstream tools that are not shipped: llama.dll (whisper-talk-llama.exe, in the archives since
+      // 1.9.6), SDL2.dll (the microphone demos) and parakeet.dll (parakeet-cli.exe). whisper-cli.exe and
+      // whisper-vad-speech-segments.exe import none of them.
+      '!**/{llama,SDL2,parakeet}.dll',
     ],
     'Windows whisper-cpp resources must exclude Linux shared libraries and only the unused upstream tools'
   );
@@ -6242,6 +6275,7 @@ async function run() {
   runRendererSourceLangPayload();
   runWhisperDeviceRouting();
   runVulkanBundleManifest();
+  runMediaDurationFromFfmpeg();
   await runVerifiedDownloader();
   runSyncPreflightOrdering();
   await runPostinstallRedirectDrain();

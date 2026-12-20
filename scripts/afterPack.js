@@ -11,6 +11,9 @@
  * node-llama-cpp CUDA packages) is then moved out of the app folder into
  * <outDir>/cuda-pack, which becomes a separate release asset the app downloads
  * on NVIDIA machines (see scripts/build-cuda-pack.js and cuda-pack.js).
+ *
+ * Electron's DirectX shader compiler (dxcompiler.dll, dxil.dll) is removed: only
+ * WebGPU loads it, and the app draws no WebGPU content.
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,6 +22,7 @@ const { createHash } = require('crypto');
 const { PACK_WHISPER_FILES, PACK_LLAMA_PACKAGES } = require('../src/main/services/cuda-pack-layout');
 
 const SHARED_DLLS = ['cublas64_12.dll', 'cublasLt64_12.dll'];
+const UNUSED_ELECTRON_DLLS = ['dxcompiler.dll', 'dxil.dll'];
 
 async function sha256(file) {
   const hash = createHash('sha256');
@@ -42,6 +46,7 @@ function moveCudaPackOut(resourcesDir, packDir) {
 
 module.exports = async function afterPack(context) {
   if (context.electronPlatformName !== 'win32') return;
+  for (const dll of UNUSED_ELECTRON_DLLS) fs.rmSync(path.join(context.appOutDir, dll), { force: true });
   const resourcesDir = path.join(context.appOutDir, 'resources');
   const sourceDir = path.join(resourcesDir, 'whisper-cpp');
   const modulesDir = path.join(resourcesDir, 'app.asar.unpacked', 'node_modules', '@node-llama-cpp');

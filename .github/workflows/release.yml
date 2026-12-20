@@ -244,7 +244,7 @@ jobs:
             "resources/LICENSE",
             "resources/THIRD_PARTY_NOTICES.md",
             "resources/nya.wav",
-            "resources/app.asar.unpacked/node_modules/ffprobe-static/bin/win32/x64/ffprobe.exe",
+            "resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg.exe",
             "resources/whisper-cpp/vulkan/whisper-cli.exe",
             "resources/whisper-cpp/vulkan/ggml-vulkan.dll",
             "resources/whisper-cpp/whisper-vad-speech-segments.exe",
