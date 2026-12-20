@@ -22,6 +22,7 @@ const { assertDownloadDiskSpace, assertSyncInstallDiskSpace, getReusablePartialS
 const { downloadVerifiedFile, sha256File } = require('./verified-downloader');
 const { writeFileAtomic } = require('./file-safety');
 const { wordsToCues, cuesToSrt } = require('./word-cues');
+const cohereSpeed = require('./cohere-speed');
 const errLogger = require('./error-logger');
 const { modelDir, migrateModelFolders } = require('./data-folder');
 const speakerDiarization = require('./speaker-diarization');
@@ -3594,12 +3595,13 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       if (proc?.pid) childProcessIds.add(proc.pid);
       proc.once('close', () => childProcessIds.delete(proc.pid));
       proc.once('error', () => childProcessIds.delete(proc.pid));
-      // The engine prints no progress for this model; estimate it from the audio length (measured: GPU about
-      // 1/40 of real time, CPU about 1/15) and stop short of 100 until it finishes.
+      // The engine prints no progress for this model; estimate it from the audio length and the speed measured in
+      // earlier runs on this device (cohere-speed.js), and stop short of 100 until it finishes.
       const started = Date.now();
-      const expectedMs = Math.max(20000, durationSec * 1000 * (useGpu ? 0.03 : 0.08));
+      const speed = cohereSpeed.expectedSpeed(app.getPath('userData'), model, useGpu);
+      const expectedMs = Math.max(20000, durationSec * 1000 * speed);
       const ticker = setInterval(
-        () => sendExtractionProgress(Math.min(95, ((Date.now() - started) / expectedMs) * 100)),
+        () => sendExtractionProgress(cohereSpeed.progressPercent(Date.now() - started, expectedMs)),
         1500
       );
       const timeout = setTimeout(() => proc && !proc.killed && proc.kill('SIGKILL'), 3 * 60 * 60 * 1000);
@@ -3613,7 +3615,8 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
         clearTimeout(timeout);
         if (currentProcess === proc) currentProcess = null;
         if (isUserStopped) return reject(new Error('Stopped by user'));
-        if (code === 0 && fs.existsSync(`${outBase}.json`)) return resolve();
+        if (code === 0 && fs.existsSync(`${outBase}.json`))
+          return resolve({ useGpu, workSec: (Date.now() - started) / 1000 });
         const reason = userVisibleWhisperStderr(stderrTail).trim();
         reject(new Error(`Cohere Transcribe failed (exit ${code})${reason ? `\n${reason}` : ''}`));
       });
@@ -3626,9 +3629,10 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
     });
 
   try {
+    let finishedRun = null;
     for (let i = 0; i < attempts.length; i++) {
       try {
-        await runOnce(attempts[i]);
+        finishedRun = await runOnce(attempts[i]);
         break;
       } catch (error) {
         if (isUserStopped || i === attempts.length - 1) throw error;
@@ -3640,6 +3644,8 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
     if (engineLanguage && engineLanguage !== 'auto') detectedLanguage ||= engineLanguage;
     const cues = wordsToCues(json?.transcription || []);
     fs.writeFileSync(finalSrtPath, cues.length ? cuesToSrt(cues) : '', 'utf8');
+    // Only a run that produced its subtitles is measured; a stopped or failed one never gets here.
+    cohereSpeed.recordRun(app.getPath('userData'), model, finishedRun.useGpu, durationSec, finishedRun.workSec);
     sendExtractionProgress(100);
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });

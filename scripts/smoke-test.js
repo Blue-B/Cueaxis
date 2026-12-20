@@ -4123,6 +4123,201 @@ async function runCohereEngineIsReplaced() {
   }
 }
 
+// The Cohere engine prints no progress; the bar is an estimate from the audio length (issue #89). On a device several
+// times slower than the estimate the bar reached its cap early and stood still for most of the run. Now it keeps
+// moving, the measured speed of a finished run drives the next estimate, and a stopped or failed run stores nothing.
+async function runCohereProgressKeepsMoving() {
+  const cohereSpeed = require('../src/main/services/cohere-speed');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cohere-progress-'));
+  const speedFile = path.join(root, cohereSpeed.SPEED_FILE);
+  const audioSec = 3600;
+  const TICK_MS = 1500;
+  let clock = 1_000_000;
+  // Starts one job with a fake engine. The test moves the clock, fires the progress timer and ends the engine.
+  const start = async (device = 'gpu') => {
+    let ticker = null;
+    const engines = [];
+    const sent = [];
+    const sandbox = sandboxMainFunction('runCohereExtraction', {
+      Date: { now: () => clock },
+      setInterval: (fn, ms) => {
+        assert.strictEqual(ms, TICK_MS);
+        ticker = fn;
+        return fn;
+      },
+      clearInterval: (fn) => {
+        if (ticker === fn) ticker = null;
+      },
+      setTimeout: () => 0,
+      clearTimeout() {},
+      app: { getPath: (name) => (name === 'userData' ? root : assert.fail(`unexpected path ${name}`)) },
+      cohereSpeed,
+      COHERE_LANGUAGES: new Set(['en']),
+      cohereAssetsPromises: new Map(),
+      awaitJobDownload: async () => path.join(root, 'engine', 'crispasr.exe'),
+      ensureCohereAssets: async () => {},
+      getSafeTempDir: () => root,
+      srtOutputPathFor: () => path.join(root, 'movie.srt'),
+      getMediaDuration: async () => audioSec,
+      buildCrispArgs: (_model, _wav, outBase, _language, useGpu) => [useGpu ? 'gpu' : 'cpu', outBase],
+      sendToRenderer() {},
+      sendExtractionProgress: (percent) => sent.push(percent),
+      childProcessIds: new Set(),
+      STDERR_TAIL_CHARS: 8192,
+      userVisibleWhisperStderr: (text) => text,
+      wordsToCues: () => [],
+      cuesToSrt: () => '',
+      spawn: (_exe, [deviceArg, outBase]) => {
+        const proc = new EventEmitter();
+        proc.stderr = new EventEmitter();
+        proc.stdout = new EventEmitter();
+        proc.pid = 4242;
+        engines.push({ proc, outBase, useGpu: deviceArg === 'gpu' });
+        return proc;
+      },
+    });
+    const job = sandbox.run('cohere-2', path.join(root, 'movie.mp4'), path.join(root, 'movie.wav'), 'en', device);
+    job.catch(() => {}); // each test awaits or asserts the rejection itself
+    const nextEngine = async () => {
+      const count = engines.length;
+      while (engines.length === count) await new Promise((resolve) => setImmediate(resolve));
+      return engines.at(-1);
+    };
+    await nextEngine();
+    return {
+      job,
+      sent,
+      sandbox,
+      nextEngine,
+      engine: () => engines.at(-1),
+      // The engine works for this long; returns the progress the renderer got last.
+      work: (seconds) => {
+        for (let elapsed = 0; elapsed < seconds * 1000; elapsed += TICK_MS) {
+          clock += TICK_MS;
+          ticker();
+        }
+        return sent.at(-1);
+      },
+      finish: (code = 0) => {
+        const { proc, outBase } = engines.at(-1);
+        if (code === 0) fs.writeFileSync(`${outBase}.json`, JSON.stringify({ transcription: [] }));
+        proc.emit('close', code);
+      },
+    };
+  };
+  try {
+    // First run on a GPU five times slower than the default estimate (0.03: 108 s expected, 540 s needed).
+    const slow = await start();
+    assert.strictEqual(slow.work(54), 45);
+    const atExpectedTime = slow.work(54);
+    assert.strictEqual(atExpectedTime, 90);
+    const later = [slow.work(108), slow.work(108), slow.work(216)];
+    assert.deepStrictEqual(later, [94.5, 96, 97.2], 'a run slower than expected keeps moving');
+    assert.ok(
+      slow.sent.every((percent, i) => Math.round(percent) < 100 && (i === 0 || percent > slow.sent[i - 1])),
+      'every tick moves the bar, and none reports the end before the engine has finished'
+    );
+    assert.ok(!fs.existsSync(speedFile), 'nothing is stored while the engine runs');
+    slow.finish();
+    await slow.job;
+    assert.strictEqual(slow.sent.at(-1), 100);
+    // The speed lands in the user data folder (the portable-data folder when that is in use).
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(speedFile, 'utf8')), { 'cohere-2:gpu': [0.15] });
+
+    // Second run of the same length: the bar runs evenly to the end.
+    const measured = await start();
+    assert.strictEqual(measured.work(135), 22.5);
+    assert.strictEqual(measured.work(135), 45);
+    assert.strictEqual(measured.work(270), 90);
+    measured.finish();
+    await measured.job;
+    assert.strictEqual(measured.sent.at(-1), 100);
+    const afterTwoRuns = { 'cohere-2:gpu': [0.15, 0.15] };
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(speedFile, 'utf8')), afterTwoRuns);
+
+    // Stop during the run: nothing is stored.
+    const stopped = await start();
+    stopped.work(2000);
+    stopped.sandbox.state.stop();
+    stopped.finish(null);
+    await assert.rejects(stopped.job, /Stopped by user/);
+    // Stop right as the engine finishes with its output written: still nothing.
+    const stoppedLate = await start();
+    stoppedLate.work(2000);
+    stoppedLate.sandbox.state.stop();
+    stoppedLate.finish(0);
+    await assert.rejects(stoppedLate.job, /Stopped by user/);
+    // A failed run stores nothing either.
+    const failed = await start();
+    failed.work(2000);
+    failed.finish(1);
+    await assert.rejects(failed.job, /Cohere Transcribe failed \(exit 1\)/);
+    assert.ok(Math.max(...stopped.sent, ...stoppedLate.sent, ...failed.sent) < 99);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(speedFile, 'utf8')), afterTwoRuns);
+
+    // Auto: the GPU run fails after a while, the CPU run that follows is measured as a CPU run, from its own start.
+    const fallback = await start('auto');
+    assert.strictEqual(fallback.engine().useGpu, true);
+    fallback.work(300);
+    fallback.finish(1);
+    assert.strictEqual((await fallback.nextEngine()).useGpu, false);
+    assert.strictEqual(fallback.work(144), 45, 'the CPU default (0.08: 288 s expected) applies');
+    fallback.work(576);
+    fallback.finish();
+    await fallback.job;
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(speedFile, 'utf8')), { ...afterTwoRuns, 'cohere-2:cpu': [0.2] });
+
+    // An unreadable file falls back to the default and is replaced by the next measured run.
+    fs.writeFileSync(speedFile, '{"cohere-2:gpu": [0.1');
+    const unreadable = await start();
+    assert.strictEqual(unreadable.work(54), 45);
+    unreadable.work(54);
+    unreadable.finish();
+    await unreadable.job;
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(speedFile, 'utf8')), { 'cohere-2:gpu': [0.03] });
+    // A file that cannot be written fails no job.
+    fs.rmSync(speedFile);
+    fs.mkdirSync(speedFile);
+    const unwritable = await start();
+    unwritable.work(108);
+    unwritable.finish();
+    const warn = console.warn;
+    const warnings = [];
+    console.warn = (message) => warnings.push(message);
+    try {
+      await unwritable.job;
+    } finally {
+      console.warn = warn;
+    }
+    assert.strictEqual(unwritable.sent.at(-1), 100);
+    assert.match(warnings.join('\n'), /^\[Cohere\] Could not save the measured speed: /);
+    fs.rmSync(speedFile, { recursive: true });
+
+    // Deleting the models removes the engine folder, not the measurement: the speed belongs to this device, and a
+    // model downloaded again starts with it.
+    fs.writeFileSync(speedFile, JSON.stringify(afterTwoRuns));
+    const cohereRoot = path.join(root, 'models', 'speech', 'cohere');
+    const modelFile = path.join(cohereRoot, 'models', 'cohere-2.gguf');
+    fs.mkdirSync(path.dirname(modelFile), { recursive: true });
+    fs.writeFileSync(modelFile, 'model');
+    const { run: deleteCohere } = sandboxMainFunction('deleteCohere', {
+      COHERE_MODELS: { 'cohere-2': {} },
+      getCohereModelPath: () => modelFile,
+      getCrispRootDir: () => cohereRoot,
+    });
+    assert.strictEqual(deleteCohere('cohere-2').success, true);
+    assert.ok(!fs.existsSync(cohereRoot));
+    assert.strictEqual(cohereSpeed.expectedSpeed(root, 'cohere-2', true), 0.15);
+    const afterDelete = await start();
+    assert.strictEqual(afterDelete.work(270), 45);
+    afterDelete.finish();
+    await afterDelete.job;
+    console.log('[CohereProgressKeepsMoving] a slow run keeps moving; only finished runs are measured (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function runJobKeepsInstallExtraction() {
   // A job's cleanup between files and its Stop killed every tracked child, also the archive extraction of a model
   // install running beside it (here the Cohere engine), which then failed. Only quit kills an install's extraction.
@@ -6358,6 +6553,7 @@ async function run() {
   await runCancelOneModelOutsideNetwork();
   await runCancelCohereDuringEngineExtraction();
   await runCohereEngineIsReplaced();
+  await runCohereProgressKeepsMoving();
   await runVulkanProbeReadsDeviceList();
   await runJobKeepsInstallExtraction();
   await runNoSpeechWritesNoFile();
@@ -6387,6 +6583,7 @@ async function run() {
   require('./test-gpu-info')();
   require('./test-error-report')();
   require('./test-usage-stats')();
+  require('./test-cohere-speed')();
   require('./test-data-folder')();
   await runRetryOn429Case();
   await runThrottleSerialization();
