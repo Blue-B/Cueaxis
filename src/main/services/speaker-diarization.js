@@ -2,31 +2,35 @@
 
 // 실험 기능: 화자가 바뀐 자막 줄 앞에 '-'를 붙인다(이름/라벨 없음).
 // sherpa-onnx 화자 분리 exe(Apache-2.0) + pyannote segmentation-3.0(MIT) + 3D-Speaker CAM++(Apache-2.0)를
-// CPU로 돌린다. 30분 조각, 군집 임계값 1.1.
+// CPU로 돌린다. 30분 조각, 군집 임계값 0.95.
 
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { sha256File } = require('./verified-downloader');
 
-const CLUSTER_THRESHOLD = 1.1;
+// Measured on 33 public recordings with reference speaker labels (AMI meetings, VoxConverse; 517 speaker changes
+// between subtitle lines). sherpa-onnx v2.0.4: 1.1 finds 56% of the changes, 0.95 finds 82% with 95% of the marks
+// right; below that one meeting gets a wrong mark on every other line. v2.0.1 (still used where it is installed):
+// 1.1 found 72%, 0.95 finds 89% with 92% right. Measure again when the engine changes.
+const CLUSTER_THRESHOLD = 0.95;
 const NEAREST_TURN_SEC = 1;
 const SPEAKER_DASH_RE = /^-\s*/;
 
 // 공식 업스트림 주소만 쓴다(자체 호스팅 없음). 아카이브는 크기+SHA-256을 고정해 받고 필요한 파일 하나만 꺼낸다.
 const SPEAKER_DIARIZATION_ASSETS = Object.freeze([
   Object.freeze({
-    // shortcut: 공식 배포 중 단일 exe로 동작하는 건 241MB static 아카이브뿐이다. shared 빌드(25MB)는
+    // shortcut: 공식 배포 중 단일 exe로 동작하는 건 254MB static 아카이브뿐이다. shared 빌드(25MB)는
     // Windows 11이 System32에 둔 onnxruntime.dll 1.17을 강제로 불러 "API version 28" 오류로 실패한다.
     // 업스트림이 exe 단독 자산을 내면 그걸로 바꾼다.
     file: 'sherpa-onnx-offline-speaker-diarization.exe',
-    size: 17411072,
-    sha256: '40ba794e09d49d896ae8034a896cf589c17a4706677f678082f67ea533c433b6',
-    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-win-x64-static-MT-Release-no-tts.tar.bz2',
+    size: 17980416,
+    sha256: 'da771962b6c824dcdf3ca9c63d024870d6b55530d078c64034fe4d8e3312d090',
+    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-static-MT-Release-no-tts.tar.bz2',
     archive: Object.freeze({
-      size: 241200903,
-      sha256: '8e3a59fde5be843058f158cb166222a9722c44ec0ea20589768a459e39a24a9c',
-      member: 'sherpa-onnx-v2.0.1-win-x64-static-MT-Release-no-tts/bin/sherpa-onnx-offline-speaker-diarization.exe',
+      size: 254453616,
+      sha256: '0bdaeb68b7677c710423493fd821f1a46c57b2b150622a3a2cf0107643c0e180',
+      member: 'sherpa-onnx-v2.0.4-win-x64-static-MT-Release-no-tts/bin/sherpa-onnx-offline-speaker-diarization.exe',
     }),
   }),
   Object.freeze({
@@ -50,6 +54,12 @@ const SPEAKER_DIARIZATION_ASSETS = Object.freeze([
   }),
 ]);
 const [ENGINE_ASSET, SEGMENTATION_ASSET, EMBEDDING_ASSET] = SPEAKER_DIARIZATION_ASSETS;
+// The exe of v2.0.1, which the app installed up to 2.6.3: it keeps working where it is (same arguments, same
+// output), so nobody downloads 254 MB again for an engine that marks about as well.
+const PREVIOUS_ENGINE = Object.freeze({
+  size: 17411072,
+  sha256: '40ba794e09d49d896ae8034a896cf589c17a4706677f678082f67ea533c433b6',
+});
 const SPEAKER_DIARIZATION_DOWNLOAD_BYTES = SPEAKER_DIARIZATION_ASSETS.reduce(
   (sum, asset) => sum + (asset.archive || asset).size,
   0
@@ -66,7 +76,8 @@ function assetPath(dirs, asset) {
 }
 
 async function hasPinnedFile(filePath, asset) {
-  return hasSize(filePath, asset.size) && (await sha256File(filePath).catch(() => null)) === asset.sha256;
+  const pin = asset === ENGINE_ASSET && hasSize(filePath, PREVIOUS_ENGINE.size) ? PREVIOUS_ENGINE : asset;
+  return hasSize(filePath, pin.size) && (await sha256File(filePath).catch(() => null)) === pin.sha256;
 }
 
 // 크기나 mtime만 맞춘 파일은 믿지 않는다. 실행 직전마다 exe와 모델 둘의 SHA-256을 다시 계산한다(약 51MB, 1초 미만).
@@ -92,7 +103,7 @@ async function installSpeakerDiarization(dirs, { downloadFile, extractArchiveMem
   try {
     await installAssets(dirs, partials, { downloadFile, extractArchiveMember, onProgress });
   } catch (error) {
-    // 취소·실패하면 받던 아카이브(최대 241MB)를 지운다. 앱 안에는 따로 지울 방법이 없다.
+    // 취소·실패하면 받던 아카이브(최대 254MB)를 지운다. 앱 안에는 따로 지울 방법이 없다.
     for (const partial of partials) {
       try {
         fs.rmSync(partial, { force: true, maxRetries: 3 }); // Windows may still hold the handle briefly

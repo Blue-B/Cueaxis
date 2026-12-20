@@ -210,7 +210,7 @@ async function runDiarizationProcess() {
     assert.strictEqual(progress.at(-1), 100, 'last progress line wins');
     const args = fs.readFileSync(path.join(dir, 'args.txt'), 'utf8');
     for (const required of [
-      '--clustering.cluster-threshold=1.1',
+      '--clustering.cluster-threshold=0.95',
       '--embedding.num-threads=4',
       `--segmentation.pyannote-model=${path.join('/models', 'pyannote-segmentation-3-0.onnx')}`,
       '/tmp/in.wav',
@@ -463,8 +463,8 @@ async function runInstall() {
       }),
       /SHA-256 verification failed after extraction/
     );
-    // The archive is 87% of the download; the ~50 s extraction is announced as a stage, not as a stuck percent.
-    assert.deepStrictEqual(progress, [[87, 'extracting']]);
+    // The archive is 88% of the download; the ~50 s extraction is announced as a stage, not as a stuck percent.
+    assert.deepStrictEqual(progress, [[88, 'extracting']]);
     assert.deepStrictEqual(downloads[0].manifest, {
       size: speaker.SPEAKER_DIARIZATION_ASSETS[0].archive.size,
       sha256: speaker.SPEAKER_DIARIZATION_ASSETS[0].archive.sha256,
@@ -492,6 +492,13 @@ async function runInstall() {
     );
     assert.deepStrictEqual(fs.readdirSync(dirs.engineDir), [], 'cancelled .partial removed');
     assert.deepStrictEqual(fs.readdirSync(dirs.modelDir), [], 'stale .extract-* removed');
+    // The engine pinned by this version comes from the v2.0.4 release; a v2.0.1 exe installed by an earlier
+    // version is still "installed" (checked by its own hash), so nothing is downloaded again.
+    assert.match(
+      speaker.SPEAKER_DIARIZATION_ASSETS[0].url,
+      /\/v2\.0\.4\/sherpa-onnx-v2\.0\.4-win-x64-static-MT-Release-no-tts\.tar\.bz2$/
+    );
+    assert.strictEqual(speaker.SPEAKER_DIARIZATION_ASSETS[0].size, 17980416);
     assert.strictEqual(speaker.isSpeakerDiarizationSupported('win32', 'x64'), true);
     assert.strictEqual(speaker.isSpeakerDiarizationSupported('darwin', 'arm64'), false);
     assert.strictEqual(speaker.isSpeakerDiarizationSupported('linux', 'x64'), false);

@@ -32,7 +32,7 @@ Turn video or audio into SRT subtitles on your computer. Transcribe with Whisper
 - Video and audio: MP4, MKV, WebM, MP3, M4A, FLAC, WAV and more. You can also translate an existing SRT.
 - Offline Hy-MT3 translation after model download, or online engines with your own keys where required.
 - Missed-speech recovery on Windows, including quiet speech and speech over music.
-- In **Settings → Transcription** on Windows x64, you can mark speaker changes with `-`. This experimental option downloads 276 MB on first use and does not label speakers by name.
+- In **Settings → Transcription** on Windows x64, you can mark speaker changes with `-`. This experimental option downloads 290 MB on first use and does not label speakers by name.
 - Natural cue splitting; Korean, Japanese and Chinese cues omit the final period (ellipses, `?` and `!` stay).
 - Automatic model downloads, queue, live progress and local job history.
 - Sync repair models for timing drift; automatic updates and optional anonymous usage statistics.
@@ -69,7 +69,7 @@ Only download the models you want. For an original SRT, you need one speech mode
 | --------------------------- | ------: |
 | Windows x64 ZIP (2.6.0)     | 0.26 GB |
 | NVIDIA GPU pack (once)      | 0.97 GB |
-| Speaker marks (Windows x64) |  276 MB |
+| Speaker marks (Windows x64) |  290 MB |
 
 Use Auto to try GPU acceleration first. Whisper and local translation can use Vulkan or CPU while the NVIDIA pack is downloading.
 

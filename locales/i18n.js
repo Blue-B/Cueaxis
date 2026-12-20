@@ -44,7 +44,7 @@ const I18N = {
       '[music], (applause), ♪ 처럼 소리를 설명하는 자막을 삭제해요. 줄 전체가 소리 설명일 때만 지우고, 대사 중간에 들어간 괄호는 건드리지 않아요.',
     speakerDashesLabel: '화자가 바뀔 때 ‘-’ 표시',
     speakerDashesDesc:
-      '말하는 사람이 바뀐 자막 줄 앞에 ‘-’를 붙여요(이름은 붙이지 않아요). 정확도는 약 86%라 7줄에 1줄꼴로 틀릴 수 있어요. 음성 1시간마다 CPU 시간이 7~8분 정도 더 들고, 처음 켤 때 약 276MB를 받아요(공식 배포처에서 받아 해시로 확인해요).',
+      '말하는 사람이 바뀐 자막 줄 앞에 ‘-’를 붙여요(이름은 붙이지 않아요). 음성 1시간마다 CPU 시간이 7~8분 정도 더 들고, 처음 켤 때 약 290MB를 받아요(공식 배포처에서 받아 해시로 확인해요).',
     speakerDashesUnsupported: 'Windows(64비트)에서만 쓸 수 있어요',
     speakerDashesDownloading: '화자 구분 파일 받는 중…',
     autoRetryLabel: '실패 항목 자동으로 다시 시도',
@@ -839,7 +839,7 @@ const I18N = {
       'Deletes sound-description lines like [music], (applause), ♪. Only removes a cue when the whole line is a sound description; parentheses inside real dialogue are left untouched.',
     speakerDashesLabel: 'Mark speaker changes with ‘-’',
     speakerDashesDesc:
-      'Adds ‘-’ at the start of a subtitle line when the speaker changes (no names). About 86% accurate, so roughly 1 in 7 marks may be wrong. Adds about 7–8 minutes of CPU time per hour of audio. Turning it on the first time downloads about 276 MB from the official sources, verified by hash.',
+      'Adds ‘-’ at the start of a subtitle line when the speaker changes (no names). Adds about 7–8 minutes of CPU time per hour of audio. Turning it on the first time downloads about 290 MB from the official sources, verified by hash.',
     speakerDashesUnsupported: 'Available on Windows (64-bit) only',
     speakerDashesDownloading: 'Downloading speaker detection files…',
     autoRetryLabel: 'Auto-retry failed items',
@@ -1647,7 +1647,7 @@ const I18N = {
       '[music]、(applause)、♪ のような音の説明字幕を削除します。行全体が音の説明のときだけ削除し、会話中の括弧はそのまま残します。',
     speakerDashesLabel: '話者が変わったら「-」を表示',
     speakerDashesDesc:
-      '話し手が変わった字幕行の先頭に「-」を付けます（名前は付けません）。精度は約86%で、7行に1行ほど誤ることがあります。音声1時間あたりCPU時間が7〜8分ほど増えます。初めてオンにすると公式配布元から約276MBをダウンロードし、ハッシュで検証します。',
+      '話し手が変わった字幕行の先頭に「-」を付けます（名前は付けません）。音声1時間あたりCPU時間が7〜8分ほど増えます。初めてオンにすると公式配布元から約290MBをダウンロードし、ハッシュで検証します。',
     speakerDashesUnsupported: 'Windows（64ビット）でのみ利用できます',
     speakerDashesDownloading: '話者判別ファイルをダウンロード中…',
     autoRetryLabel: '失敗した項目を自動再試行',
@@ -2445,7 +2445,7 @@ const I18N = {
     removeSDHDesc: '删除 [music]、(applause)、♪ 等声音描述字幕。仅当整行为声音描述时才删除，对白中间的括号保持不变。',
     speakerDashesLabel: '说话人变化时显示“-”',
     speakerDashesDesc:
-      '当说话人变化时，在字幕行开头加上“-”（不显示姓名）。准确率约 86%，大约每 7 行可能错 1 行。每小时音频约多耗 7–8 分钟 CPU 时间。首次开启时会从官方发布源下载约 276 MB，并用哈希校验。',
+      '当说话人变化时，在字幕行开头加上“-”（不显示姓名）。每小时音频约多耗 7–8 分钟 CPU 时间。首次开启时会从官方发布源下载约 290 MB，并用哈希校验。',
     speakerDashesUnsupported: '仅支持 Windows（64 位）',
     speakerDashesDownloading: '正在下载说话人识别文件…',
     autoRetryLabel: '自动重试失败项目',
@@ -3225,7 +3225,7 @@ const I18N = {
       'Usuwa linie opisujące dźwięki, np. [music], (applause), ♪. Usuwa napis tylko, gdy cała linia to opis dźwięku; nawiasy w prawdziwym dialogu pozostają nietknięte.',
     speakerDashesLabel: 'Oznaczaj zmianę mówcy znakiem „-”',
     speakerDashesDesc:
-      'Dodaje „-” na początku linii napisów, gdy zmienia się mówca (bez imion). Trafność ok. 86%, więc mniej więcej co 7. oznaczenie może być błędne. Dodaje ok. 7–8 minut czasu CPU na godzinę dźwięku. Przy pierwszym włączeniu pobiera ok. 276 MB z oficjalnych źródeł, weryfikowanych sumą kontrolną.',
+      'Dodaje „-” na początku linii napisów, gdy zmienia się mówca (bez imion). Dodaje ok. 7–8 minut czasu CPU na godzinę dźwięku. Przy pierwszym włączeniu pobiera ok. 290 MB z oficjalnych źródeł, weryfikowanych sumą kontrolną.',
     speakerDashesUnsupported: 'Dostępne tylko w systemie Windows (64-bitowym)',
     speakerDashesDownloading: 'Pobieranie plików rozpoznawania mówców…',
     autoRetryLabel: 'Automatycznie ponawiaj nieudane elementy',

@@ -27,7 +27,7 @@ Twórz napisy SRT z filmów i nagrań na swoim komputerze. Do rozpoznawania mowy
 - Obsługiwane są m.in. filmy MP4, MKV i WebM oraz nagrania MP3, M4A, FLAC i WAV. Możesz też tłumaczyć gotowe pliki SRT.
 - Tłumaczenie offline z Hy-MT3 po pobraniu modelu lub silniki online z własnymi kluczami, jeśli są wymagane.
 - Odzyskiwanie pominiętej mowy w Windows, także cichej lub na tle muzyki.
-- W Windows x64 w sekcji **Ustawienia → Transkrypcja** możesz włączyć oznaczanie zmiany mówcy znakiem `-` bez podawania imion. Ta eksperymentalna funkcja przy pierwszym użyciu pobiera ok. 276 MB.
+- W Windows x64 w sekcji **Ustawienia → Transkrypcja** możesz włączyć oznaczanie zmiany mówcy znakiem `-` bez podawania imion. Ta eksperymentalna funkcja przy pierwszym użyciu pobiera ok. 290 MB.
 - Naturalny podział napisów; koreański, japoński i chiński bez końcowej kropki (wielokropki, `?` i `!` pozostają).
 - Automatyczne pobieranie modeli, kolejka, postęp na żywo i lokalna historia.
 - Modele naprawy synchronizacji, automatyczne aktualizacje i opcjonalne anonimowe statystyki.
@@ -64,7 +64,7 @@ Nie musisz pobierać wszystkich modeli. Do napisów w oryginale wystarczy jeden 
 | ------------------------------- | ------: |
 | Windows x64 ZIP (2.6.0)         | 0.26 GB |
 | Pakiet GPU NVIDIA (jednorazowo) | 0.97 GB |
-| Zmiany mówcy (Windows x64)      |  276 MB |
+| Zmiany mówcy (Windows x64)      |  290 MB |
 
 W trybie automatycznym aplikacja najpierw próbuje użyć GPU. W trakcie pobierania pakietu NVIDIA Whisper i tłumaczenie lokalne mogą korzystać z Vulkan lub CPU.
 

@@ -484,7 +484,7 @@ async function toggleSpeakerDashes(checkbox) {
     return;
   }
   if (!state.installed) {
-    if (!(await uiConfirm(d.speakerDashesLabel, `${d.confirmDownloadModel} (276 MB)`, d.modelDownloadBtn))) {
+    if (!(await uiConfirm(d.speakerDashesLabel, `${d.confirmDownloadModel} (290 MB)`, d.modelDownloadBtn))) {
       checkbox.checked = false;
       return;
     }
