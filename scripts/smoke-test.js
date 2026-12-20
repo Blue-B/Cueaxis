@@ -3831,13 +3831,19 @@ async function runModelResumeDiskSpace() {
     const noted = JSON.parse(fs.readFileSync(path.join(root, 'verified-translation-models.json'), 'utf8'))[dest];
     const destStat = fs.statSync(dest);
     assert.strictEqual(noted, `${destStat.size}:${destStat.mtimeMs}:${model.sha256}`);
+    // With size and time unchanged nothing is read, so not even a stopped signal ends the check.
+    const stop = new AbortController();
+    stop.abort(new Error('ABORTED: fixture stop'));
+    await localTranslator.ensureModelIntegrity(model.id, stop.signal);
     fs.truncateSync(dest, valid.length - 1);
     assert.strictEqual(localTranslator.isModelInstalled(model.id), false, 'truncated model must not be installed');
     // Same size, wrong content: installed by size, so only the load-time hash can catch it.
     fs.writeFileSync(dest, Buffer.alloc(valid.length, 0x78));
+    // A replaced model file has a later time. This rewrite comes a few ms after the verified write, and on Windows the
+    // file clock often has not ticked by then (it ticks every 0.5 to 15.6 ms): the time stayed the same, the file
+    // counted as already checked, and the assertion below failed with nothing rejected. So the later time is set here.
+    fs.utimesSync(dest, destStat.atime, new Date(destStat.mtimeMs + 2000));
     assert.strictEqual(localTranslator.isModelInstalled(model.id), true);
-    const stop = new AbortController();
-    stop.abort(new Error('ABORTED: fixture stop'));
     await assert.rejects(() => localTranslator.ensureModelIntegrity(model.id, stop.signal), /ABORTED: fixture stop/);
     assert.ok(fs.existsSync(dest), 'a stopped hash must not judge or remove the file');
     await assert.rejects(() => localTranslator.ensureModelIntegrity(model.id), /LOCAL_MODEL_INTEGRITY/);
