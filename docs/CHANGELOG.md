@@ -2,6 +2,23 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.6.4] - 2026-12-20
+
+The Whisper engine moves from whisper.cpp 1.9.1 to 1.9.6, which makes transcription through Vulkan faster, and speaker change marks find more of the changes. NVIDIA users download the acceleration pack again once (about 1 GB). Users of 2.6.0 still need to download this version by hand once.
+
+### Changed
+
+- **whisper.cpp v1.9.1 to v1.9.6** for the Whisper models, on CUDA, Vulkan and CPU. Vulkan is faster: on the test PC (RTX 2060 run through Vulkan) a 12-minute video took 18 seconds instead of 47, most of it saved in the step that finds where speech is. CUDA is not faster (18.0 to 19.3 seconds for the same video). Recognition is at the same level in our check of 120 sentences in Korean, Japanese, Chinese and English; one Korean sentence now writes a date in words instead of digits.
+- **The NVIDIA acceleration pack is downloaded again once:** the pack holds a file of the Whisper engine, so after this update the app downloads the pack for the new engine (about 1 GB), the way it does on a first install. Until it is ready, jobs run on Vulkan or the CPU. The old pack is removed once the new one works.
+- **The Vulkan build of whisper.cpp** is now made with the compiler the official Windows builds use and ships the Visual C++ runtime files it needs, as the earlier build shipped its own runtime. The Windows zip is about 9 MB smaller.
+- **Speaker change marks find more changes:** the setting that decides how different two voices must be was tuned on 33 public recordings with known speakers (English meetings and broadcasts, 517 speaker changes between subtitle lines). With the engine installed until now, 89% of the changes get a mark instead of 72%, with 92% of the marks in the right place (94% before). Other languages were not measured.
+- **sherpa-onnx v2.0.1 to v2.0.4** for speaker change marks, for new installs (290 MB to download instead of 276 MB). On the same recordings it marks 82% of the changes with 96% of the marks right. An engine installed by an earlier version keeps working and nothing is downloaded again.
+- **The accuracy figure is gone from the description of the speaker change setting:** how many marks are right depends on the recording.
+
+### Removed
+
+- **Monthly engine check (`engine-update-check.yml`):** it had failed on every run since September. whisper.cpp attaches its Windows builds to build-number releases since v1.9.3, and an engine update needs more than the one version line the workflow could change (asset hashes, the Vulkan build, the NVIDIA pack). Engine updates are checked by hand: real transcription, exit codes and subtitle timing, antivirus scans.
+
 ## [2.6.3] - 2026-12-20
 
 Cohere Transcribe 2 no longer skips stretches of speech (reported for Japanese), speaker change marks can be installed again, and a Gemini key lists new models such as Gemini Helium. Users of 2.6.0 still need to download this version by hand once.
