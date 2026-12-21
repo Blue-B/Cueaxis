@@ -1968,6 +1968,15 @@ async function run() {
       const line = new DataTransfer();
       doc.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: line }));
       r.tripleClickCopiesOneLine = line.getData('text/plain').trim() === 'first';
+      // A selection dragged from the last line into the placeholder rows copies the line without their "…".
+      const rest = [...doc.querySelectorAll('.cue-skeleton')].pop();
+      range.setStart(doc.querySelector('.cue[data-index="3"] .cue-text'), 0);
+      range.setEnd(rest, rest.childNodes.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      const last = new DataTransfer();
+      doc.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: last }));
+      r.placeholdersAreNotCopied = last.getData('text/plain').trim() === 'a second time';
       getSelection().removeAllRanges();
       navigator.clipboard.writeText = write;
       // Emptying the search shows the whole list at the line that was found, not at its end.

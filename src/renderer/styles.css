@@ -3140,6 +3140,10 @@ textarea:focus-visible {
 .cue-skeleton .cue-time::after {
   display: none;
 }
+/* Placeholder rows hold nothing to copy: a selection dragged into them leaves out their "…". */
+.cue-skeleton {
+  user-select: none;
+}
 
 /* ---- Confetti ---- */
 .confetti {
