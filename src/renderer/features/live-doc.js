@@ -296,8 +296,12 @@ function formatStamp(seconds) {
 
 // A cue's text; every place that holds the search text is a <mark>.
 function _fillText(el, text) {
-  const lower = text.toLowerCase();
-  if (!_liveDocQuery || lower.length !== text.length || !lower.includes(_liveDocQuery)) {
+  let lower = text.toLowerCase();
+  // A character that lower-casing makes longer (Turkish İ) stays as it is, so places in both strings line up.
+  if (lower.length !== text.length) {
+    lower = [...text].map((c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join('');
+  }
+  if (!_liveDocQuery || !lower.includes(_liveDocQuery)) {
     el.textContent = text;
     return;
   }

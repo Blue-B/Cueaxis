@@ -167,6 +167,18 @@ async function run() {
     parts.map((part) => (typeof part === 'string' ? part : `<${part.tag}>${part.textContent}`)),
     ['', '<mark>Rain', ' before noon']
   );
+  const marked = (text) =>
+    _cueRow({ start: 0, end: 1, text, tr: '' }, 0, file.live, false).children[2].children[0].children.map((part) =>
+      typeof part === 'string' ? part : `<${part.tag}>${part.textContent}`
+    );
+  // A character that lower-casing makes longer (Turkish İ) does not keep the rest of the line from being marked.
+  liveDocSetQuery('VE');
+  assert.deepStrictEqual(marked('İstanbul ve Ankara'), ['İstanbul ', '<mark>ve', ' Ankara']);
+  // HTML and regular expression characters are searched as plain text and never become markup.
+  liveDocSetQuery('<b>');
+  assert.deepStrictEqual(marked('a <b>bold</b>'), ['a ', '<mark><b>', 'bold</b>']);
+  liveDocSetQuery('.*');
+  assert.deepStrictEqual(marked('x.*y.z'), ['x', '<mark>.*', 'y.z']);
   // A search that finds nothing says so.
   liveDocSetQuery('no such words');
   assert.deepStrictEqual(matching(), []);
