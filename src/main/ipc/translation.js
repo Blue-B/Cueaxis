@@ -13,6 +13,7 @@ const {
 const localTranslator = require('../services/local-translator');
 const { decodeSrtText } = require('../services/srt-cleanup');
 const { isFatalTranslationError } = require('../services/translator');
+const usageStats = require('../services/usage-stats');
 const TARGET_LANG_RE = /^[a-z]{2,8}$/i;
 // Source and target languages offered in the app. Only these are taken for a language suffix in an input name.
 const APP_LANGS = new Set('ko en ja zh es fr de it pt ru hu ar pl uk tr fa'.split(' '));
@@ -290,6 +291,10 @@ function registerTranslationHandlers(ipcMain, translator) {
           }
           const target = swap ? path.join(path.dirname(filePath), `.wst-${randomUUID()}.srt`) : destination.path;
           let result;
+          // For the usage numbers: the line count and start of the translating stage (after reading and cleanup). A
+          // local model that is not installed yet would count its download, so that run is not measured.
+          const measured = method !== 'local' || localTranslator.isModelInstalled(translator.localModelId);
+          let work = null;
           try {
             result = await translator.translateSRTFile(
               filePath,
@@ -297,6 +302,8 @@ function registerTranslationHandlers(ipcMain, translator) {
               method,
               lang,
               (progress) => {
+                if (!work && progress?.stage === 'translating' && progress.total > 0)
+                  work = { lines: progress.total, startedAt: Date.now() };
                 const within = progress?.total ? progress.current / progress.total : 0;
                 send({
                   stage: progress?.stage || 'translating',
@@ -313,6 +320,12 @@ function registerTranslationHandlers(ipcMain, translator) {
               { policy: swap ? 'overwrite' : destination.policy }
             );
             if (translator._aborted) throw new Error('ABORTED: Translation stopped by user');
+            if (measured && work)
+              usageStats.recordTranslation(usageStats.statsDir(translator), {
+                method,
+                lines: work.lines,
+                workSec: (Date.now() - work.startedAt) / 1000,
+              });
             if (translator.untranslatedLines > 0) untranslatedLines[lang] = translator.untranslatedLines;
             if (translator.alreadyInTargetLanguage) unchangedLangs.push(lang);
             sourceEncoding = translator.sourceEncoding || sourceEncoding;

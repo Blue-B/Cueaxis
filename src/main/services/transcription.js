@@ -752,6 +752,9 @@ let naturalSegmentation = true;
 let speakerDashes = false;
 // 지금 파일에서 whisper가 처음 감지한 언어(자동 감지 때 원문 자막 파일 이름 video.<lang>.srt에 쓴다). 모르면 null.
 let detectedLanguage = null;
+// The run of the current file for the anonymous usage numbers: the device that really ran it, the audio length and when
+// the engine work began (after any model download). device stays null until an engine starts.
+let lastRun = { device: null, audioSec: 0, startedAt: 0 };
 
 // Windows는 이름만 준 실행 파일을 현재 폴더에서 먼저 찾는다. System32 사본이 있으면 절대 경로로 쓰고,
 // 없으면(구형 NVIDIA 드라이버의 NVSMI 폴더 등) 기존처럼 PATH 검색에 맡긴다.
@@ -3167,6 +3170,7 @@ async function runFasterWhisperExtraction(
       throw isUserStopped ? new Error('Stopped by user') : error;
     }
   );
+  lastRun.startedAt = Date.now();
   const outputDir = path.join(getSafeTempDir(), `fw_out_${Date.now()}`);
   fs.mkdirSync(getFasterWhisperModelsDir(), { recursive: true });
 
@@ -3311,6 +3315,7 @@ async function runFasterWhisperExtraction(
       const attempt = attempts[ai];
       try {
         await runOnce(attempt);
+        lastRun = { ...lastRun, device: attempt.useGpu ? 'cuda' : 'cpu', audioSec: durationSec };
         lastErr = null;
         break;
       } catch (e) {
@@ -3640,6 +3645,7 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       throw isUserStopped ? new Error('Stopped by user') : error;
     }
   );
+  lastRun.startedAt = Date.now();
   const outputDir = path.join(getSafeTempDir(), `cohere_out_${Date.now()}`);
   fs.mkdirSync(outputDir, { recursive: true });
   const outBase = path.join(outputDir, 'out');
@@ -3714,6 +3720,7 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
     fs.writeFileSync(finalSrtPath, cues.length ? cuesToSrt(cues) : '', 'utf8');
     // Only a run that produced its subtitles is measured; a stopped or failed one never gets here.
     cohereSpeed.recordRun(app.getPath('userData'), model, finishedRun.useGpu, durationSec, finishedRun.workSec);
+    lastRun = { ...lastRun, device: finishedRun.useGpu ? 'vulkan' : 'cpu', audioSec: durationSec }; // Vulkan build
     sendExtractionProgress(100);
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });
@@ -3781,6 +3788,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
     async function runExtraction() {
       console.log(`[START] Processing: ${path.basename(filePath)}`);
       detectedLanguage = null;
+      lastRun = { device: null, audioSec: 0, startedAt: Date.now() };
       // isUserStopped는 배치 루프(extract-subtitles) 시작에서 한 번만 초기화한다.
       // 여기서 매 파일마다 false로 리셋하면 파일 간 10초 대기 창에 stop을 눌러도
       // 다음 파일이 진행되는 문제(P1-3)가 생긴다.
@@ -3985,6 +3993,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
       let mediaDurationSec = 0; // 단일 파일 경로의 타임아웃 스케일링에도 사용
       try {
         mediaDurationSec = await getMediaDuration(wavPath);
+        lastRun = { ...lastRun, device: chosenDevice, audioSec: mediaDurationSec };
         if (mediaDurationSec > SEGMENT_DURATION + 60) {
           // 31분 이상이면 분할
           segments = await splitAudioToSegments(wavPath, mediaDurationSec);
@@ -4873,6 +4882,7 @@ module.exports = {
   getModelsStorage,
   parseNvidiaSmiGpus,
   getDetectedLanguage: () => detectedLanguage,
+  getLastRun: () => lastRun,
   getGpuStatus,
   warmGpuInfo,
   warmGpuProbes,

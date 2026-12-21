@@ -4440,6 +4440,11 @@ async function runCohereProgressKeepsMoving() {
     assert.strictEqual(slow.sent.at(-1), 100);
     // The speed lands in the user data folder (the portable-data folder when that is in use).
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(speedFile, 'utf8')), { 'cohere-2:gpu': [0.15] });
+    // The usage numbers get the device that ran it (the GPU build is Vulkan) and the audio length.
+    assert.deepStrictEqual(
+      { device: slow.sandbox.state.lastRun.device, audioSec: slow.sandbox.state.lastRun.audioSec },
+      { device: 'vulkan', audioSec }
+    );
 
     // Second run of the same length: the bar runs evenly to the end.
     const measured = await start();
@@ -4834,7 +4839,7 @@ function sandboxMainFunction(name, stubs) {
   });
   return vm.runInContext(
     `let isUserStopped = false; let detectedLanguage = null; let currentProcess = null; let speakerDashes = false;
-     let _gpuWarningShown = false;
+     let _gpuWarningShown = false; let lastRun = { device: null, audioSec: 0, startedAt: 0 };
      ${grab('clipLanguage')}
      ${grab(name)}
      ({
@@ -4843,6 +4848,7 @@ function sandboxMainFunction(name, stubs) {
          stop: () => { isUserStopped = true; },
          get stopped() { return isUserStopped; },
          set detectedLanguage(value) { detectedLanguage = value; },
+         get lastRun() { return lastRun; },
        },
      });`,
     context

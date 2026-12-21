@@ -375,6 +375,11 @@ const I18N = {
     usageStatsSentModels:
       '쓰는 음성 인식 모델, 번역 방식(이 PC, DeepL, OpenAI, Gemini, Claude, 직접 추가, MyMemory, 안 씀)과 이 PC 번역 모델',
     usageStatsSentJobs: '지난번 이후 성공한 작업 수와 실패 이유의 짧은 코드별 횟수',
+    usageStatsSentTranscriptions:
+      '음성 인식 작업마다(하루 최대 20개): 실제로 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간(5분 미만, 5~30분, 30~90분, 90분 이상), 오디오 1초를 처리하는 데 걸린 초',
+    usageStatsSentTranslations:
+      '번역 작업마다(하루 최대 20개): 번역 방식, 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초',
+    usageStatsSentEstimates: '예상 시간이 실제와 얼마나 맞았는지(10%, 25%, 50% 안, 그 밖) 음성 인식과 번역별 횟수',
     usageStatsNever: '보내지 않는 것: 파일 이름, 경로, 자막, API 키, 클라우드 모델 이름, 프롬프트.',
     usageStatsIpOff:
       'IP 주소는 저장하지 않고, 남용을 막는 데 쓰는 되돌릴 수 없는 값만 이틀 동안 보관해요. 꺼도 업데이트 확인은 그대로 돼요. 그때는 통계 서버를 거치지 않고 GitHub에 직접 물어봐요.',
@@ -1200,6 +1205,12 @@ const I18N = {
     usageStatsSentModels:
       'The speech model in use, the translation method (local, DeepL, OpenAI, Gemini, Claude, custom, MyMemory, none) and the local translation model',
     usageStatsSentJobs: 'How many jobs succeeded since the last check, and how often each short failure code occurred',
+    usageStatsSentTranscriptions:
+      'For each transcription (up to 20 a day): the model it really used, the device that ran it (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range (under 5 min, 5-30, 30-90, 90+) and the seconds it took per second of audio',
+    usageStatsSentTranslations:
+      'For each translation (up to 20 a day): the translation method, the subtitle line count range (under 100, 100-500, 500-2000, 2000+) and the seconds it took per line',
+    usageStatsSentEstimates:
+      'How often the time estimate was within 10%, 25%, 50% or further off, for transcription and translation',
     usageStatsNever: 'Never sent: file names, paths, subtitles, API keys, cloud model names or prompts.',
     usageStatsIpOff:
       'IP addresses are not stored: only a value that cannot be turned back into the address is kept for two days, to prevent abuse. Turning this off does not stop update checks: the app then asks GitHub directly instead of the stats server.',
@@ -2035,6 +2046,12 @@ const I18N = {
     usageStatsSentModels:
       '使用中の音声認識モデル、翻訳方式(ローカル、DeepL、OpenAI、Gemini、Claude、追加、MyMemory、なし)とローカル翻訳モデル',
     usageStatsSentJobs: '前回から成功した作業数と、失敗理由の短いコードごとの回数',
+    usageStatsSentTranscriptions:
+      '音声認識の作業ごと(1日最大20件): 実際に使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分(5分未満、5~30分、30~90分、90分以上)、音声1秒あたりの処理秒数',
+    usageStatsSentTranslations:
+      '翻訳の作業ごと(1日最大20件): 翻訳方式、字幕の行数の区分(100行未満、100~500、500~2000、2000以上)、1行あたりの秒数',
+    usageStatsSentEstimates:
+      '予想時間が実際とどれだけ合ったか(10%、25%、50% 以内、それ以上)の、音声認識と翻訳ごとの回数',
     usageStatsNever: '送らないもの: ファイル名、パス、字幕、API キー、クラウドモデル名、プロンプト。',
     usageStatsIpOff:
       'IP アドレスは保存せず、不正利用を防ぐための元に戻せない値だけを2日間保管します。オフにしてもアップデートの確認は続きます。その場合は統計サーバーを通さず GitHub に直接問い合わせます。',
@@ -2843,6 +2860,11 @@ const I18N = {
     usageStatsSentModels:
       '使用的语音识别模型、翻译方式(本地、DeepL、OpenAI、Gemini、Claude、自定义、MyMemory、不翻译)和本地翻译模型',
     usageStatsSentJobs: '自上次以来成功的任务数，以及各失败原因短代码的次数',
+    usageStatsSentTranscriptions:
+      '每次语音识别(每天最多 20 次)：实际使用的模型、运行的设备(CUDA、Vulkan、CPU)、所说语言设置、音频时长档位(5 分钟以下、5-30、30-90、90 以上)，以及每秒音频所用的秒数',
+    usageStatsSentTranslations:
+      '每次翻译(每天最多 20 次)：翻译方式、字幕行数档位(100 行以下、100-500、500-2000、2000 以上)，以及每行所用的秒数',
+    usageStatsSentEstimates: '预计时间与实际相符的程度(10%、25%、50% 以内或更多)，按语音识别和翻译分别计数',
     usageStatsNever: '从不发送：文件名、路径、字幕、API 密钥、云端模型名称、提示词。',
     usageStatsIpOff:
       '不保存 IP 地址，只保留一个用于防止滥用、无法还原的值，保存两天。关闭后仍会检查更新，此时不经过统计服务器，直接向 GitHub 查询。',
@@ -3665,6 +3687,12 @@ const I18N = {
     usageStatsSentModels:
       'używany model rozpoznawania mowy, sposób tłumaczenia (lokalny, DeepL, OpenAI, Gemini, Claude, własny, MyMemory, brak) i lokalny model tłumaczenia',
     usageStatsSentJobs: 'liczbę udanych zadań od ostatniego razu oraz liczbę wystąpień każdego krótkiego kodu błędu',
+    usageStatsSentTranscriptions:
+      'dla każdej transkrypcji (do 20 dziennie): model faktycznie użyty, urządzenie, które ją wykonało (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku (poniżej 5 min, 5-30, 30-90, 90+) i liczbę sekund pracy na sekundę dźwięku',
+    usageStatsSentTranslations:
+      'dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia, przedział liczby linii napisów (poniżej 100, 100-500, 500-2000, 2000+) i liczbę sekund na linię',
+    usageStatsSentEstimates:
+      'jak często szacowany czas mieścił się w 10%, 25%, 50% lub odbiegał bardziej, osobno dla transkrypcji i tłumaczenia',
     usageStatsNever:
       'Nigdy nie są wysyłane: nazwy plików, ścieżki, napisy, klucze API, nazwy modeli w chmurze ani podpowiedzi.',
     usageStatsIpOff:

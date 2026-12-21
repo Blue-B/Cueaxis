@@ -100,7 +100,7 @@ function run() {
     assert.ok(!JSON.stringify(fields).includes('gpt-secret'), 'no cloud model name');
     assert.ok(!('vram' in fields), 'graphics memory only for NVIDIA');
     commit();
-    assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {} });
+    assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {} });
     assert.strictEqual(usage.collect(dir, {}, 0x10de, true, 5.99).fields.vram, '6', 'a 6 GB card reads 5.99');
 
     assert.strictEqual(usage.gpuClass(0x10de, false), 'nvidia');
@@ -128,7 +128,61 @@ function run() {
       null,
     ]);
     runJobFailureCodes(dir);
-    console.log('[UsageStats] counters, memory steps, id classes, failure codes and no personal or cloud fields (ok)');
+    console.log('[UsageStats] failure codes (ok)');
+
+    // Per-job entries: every part from a fixed pattern, buckets, 2 significant digits, at most 20 a day.
+    const tr = (run) =>
+      usage.recordTranscription(dir, { model: 'large-v3-turbo', device: 'cuda', language: 'ja', ...run });
+    tr({ audioSec: 120, workSec: 9.876 }); // 0.0823 -> 0.082, under 5 min
+    tr({ audioSec: 600, workSec: 1234, device: 'vulkan', language: 'auto' }); // 2.056 -> 2.1
+    tr({ audioSec: 3600, workSec: 360, device: 'cpu', language: 'EN' }); // 0.1, 30-90 min, language lower-cased
+    tr({ audioSec: 5400, workSec: 500000 }); // 92.59 -> 93, 90 min and over
+    for (const bad of [
+      { model: 'C:\\Users\\me\\movie', audioSec: 60, workSec: 6 },
+      { model: 'gpt-4o:secret', audioSec: 60, workSec: 6 },
+      { device: 'NVIDIA GeForce RTX 4090', audioSec: 60, workSec: 6 },
+      { device: 'cuda:0', audioSec: 60, workSec: 6 },
+      { language: 'english', audioSec: 60, workSec: 6 },
+      { language: 'zh-TW', audioSec: 60, workSec: 6 },
+      { audioSec: 0, workSec: 6 },
+      { audioSec: 60, workSec: 0 },
+      { audioSec: 60, workSec: Infinity },
+      { audioSec: 1, workSec: 1e6 }, // 1000000 does not fit the speed pattern
+    ])
+      tr(bad);
+    usage.recordTranslation(dir, { method: 'chatgpt', lines: 99, workSec: 31.4 }); // 0.317 -> 0.32
+    usage.recordTranslation(dir, { method: 'custom:my-secret-endpoint', lines: 100, workSec: 4 });
+    usage.recordTranslation(dir, { method: 'local', lines: 1999, workSec: 2500 }); // 1.25 -> 1.3 (toPrecision)
+    usage.recordTranslation(dir, { method: 'deepl', lines: 2000, workSec: 100 });
+    usage.recordTranslation(dir, { method: 'none', lines: 50, workSec: 5 });
+    usage.recordTranslation(dir, { method: 'unknown-engine', lines: 50, workSec: 5 });
+    usage.recordTranslation(dir, { method: 'gemini', lines: 0, workSec: 5 });
+    for (const bucket of ['tr-w10', 'tr-w10', 'tl-over', 'tl-w25', 'tr-w5', 'xx-w10', 'tr-w10 ', '../tr-w10', null]) {
+      usage.recordEstimate(dir, bucket);
+    }
+    usage.recordEstimate(null, 'tr-w10'); // no folder: nothing, no throw
+    const runs = usage.collect(dir, {}, 0, false).fields;
+    assert.strictEqual(
+      runs.tr,
+      'large-v3-turbo:cuda:ja:lt5m:0.082,large-v3-turbo:vulkan:auto:5-30m:2.1,large-v3-turbo:cpu:en:30-90m:0.1,large-v3-turbo:cuda:ja:ge90m:93'
+    );
+    assert.strictEqual(runs.tl, 'openai:lt100:0.32,custom:100-500:0.04,local:500-2000:1.3,deepl:ge2000:0.05');
+    assert.strictEqual(runs.est, 'tr-w10:2,tl-over:1,tl-w25:1');
+    assert.ok(!/secret|Users|RTX/.test(JSON.stringify(runs)), 'no path, endpoint or GPU name');
+    for (let index = 0; index < 30; index++) tr({ audioSec: 60, workSec: 6 });
+    usage.recordJob(dir, { ok: true }); // other counters keep the entries
+    const capped = usage.readCounters(dir);
+    assert.strictEqual(capped.tr.length, 20, 'at most 20 transcriptions a day');
+    assert.strictEqual(usage.collect(dir, {}, 0, false).fields.tr.split(',').length, 20);
+    assert.deepStrictEqual(
+      [0.0823, 0.995, 1, 1.25, 12.34, 123.4, 99999, 0.0001234, 0.00001234, 0, -1, NaN].map(usage.twoDigits),
+      ['0.082', '0.99', '1', '1.3', '12', '120', null, '0.00012', null, null, null, null],
+      'two significant digits; what does not fit the speed pattern is left out'
+    );
+    usage.collect(dir, {}, 0, false).commit();
+    assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {} }, 'reset after ping');
+    console.log('[UsageStats] counters, memory steps, id classes and no personal or cloud fields (ok)');
+    console.log('[UsageStats] per-job entries: patterns, buckets, 2 significant digits, 20-entry cap, estimates (ok)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

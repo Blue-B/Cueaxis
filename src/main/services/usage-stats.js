@@ -2,7 +2,14 @@
 // What is collected, exactly: the GPU vendor class (nvidia, amd, intel, none) and, for NVIDIA, its graphics memory
 // rounded down to a size step, the speech model id, the translation engine (local, deepl, openai, gemini, claude,
 // custom, mymemory, none) and the local model id, how many jobs succeeded since the last ping, and how many failed
-// per friendly error code. Never: file names, paths, subtitle text, API keys, cloud model names or prompts.
+// per friendly error code. Per finished transcription (at most 20 per day, the rest dropped): the speech model id it
+// ran with, the device that ran it (cuda, vulkan, cpu), the spoken-language setting (a 2-3 letter code or auto), the
+// audio length bucket (under 5, 5-30, 30-90, 90+ minutes) and the work seconds per audio second to 2 significant
+// digits. Per finished translation (same cap): the engine kind as above, the subtitle line count bucket (under 100,
+// 100-500, 500-2000, 2000+) and the seconds per line to 2 significant digits. How often the time estimate was within
+// 10, 25, 50 % or over, per transcription and translation. All of it only as counts and entries in the one daily row.
+// Never: file names, paths, subtitle or audio content, video titles, API keys, cloud model names, prompts, exact GPU
+// model names, OS user names, IP addresses or the time of a single job.
 const fs = require('fs');
 const path = require('path');
 const { writeFileAtomic } = require('./file-safety');
@@ -14,15 +21,31 @@ const ENGINES = { chatgpt: 'openai', openai: 'openai' };
 // models fit without narrowing down the card.
 const VRAM_STEPS = [48, 32, 24, 20, 16, 12, 10, 8, 6, 4, 2];
 
+// The parts of the per-job entries; the worker checks the same patterns (infra/update-worker/src/index.js).
+const MODEL_ID = /^[a-z0-9][a-z0-9.-]{0,39}$/;
+const DEVICE = /^(cuda|vulkan|cpu)$/;
+const SPOKEN_LANG = /^([a-z]{2,3}|auto)$/;
+const TR_ENGINE = /^(local|deepl|openai|gemini|claude|custom|mymemory)$/;
+const SPEED = /^\d{1,5}(\.\d{1,5})?$/;
+const ESTIMATE_BUCKET = /^(tr|tl)-(w10|w25|w50|over)$/;
+const MAX_RUNS = 20; // entries of each kind per day; later ones are dropped
+
 function emptyCounters() {
-  return { ok: 0, codes: {} };
+  return { ok: 0, codes: {}, tr: [], tl: [], est: {} };
 }
 
 function readCounters(dir) {
   try {
     const data = JSON.parse(fs.readFileSync(path.join(dir, COUNTERS_FILE), 'utf8'));
-    const codes = data.codes && typeof data.codes === 'object' ? data.codes : {};
-    return { ok: Number(data.ok) || 0, codes };
+    const object = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+    const list = (value) => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []);
+    return {
+      ok: Number(data.ok) || 0,
+      codes: object(data.codes),
+      tr: list(data.tr),
+      tl: list(data.tl),
+      est: object(data.est),
+    };
   } catch (_error) {
     return emptyCounters();
   }
@@ -33,11 +56,20 @@ function vramStep(gb) {
   return VRAM_STEPS.find((step) => Math.round(gb) >= step) || null;
 }
 
-// One finished job: ok, or the short error code when it failed.
-function recordJob(dir, { ok, code }) {
+function updateCounters(dir, change) {
   if (!dir) return;
   try {
     const counters = readCounters(dir);
+    change(counters);
+    writeFileAtomic(path.join(dir, COUNTERS_FILE), JSON.stringify(counters));
+  } catch (_error) {
+    /* statistics must never break a job */
+  }
+}
+
+// One finished job: ok, or the short error code when it failed.
+function recordJob(dir, { ok, code }) {
+  updateCounters(dir, (counters) => {
     if (ok) counters.ok++;
     else {
       // Only the shapes of the app's friendly error codes (ENOENT, ERR_NETWORK, NO_DIALOGUE, 429, ...) are counted;
@@ -45,11 +77,65 @@ function recordJob(dir, { ok, code }) {
       const key = /^(E[A-Z]{3,15}|ERR_[A-Z_]{1,18}|[A-Z]{3,10}_[A-Z_]{3,12}|\d{3}|unknown)$/.test(String(code))
         ? String(code)
         : 'unknown';
-      if (key) counters.codes[key] = (counters.codes[key] || 0) + 1;
+      counters.codes[key] = (counters.codes[key] || 0) + 1;
     }
-    writeFileAtomic(path.join(dir, COUNTERS_FILE), JSON.stringify(counters));
+  });
+}
+
+// Two significant digits as plain text (0.043, 1.5, 23, 230), or null when it does not fit SPEED.
+function twoDigits(value) {
+  if (!(value > 0) || !Number.isFinite(value)) return null;
+  const text = String(Number(value.toPrecision(2)));
+  return SPEED.test(text) ? text : null;
+}
+
+function audioBucket(seconds) {
+  const minutes = seconds / 60;
+  return minutes < 5 ? 'lt5m' : minutes < 30 ? '5-30m' : minutes < 90 ? '30-90m' : 'ge90m';
+}
+
+function linesBucket(lines) {
+  return lines < 100 ? 'lt100' : lines < 500 ? '100-500' : lines < 2000 ? '500-2000' : 'ge2000';
+}
+
+// Adds one 'a:b:c' entry unless the day already has MAX_RUNS of this kind.
+function addRun(dir, kind, parts) {
+  updateCounters(dir, (counters) => {
+    if (counters[kind].length < MAX_RUNS) counters[kind].push(parts.join(':'));
+  });
+}
+
+// One finished transcription: the model and device it really ran with, the spoken-language setting, and its speed.
+function recordTranscription(dir, { model, device, language, audioSec, workSec }) {
+  const lang = String(language || 'auto').toLowerCase();
+  const speed = twoDigits(workSec / audioSec);
+  if (!MODEL_ID.test(model || '') || !DEVICE.test(device || '') || !SPOKEN_LANG.test(lang) || !speed) return;
+  addRun(dir, 'tr', [model, device, lang, audioBucket(audioSec), speed]);
+}
+
+// One finished translation: the engine kind (translationEngine), how many subtitle lines and the seconds per line.
+function recordTranslation(dir, { method, lines, workSec }) {
+  const engine = translationEngine(method);
+  const speed = twoDigits(workSec / lines);
+  if (!TR_ENGINE.test(engine) || !(lines > 0) || !speed) return;
+  addRun(dir, 'tl', [engine, linesBucket(lines), speed]);
+}
+
+// How close a time estimate came: tr-/tl- (transcription, translation) and w10, w25, w50 (within that %) or over.
+function recordEstimate(dir, bucket) {
+  if (!ESTIMATE_BUCKET.test(String(bucket))) return;
+  updateCounters(dir, (counters) => {
+    counters.est[bucket] = (Number(counters.est[bucket]) || 0) + 1;
+  });
+}
+
+// userData while statistics are on, else null: nothing is recorded while they are off.
+function statsDir(translator) {
+  try {
+    if (translator?.loadApiKeys?.()?.usageStats === false) return null;
+    return require('electron').app?.getPath('userData') || null;
   } catch (_error) {
-    /* statistics must never break a job */
+    return null;
   }
 }
 
@@ -84,7 +170,26 @@ function collect(dir, settings, vendorId, hasNvidia, vramGB = null) {
   if (fields.te === 'local' && /^[a-z0-9][a-z0-9.-]{0,39}$/.test(settings.localModelId || ''))
     fields.lm = settings.localModelId;
   if (codes) fields.cat = codes;
+  if (counters.tr.length) fields.tr = counters.tr.slice(0, MAX_RUNS).join(',');
+  if (counters.tl.length) fields.tl = counters.tl.slice(0, MAX_RUNS).join(',');
+  const estimates = Object.entries(counters.est)
+    .filter(([bucket, count]) => ESTIMATE_BUCKET.test(bucket) && Number.isInteger(count) && count > 0)
+    .map(([bucket, count]) => `${bucket}:${count}`)
+    .join(',');
+  if (estimates) fields.est = estimates;
   return { fields, commit: () => writeFileAtomic(path.join(dir, COUNTERS_FILE), JSON.stringify(emptyCounters())) };
 }
 
-module.exports = { recordJob, collect, gpuClass, translationEngine, vramStep, readCounters };
+module.exports = {
+  recordJob,
+  recordTranscription,
+  recordTranslation,
+  recordEstimate,
+  statsDir,
+  collect,
+  gpuClass,
+  translationEngine,
+  vramStep,
+  twoDigits,
+  readCounters,
+};

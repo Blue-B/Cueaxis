@@ -9,6 +9,7 @@ const {
   releaseBatchOutputs,
   writeFileAtomic,
 } = require('../services/file-safety');
+const usageStats = require('../services/usage-stats');
 
 // The media the renderer's queue accepts (queue.js SUPPORTED_EXTENSIONS; a test keeps the two lists equal).
 const MEDIA_EXTENSIONS = new Set([
@@ -84,6 +85,15 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
           device,
           path.join(staging, 'subtitle.srt')
         );
+        const run = transcription.getLastRun?.();
+        if (run?.device)
+          usageStats.recordTranscription(usageStats.statsDir(transcription.translator), {
+            model,
+            device: run.device,
+            language,
+            audioSec: run.audioSec,
+            workSec: (Date.now() - run.startedAt) / 1000,
+          });
         const raw = fs.readFileSync(srtPath, 'utf8');
         // Nothing was heard: no file is written, so an existing subtitle file is never replaced with an empty one.
         if (!raw.trim()) throw new Error('NO_SPEECH: no speech was found in this file');
