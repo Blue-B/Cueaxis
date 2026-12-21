@@ -132,7 +132,7 @@ Linux x64 安装包已内置 whisper.cpp（由 `npm ci` 构建）、FFmpeg 以�
 
 可用 `node scripts/verify-linux-package.js` 校验产物，用 `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage` 在无头环境启动 AppImage。
 
-- **AppImage**：需要 FUSE 2（Ubuntu 24.04 请安装 `libfuse2t64`），或使用 `APPIMAGE_EXTRACT_AND_RUN=1` 启动。
+- **AppImage**：需要 FUSE 2（Ubuntu 24.04 请安装 `libfuse2t64`），或使用 `APPIMAGE_EXTRACT_AND_RUN=1` 启动。系统中还需安装 `libgomp1`（.deb 会将其作为依赖自动安装）。
 - **.deb**：已声明 GTK、GBM、ALSA 和 libsecret 依赖，可用 `sudo apt install ./Cueaxis-<版本>-linux-amd64.deb` 安装。
 
 ### Windows 构建

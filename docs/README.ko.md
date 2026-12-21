@@ -137,7 +137,7 @@ Linux x64 패키지에는 whisper.cpp(`npm ci`가 빌드), FFmpeg, node-llama-cp
 
 패키지는 `node scripts/verify-linux-package.js`로 검사하고, AppImage는 `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage`로 화면 없이 실행해 볼 수 있습니다.
 
-- **AppImage**: FUSE 2가 필요합니다(Ubuntu 24.04에서는 `libfuse2t64` 설치). 없으면 `APPIMAGE_EXTRACT_AND_RUN=1`로 실행하세요.
+- **AppImage**: FUSE 2가 필요합니다(Ubuntu 24.04에서는 `libfuse2t64` 설치). 없으면 `APPIMAGE_EXTRACT_AND_RUN=1`로 실행하세요. 시스템에 `libgomp1`도 설치되어 있어야 합니다(.deb는 의존성으로 함께 설치합니다).
 - **.deb**: GTK, GBM, ALSA, libsecret 의존성이 선언되어 있습니다. `sudo apt install ./Cueaxis-<버전>-linux-amd64.deb`로 설치하세요.
 
 ### Windows 빌드

@@ -137,7 +137,7 @@ The Linux x64 packages bundle whisper.cpp (built by `npm ci`), FFmpeg and the no
 
 Verify the packages with `node scripts/verify-linux-package.js`, and boot the AppImage headlessly with `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage`.
 
-- **AppImage**: requires FUSE 2 (on Ubuntu 24.04 install `libfuse2t64`), or start it with `APPIMAGE_EXTRACT_AND_RUN=1`.
+- **AppImage**: requires FUSE 2 (on Ubuntu 24.04 install `libfuse2t64`), or start it with `APPIMAGE_EXTRACT_AND_RUN=1`. It also needs `libgomp1` installed on the system (the .deb installs it as a dependency).
 - **.deb**: declares its GTK, GBM, ALSA and libsecret dependencies; install it with `sudo apt install ./Cueaxis-<version>-linux-amd64.deb`.
 
 ### Build (Windows)
