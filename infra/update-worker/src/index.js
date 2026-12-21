@@ -23,6 +23,15 @@ const USAGE = {
   ok: /^\d{1,6}$/,
 };
 const FAILURE_LIST = /^[A-Za-z0-9_]{1,24}:\d{1,6}(,[A-Za-z0-9_]{1,24}:\d{1,6}){0,7}$/; // friendly error code : count
+// Per-job entries, at most 20 each: model:device:spoken-language:audio-length:work-seconds-per-audio-second, and
+// engine:line-count:seconds-per-line (speeds to 2 significant digits), plus estimate hits per bucket.
+const SPEED = '\\d{1,5}(\\.\\d{1,5})?';
+const list = (entry, max) => new RegExp(`^${entry}(,${entry}){0,${max - 1}}$`);
+const RUN_LISTS = {
+  tr: list(`[a-z0-9][a-z0-9.-]{0,39}:(cuda|vulkan|cpu):([a-z]{2,3}|auto):(lt5m|5-30m|30-90m|ge90m):${SPEED}`, 20),
+  tl: list(`(local|deepl|openai|gemini|claude|custom|mymemory):(lt100|100-500|500-2000|ge2000):${SPEED}`, 20),
+  est: list('(tr|tl)-(w10|w25|w50|over):\\d{1,6}', 8),
+};
 
 function usageFields(params) {
   const field = (key) => (USAGE[key].test(params[key] || '') ? params[key] : null);
@@ -35,6 +44,7 @@ function usageFields(params) {
     field('lm'),
     number('ok'),
     FAILURE_LIST.test(params.cat || '') ? params.cat : null,
+    ...Object.entries(RUN_LISTS).map(([key, re]) => (re.test(params[key] || '') ? params[key] : null)),
   ];
 }
 const REPORT_MAX_BYTES = 32 * 1024; // the whole request body
@@ -156,13 +166,44 @@ async function handleUpdate(request, url, env, ctx) {
   const day = new Date().toISOString().slice(0, 10);
   if (valid && (await pingAllowed(request, env, day))) {
     const insert = env.DB.prepare(
-      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(params.id, day, params.v, params.lang, ...usageFields(params))
       .run();
     ctx.waitUntil(insert.catch(() => {}));
   }
   return json(release);
+}
+
+// "key:count,key:count" columns of all rows, summed per key.
+function sumCounts(rows, column) {
+  const sums = {};
+  for (const row of rows) {
+    if (row[column] === null) continue;
+    for (const part of String(row[column]).split(',')) {
+      const [key, count] = part.split(':');
+      sums[key] = (sums[key] || 0) + (Number(count) || 0);
+    }
+  }
+  return sums;
+}
+
+// Per-job entries of all rows: per entry without its last part (the speed), how many runs and their median speed.
+function runSummary(rows, column) {
+  const speeds = {};
+  for (const row of rows) {
+    if (row[column] === null) continue;
+    for (const entry of String(row[column]).split(',')) {
+      const cut = entry.lastIndexOf(':');
+      (speeds[entry.slice(0, cut)] ||= []).push(Number(entry.slice(cut + 1)));
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(speeds).map(([key, list]) => {
+      list.sort((a, b) => a - b);
+      return [key, { runs: list.length, medianSpeed: list[Math.floor(list.length / 2)] }];
+    })
+  );
 }
 
 function sameToken(given, expected) {
@@ -200,7 +241,7 @@ async function handleStats(request, url, env) {
       .bind(from, to, from, to)
       .all()
       .then((result) => result.results);
-  const [daily, total, versions, lang, gpu, translation, speechModel, localModel, jobs, failureRows] =
+  const [daily, total, versions, lang, gpu, translation, speechModel, localModel, jobs, failureRows, runRows] =
     await Promise.all([
       query(`SELECT day, COUNT(*) AS installs ${range} GROUP BY day ORDER BY day`),
       query(`SELECT COUNT(DISTINCT install_id) AS installs ${range}`),
@@ -212,14 +253,11 @@ async function handleStats(request, url, env) {
       latestBreakdown('local_model'),
       query(`SELECT SUM(jobs_ok) AS ok ${range}`),
       query(`SELECT failures ${range} AND failures IS NOT NULL`),
+      query(
+        `SELECT transcription_runs, translation_runs, estimate_hits ${range} AND COALESCE(transcription_runs, translation_runs, estimate_hits) IS NOT NULL`
+      ),
     ]);
-  const failures = {};
-  for (const row of failureRows) {
-    for (const part of String(row.failures).split(',')) {
-      const [code, count] = part.split(':');
-      failures[code] = (failures[code] || 0) + (Number(count) || 0);
-    }
-  }
+  const failures = sumCounts(failureRows, 'failures');
   const failed = Object.values(failures).reduce((sum, n) => sum + n, 0);
   return json({
     from,
@@ -233,6 +271,11 @@ async function handleStats(request, url, env) {
     speechModel,
     localModel,
     jobs: { ok: jobs[0]?.ok || 0, failed, failures },
+    // "model:device:spoken-language:audio-length" -> runs and median work seconds per audio second
+    transcriptionRuns: runSummary(runRows, 'transcription_runs'),
+    // "engine:line-count" -> runs and median seconds per subtitle line
+    translationRuns: runSummary(runRows, 'translation_runs'),
+    estimates: sumCounts(runRows, 'estimate_hits'),
   });
 }
 

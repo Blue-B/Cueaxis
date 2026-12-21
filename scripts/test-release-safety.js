@@ -458,10 +458,12 @@ async function runUpdateWorkerTests() {
     // Usage fields: stored when they match the fixed patterns, NULL otherwise; the row never depends on them.
     const second = '4b241101-e2bb-4255-8caf-4136c566a963';
     await get(
-      `/v1/update?v=2.6.0&lang=ko&id=${second}&gpu=nvidia&vram=6&sm=large-v3-turbo&te=local&lm=mt3-1.8b&ok=7&cat=ENOENT:1,network:1`
+      `/v1/update?v=2.6.0&lang=ko&id=${second}&gpu=nvidia&vram=6&sm=large-v3-turbo&te=local&lm=mt3-1.8b&ok=7&cat=ENOENT:1,network:1` +
+        '&tr=large-v3-turbo:cuda:ja:5-30m:0.064,cohere-2:vulkan:auto:ge90m:12&tl=local:100-500:0.36&est=tr-w25:1,tl-over:2'
     );
     await get(
-      `/v1/update?v=2.6.0&lang=ko&id=5b241101-e2bb-4255-8caf-4136c566a964&gpu=C:/Users/me&vram=7&sm=my%20movie.mp4&te=gpt-6.2-sol&ok=-1&cat=secret%20name:1`
+      `/v1/update?v=2.6.0&lang=ko&id=5b241101-e2bb-4255-8caf-4136c566a964&gpu=C:/Users/me&vram=7&sm=my%20movie.mp4&te=gpt-6.2-sol&ok=-1&cat=secret%20name:1` +
+        '&tr=my%20movie:cuda:ja:lt5m:0.1&tl=openai:gpt-4o:0.5&est=tr-w5:1'
     );
     await get(`/v1/update?v=2.6.0&lang=ko&id=6b241101-e2bb-4255-8caf-4136c566a965&gpu=amd&vram=8`);
     await Promise.all(waits);
@@ -473,7 +475,34 @@ async function runUpdateWorkerTests() {
       'mt3-1.8b',
       7,
       'ENOENT:1,network:1',
+      'large-v3-turbo:cuda:ja:5-30m:0.064,cohere-2:vulkan:auto:ge90m:12',
+      'local:100-500:0.36',
+      'tr-w25:1,tl-over:2',
     ]);
+    // Per-job entries: each part from a fixed set or pattern, at most 20 entries, else the whole field is NULL.
+    const entry = 'small:cpu:en:lt5m:1.2';
+    const tooMany = '8b241101-e2bb-4255-8caf-4136c566a967';
+    await get(`/v1/update?v=2.6.0&lang=ko&id=${tooMany}&tr=${Array(21).fill(entry).join(',')}`);
+    for (const [index, bad] of [
+      'small:NVIDIA RTX 4090:en:lt5m:1.2',
+      'small:cpu:english:lt5m:1.2',
+      'small:cpu:en:12m:1.2',
+      'small:cpu:en:lt5m:1e-7',
+      'small:cpu:en:lt5m',
+      `${entry},`,
+    ].entries())
+      await get(
+        `/v1/update?v=2.6.0&lang=ko&id=9b241101-e2bb-4255-8caf-4136c566a96${index}&tr=${encodeURIComponent(bad)}`
+      );
+    await get(
+      `/v1/update?v=2.6.0&lang=ko&id=9b241101-e2bb-4255-8caf-4136c566a970&tr=${Array(20).fill(entry).join(',')}`
+    );
+    await Promise.all(waits);
+    const runsOf = (prefix) => rows.filter((row) => row[0].startsWith(prefix)).map((row) => row[11]);
+    assert.deepStrictEqual(runsOf('8b2'), [null], 'more than 20 entries: NULL');
+    assert.deepStrictEqual(runsOf('9b241101-e2bb-4255-8caf-4136c566a96'), Array(6).fill(null));
+    assert.strictEqual(runsOf('9b241101-e2bb-4255-8caf-4136c566a970')[0].split(',').length, 20);
+    rows.splice(4);
     assert.ok(
       rows[2].slice(4).every((value) => value === null),
       'invalid usage fields are dropped, not stored'
@@ -512,6 +541,9 @@ async function runUpdateWorkerTests() {
       'speechModel',
       'localModel',
       'jobs',
+      'transcriptionRuns',
+      'translationRuns',
+      'estimates',
     ]);
     assert.deepStrictEqual(summary.jobs, { ok: 0, failed: 0, failures: {} });
     assert.ok(
