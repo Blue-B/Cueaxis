@@ -1401,8 +1401,8 @@ function runWindowsWhisperPackageLayout() {
   );
   assert.deepStrictEqual(
     pkg.build.linux.extraResources[0].filter,
-    ['whisper-cli', 'cpu/**', '*.so*'],
-    'Windows filtering must not change Linux whisper-cpp targets'
+    ['whisper-cli', 'whisper-vad-speech-segments', 'cpu/**', '*.so*', 'ggml-silero-*.bin'],
+    'Linux whisper-cpp resources keep the VAD models and speech-segment tool'
   );
 
   const buildDir = process.env.WST_WINDOWS_BUILD_DIR;
