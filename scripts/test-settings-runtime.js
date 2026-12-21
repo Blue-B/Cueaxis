@@ -333,6 +333,19 @@ async function testCleanup() {
   }
   context.configureExtraction({});
   assert.ok(context.getWhisperCppSettings('cpu').includes('-mc'), 'repetition control defaults on');
+  // Sync engine --threads: 4 to 8 by logical CPUs as before, never above the physical cores when they are known.
+  const realOs = context.os;
+  const syncThreads = (logical, physical) => {
+    context.os = { cpus: () => new Array(logical).fill({}) };
+    const args = context.buildFasterWhisperArgs('fixture.wav', '/out', 'en', false, false, null, physical);
+    return Number(args[args.indexOf('--threads') + 1]);
+  };
+  assert.deepStrictEqual(
+    [syncThreads(12, 6), syncThreads(32, 16), syncThreads(8, 4), syncThreads(4, 2), syncThreads(3, 3)],
+    [6, 8, 4, 2, 3]
+  );
+  assert.deepStrictEqual([syncThreads(12, null), syncThreads(2, null)], [8, 4], 'unknown core count: as before');
+  context.os = realOs;
   // The Vulkan build gets -dev only when the probe chose a discrete GPU (vulkanDiscreteDevice); CUDA and CPU never.
   assert.ok(!context.getWhisperCppSettings('vulkan').includes('-dev'));
   vm.runInContext('_vulkanDevice = 1', context);

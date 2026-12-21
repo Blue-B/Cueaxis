@@ -3134,7 +3134,48 @@ async function ensureFasterWhisperAssets(onProgress) {
   }
 }
 
-function buildFasterWhisperArgs(wavPath, outputDir, language, useGpu, lite = false, computeType = null) {
+// Physical CPU cores from one PowerShell query (Node only counts logical CPUs), asked when the sync engine is about to
+// run and kept for the session. Null when it is not Windows or the query fails.
+let _physicalCoreCount;
+async function physicalCoreCount() {
+  if (_physicalCoreCount !== undefined) return _physicalCoreCount;
+  if (process.platform !== 'win32') return (_physicalCoreCount = null);
+  const powershell = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe'
+  );
+  try {
+    const { stdout } = await execFileAsync(
+      powershell,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum',
+      ],
+      { encoding: 'utf8', timeout: 5000, windowsHide: true }
+    );
+    const cores = parseInt(stdout, 10);
+    _physicalCoreCount = cores > 0 ? cores : null;
+  } catch (error) {
+    console.log(`[FasterWhisper] physical core count unknown (${error.message})`);
+    _physicalCoreCount = null;
+  }
+  return _physicalCoreCount;
+}
+
+function buildFasterWhisperArgs(
+  wavPath,
+  outputDir,
+  language,
+  useGpu,
+  lite = false,
+  computeType = null,
+  physicalCores = null
+) {
   const args = [
     wavPath,
     '--model',
@@ -3169,9 +3210,9 @@ function buildFasterWhisperArgs(wavPath, outputDir, language, useGpu, lite = fal
     '--compute_type',
     computeType || (useGpu ? (lite ? 'int8_float16' : 'float16') : 'int8'),
     // CPU 경로일 때만 의미: 이 엔진은 기본 최대 4스레드(--help: "no more than 4")라
-    // 멀티코어 PC에서 절반도 못 쓴다. 물리 코어 수만큼 올린다(최대 8, 과구동 방지).
+    // 멀티코어 PC에서 절반도 못 쓴다. 4~8스레드로 올리되 물리 코어 수(physicalCores, 알 때)는 넘지 않는다.
     '--threads',
-    String(Math.max(4, Math.min(os.cpus().length, 8))),
+    String(Math.min(Math.max(4, Math.min(os.cpus().length, 8)), physicalCores || Infinity)),
     '--print_progress',
     '--beep_off',
   ];
@@ -3249,10 +3290,19 @@ async function runFasterWhisperExtraction(
     );
   }
 
+  const physicalCores = await physicalCoreCount();
   const runOnce = (attempt) =>
     new Promise((resolve, reject) => {
       const useGpu = attempt.useGpu;
-      const args = buildFasterWhisperArgs(wavPath, outputDir, language, useGpu, lite, attempt.computeType);
+      const args = buildFasterWhisperArgs(
+        wavPath,
+        outputDir,
+        language,
+        useGpu,
+        lite,
+        attempt.computeType,
+        physicalCores
+      );
       sendToRenderer(
         'output-update',
         `Starting sync repair extraction (${modeLabel}, ${useGpu ? 'GPU ' + attempt.computeType : 'CPU'}). This mode is for subtitles that do not sync with normal models; English is usually faster with large-v3-turbo.\n`
