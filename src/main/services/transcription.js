@@ -23,6 +23,7 @@ const { downloadVerifiedFile, sha256File } = require('./verified-downloader');
 const { writeFileAtomic } = require('./file-safety');
 const { wordsToCues, cuesToSrt } = require('./word-cues');
 const cohereSpeed = require('./cohere-speed');
+const usageStats = require('./usage-stats');
 const errLogger = require('./error-logger');
 const { modelDir, migrateModelFolders } = require('./data-folder');
 const speakerDiarization = require('./speaker-diarization');
@@ -4676,7 +4677,14 @@ async function downloadModel(modelName, owner) {
   let download = modelDownloadPromises.get(modelName);
   const joined = !!download;
   if (!download) {
-    download = downloadModelFiles(modelName).finally(() => modelDownloadPromises.delete(modelName));
+    download = downloadModelFiles(modelName)
+      .then((result) => {
+        // First-run step for the usage numbers (a cancelled download is neither ok nor failed).
+        if (result?.error !== 'cancelled')
+          usageStats.recordDownload(usageStats.statsDir(translator), 'sm', result?.success ? null : result?.error);
+        return result;
+      })
+      .finally(() => modelDownloadPromises.delete(modelName));
     modelDownloadPromises.set(modelName, download);
   }
   if (owner !== 'job') {

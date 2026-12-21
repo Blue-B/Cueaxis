@@ -100,7 +100,16 @@ function run() {
     assert.ok(!JSON.stringify(fields).includes('gpt-secret'), 'no cloud model name');
     assert.ok(!('vram' in fields), 'graphics memory only for NVIDIA');
     commit();
-    assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {} });
+    assert.deepStrictEqual(usage.readCounters(dir), {
+      ok: 0,
+      codes: {},
+      tr: [],
+      tl: [],
+      est: {},
+      lmf: {},
+      started: 0,
+      dl: {},
+    });
     assert.strictEqual(usage.collect(dir, {}, 0x10de, true, 5.99).fields.vram, '6', 'a 6 GB card reads 5.99');
     assert.strictEqual(usage.collect(dir, {}, 0x10de, true, 16, 12).fields.gfam, 'blackwell', 'RTX 5080: compute 12.0');
     assert.ok(!('gfam' in usage.collect(dir, {}, 0x10de, true, 16, 0).fields), 'unknown compute capability: no family');
@@ -221,15 +230,45 @@ function run() {
     usage.collect(dir, {}, 0, false).commit();
     assert.deepStrictEqual(
       usage.readCounters(dir),
-      { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {} },
+      { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {}, started: 0, dl: {} },
       'reset after ping'
     );
+    // First-run steps: jobs started and downloads, ok or a failure-code shape, never a path or message text.
+    usage.recordJob(dir, { started: true });
+    usage.recordJob(dir, { started: true });
+    usage.recordDownload(dir, 'sm', null);
+    usage.recordDownload(dir, 'sm', 'GGML large-v3-turbo: HTTP 404');
+    usage.recordDownload(dir, 'sm', "ENOSPC: no space left on device, write 'C:\\Users\\me\\EXPORTS\\x'");
+    usage.recordDownload(dir, 'sm', "rename 'C:\\Users\\me\\EXPORTS\\x' failed"); // the folder is not a code
+    usage.recordDownload(dir, 'np', 'PACK_DISK_SPACE');
+    usage.recordDownload(dir, 'lm', new Error('read ECONNRESET'));
+    usage.recordDownload(dir, 'lm', null);
+    usage.recordDownload(dir, 'xx', null);
+    const steps = usage.collect(dir, {}, 0, false);
+    assert.strictEqual(steps.fields.started, '2');
+    assert.strictEqual(
+      steps.fields.dl,
+      'sm-ok:1,sm-404:1,sm-ENOSPC:1,sm-unknown:1,np-PACK_DISK_SPACE:1,lm-ECONNRESET:1,lm-ok:1'
+    );
+    assert.strictEqual(steps.fields.ok, '0', 'a started job is not a finished one');
+    steps.commit();
+    assert.deepStrictEqual(usage.readCounters(dir), {
+      ok: 0,
+      codes: {},
+      tr: [],
+      tl: [],
+      est: {},
+      lmf: {},
+      started: 0,
+      dl: {},
+    });
     console.log('[UsageStats] counters, memory steps, id classes and no personal or cloud fields (ok)');
     console.log('[UsageStats] NVIDIA architecture family from the compute capability, NVIDIA only (ok)');
     console.log('[UsageStats] per-job entries: patterns, buckets, 2 significant digits, 20-entry cap, estimates (ok)');
     console.log(
       '[UsageStats] local translations carry the local model id; LOCAL_MODEL_* failures per local model (ok)'
     );
+    console.log('[UsageStats] first-run steps: jobs started, downloads ok or a failure code, no path (ok)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

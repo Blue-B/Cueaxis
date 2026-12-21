@@ -22,6 +22,7 @@ const USAGE = {
   te: /^(local|deepl|openai|gemini|claude|custom|mymemory|none)$/, // translation engine
   lm: /^[a-z0-9][a-z0-9.-]{0,39}$/, // local translation model id
   ok: /^\d{1,6}$/,
+  started: /^\d{1,6}$/, // jobs started (started minus finished minus failed: stopped or abandoned)
 };
 const FAILURE_LIST = /^[A-Za-z0-9_]{1,24}:\d{1,6}(,[A-Za-z0-9_]{1,24}:\d{1,6}){0,7}$/; // friendly error code : count
 // Per-job entries, at most 20 each: model:device:spoken-language:audio-length:work-seconds-per-audio-second, and
@@ -40,6 +41,8 @@ const RUN_LISTS = {
 };
 // Failed jobs with a LOCAL_MODEL_* code per local model: model:code:count.
 const LOCAL_MODEL_FAILURES = list(`${MODEL_ID}:LOCAL_MODEL_[A-Z_]{1,12}:\\d{1,6}`, 8);
+// First-run downloads (sm speech model, np NVIDIA pack, lm local translation model): step-ok or step-CODE : count.
+const DOWNLOADS = list('(sm|np|lm)-(ok|[A-Za-z0-9_]{1,24}):\\d{1,6}', 12);
 
 function usageFields(params) {
   const field = (key) => (USAGE[key].test(params[key] || '') ? params[key] : null);
@@ -55,6 +58,8 @@ function usageFields(params) {
     ...Object.entries(RUN_LISTS).map(([key, re]) => (re.test(params[key] || '') ? params[key] : null)),
     field('gpu') === 'nvidia' ? field('gfam') : null,
     LOCAL_MODEL_FAILURES.test(params.lmf || '') ? params.lmf : null,
+    DOWNLOADS.test(params.dl || '') ? params.dl : null,
+    number('started'),
   ];
 }
 const REPORT_MAX_BYTES = 32 * 1024; // the whole request body
@@ -176,7 +181,7 @@ async function handleUpdate(request, url, env, ctx) {
   const day = new Date().toISOString().slice(0, 10);
   if (valid && (await pingAllowed(request, env, day))) {
     const insert = env.DB.prepare(
-      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits, gpu_family, local_model_failures) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits, gpu_family, local_model_failures, downloads, jobs_started) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(params.id, day, params.v, params.lang, ...usageFields(params))
       .run();
@@ -262,10 +267,10 @@ async function handleStats(request, url, env) {
       latestBreakdown('translation'),
       latestBreakdown('speech_model'),
       latestBreakdown('local_model'),
-      query(`SELECT SUM(jobs_ok) AS ok ${range}`),
+      query(`SELECT SUM(jobs_ok) AS ok, SUM(jobs_started) AS started ${range}`),
       query(`SELECT failures ${range} AND failures IS NOT NULL`),
       query(
-        `SELECT transcription_runs, translation_runs, estimate_hits, local_model_failures ${range} AND COALESCE(transcription_runs, translation_runs, estimate_hits, local_model_failures) IS NOT NULL`
+        `SELECT transcription_runs, translation_runs, estimate_hits, local_model_failures, downloads ${range} AND COALESCE(transcription_runs, translation_runs, estimate_hits, local_model_failures, downloads) IS NOT NULL`
       ),
     ]);
   const failures = sumCounts(failureRows, 'failures');
@@ -281,7 +286,8 @@ async function handleStats(request, url, env) {
     translation,
     speechModel,
     localModel,
-    jobs: { ok: jobs[0]?.ok || 0, failed, failures },
+    // started counts only from 2.6.5 pings, so started - ok - failed is meaningful within those rows only
+    jobs: { ok: jobs[0]?.ok || 0, failed, failures, started: jobs[0]?.started || 0 },
     // "model:device:spoken-language:audio-length" -> runs and median work seconds per audio second
     transcriptionRuns: runSummary(runRows, 'transcription_runs'),
     // "engine:line-count" (local: "local:model:line-count") -> runs and median seconds per subtitle line
@@ -289,6 +295,8 @@ async function handleStats(request, url, env) {
     estimates: sumCounts(runRows, 'estimate_hits'),
     // "local-model:LOCAL_MODEL_code" -> failed jobs
     localModelFailures: sumCounts(runRows, 'local_model_failures'),
+    // "sm-ok", "np-PACK_NETWORK", "lm-ENOSPC", ... -> downloads (sm speech model, np NVIDIA pack, lm local model)
+    downloads: sumCounts(runRows, 'downloads'),
   });
 }
 

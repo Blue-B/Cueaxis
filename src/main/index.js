@@ -94,6 +94,7 @@ const { registerHistoryHandlers } = require('./ipc/history');
 const { checkForUpdates, rememberUpdateCheck, registerSettingsHandlers } = require('./ipc/settings');
 const appUpdater = require('./services/app-updater');
 const cudaPack = require('./services/cuda-pack');
+const usageStats = require('./services/usage-stats');
 const C = require('../shared/ipc-channels');
 
 // Work that pauses the NVIDIA pack installation: it runs CUDA in this process. Model downloads only use the network
@@ -137,7 +138,20 @@ function cudaPackInstance() {
       hasNvidia: () => transcription.hasNvidiaGpu(),
       testOrigin: devPackOrigin(),
     });
+    let packDownloading = false; // a download started in this run: its outcome is a first-run step in the usage numbers
     cudaPackManager.onStatus((status) => {
+      if (status.state === 'downloading') packDownloading = true;
+      else if (packDownloading && ['active', 'failed', 'disk-space'].includes(status.state)) {
+        packDownloading = false;
+        const failure = `PACK_${String(status.reason || status.state)
+          .toUpperCase()
+          .replace(/-/g, '_')}`;
+        usageStats.recordDownload(
+          usageStats.statsDir(transcription.translator),
+          'np',
+          status.state === 'active' ? null : failure
+        );
+      }
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(C.CUDA_PACK_STATUS, status);
     });
   }

@@ -780,6 +780,12 @@ function setDownloadProgressHandler(cb) {
   _onDownloadProgress = cb;
 }
 
+// Told once per finished model download, with null or the error (not for a cancelled one): the usage numbers.
+let _onDownloadResult = null;
+function setDownloadResultHandler(cb) {
+  _onDownloadResult = cb;
+}
+
 /**
  * Download model with progress callback.
  */
@@ -801,10 +807,21 @@ async function downloadModel(onProgress, signal, modelId = DEFAULT_MODEL_ID) {
     if (!_downloadSubscribers.has(modelId)) _downloadSubscribers.set(modelId, new Set());
     _downloadSubscribers.get(modelId).add(onProgress);
   }
-  _downloadPromises[modelId] = _downloadModelImpl(signal, modelId).finally(() => {
-    delete _downloadPromises[modelId];
-    _downloadSubscribers.delete(modelId);
-  });
+  _downloadPromises[modelId] = _downloadModelImpl(signal, modelId)
+    .then(
+      (value) => {
+        _onDownloadResult?.(null);
+        return value;
+      },
+      (error) => {
+        if (!signal?.aborted) _onDownloadResult?.(error);
+        throw error;
+      }
+    )
+    .finally(() => {
+      delete _downloadPromises[modelId];
+      _downloadSubscribers.delete(modelId);
+    });
   // The owner waits for the transfer itself to settle. Returning early on its abort
   // would let an immediate retry attach to the still-cancelling shared promise.
   return await _downloadPromises[modelId];
@@ -1893,6 +1910,7 @@ module.exports = {
   abortTranslation,
   unloadModel,
   setDownloadProgressHandler,
+  setDownloadResultHandler,
   ensureModelIntegrity,
   trustVerifiedModelFiles,
 };

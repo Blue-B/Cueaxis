@@ -8,7 +8,8 @@
 // auto), the audio length bucket (under 5, 5-30, 30-90, 90+ minutes) and the work seconds per audio second to 2
 // significant digits. Per finished translation (same cap): the engine kind as above (for local also the local model
 // id), the subtitle line count bucket (under 100, 100-500, 500-2000, 2000+) and the seconds per line to 2 significant
-// digits. Failed jobs with a LOCAL_MODEL_* code, counted per local model id. How often the time estimate was within
+// digits. Failed jobs with a LOCAL_MODEL_* code, counted per local model id. First-run steps: jobs started, and
+// downloads of a speech model, the NVIDIA pack and a local translation model, each as ok or a short failure code. How often the time estimate was within
 // 10, 25, 50 % or over, per transcription and translation. All of it only as counts and entries in the one daily row.
 // Never: file names, paths, subtitle or audio content, video titles, API keys, cloud model names, prompts, exact GPU
 // model names, OS user names, IP addresses or the time of a single job.
@@ -31,10 +32,14 @@ const TR_ENGINE = /^(local|deepl|openai|gemini|claude|custom|mymemory)$/;
 const SPEED = /^\d{1,5}(\.\d{1,5})?$/;
 const ESTIMATE_BUCKET = /^(tr|tl)-(w10|w25|w50|over)$/;
 const LOCAL_MODEL_CODE = /^LOCAL_MODEL_[A-Z_]{1,12}$/;
+// The shapes of the app's friendly error codes (ENOENT, ERR_NETWORK, NO_DIALOGUE, 429, ...).
+const FAILURE_CODE = /^(E[A-Z]{3,15}|ERR_[A-Z_]{1,18}|[A-Z]{3,10}_[A-Z_]{3,12}|\d{3}|unknown)$/;
+// Download steps: sm speech model, np NVIDIA pack, lm local translation model; then ok or a failure code.
+const DOWNLOAD_KEY = /^(sm|np|lm)-(ok|[A-Za-z0-9_]{1,24})$/;
 const MAX_RUNS = 20; // entries of each kind per day; later ones are dropped
 
 function emptyCounters() {
-  return { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {} };
+  return { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {}, started: 0, dl: {} };
 }
 
 function readCounters(dir) {
@@ -49,6 +54,8 @@ function readCounters(dir) {
       tl: list(data.tl),
       est: object(data.est),
       lmf: object(data.lmf),
+      started: Number(data.started) || 0,
+      dl: object(data.dl),
     };
   } catch (_error) {
     return emptyCounters();
@@ -89,23 +96,39 @@ function updateCounters(dir, change) {
   }
 }
 
-// One finished job: ok, or the short error code when it failed. localModel: the local translation model last used,
-// kept with LOCAL_MODEL_* failures so they can be told apart per model.
-function recordJob(dir, { ok, code, localModel }) {
+// One job started (started: true), or finished: ok, or the short error code when it failed. localModel: the local
+// translation model last used, kept with LOCAL_MODEL_* failures so they can be told apart per model.
+function recordJob(dir, { ok, code, localModel, started }) {
   updateCounters(dir, (counters) => {
-    if (ok) counters.ok++;
+    if (started) counters.started++;
+    else if (ok) counters.ok++;
     else {
-      // Only the shapes of the app's friendly error codes (ENOENT, ERR_NETWORK, NO_DIALOGUE, 429, ...) are counted;
-      // anything else, however it looks, is "unknown" so no text from a message can ride along.
-      const key = /^(E[A-Z]{3,15}|ERR_[A-Z_]{1,18}|[A-Z]{3,10}_[A-Z_]{3,12}|\d{3}|unknown)$/.test(String(code))
-        ? String(code)
-        : 'unknown';
+      // Only the shapes of the friendly error codes are counted; anything else, however it looks, is "unknown" so no
+      // text from a message can ride along.
+      const key = FAILURE_CODE.test(String(code)) ? String(code) : 'unknown';
       counters.codes[key] = (counters.codes[key] || 0) + 1;
       if (LOCAL_MODEL_CODE.test(String(code)) && MODEL_ID.test(localModel || '')) {
         const model = `${localModel}:${code}`;
         counters.lmf[model] = (Number(counters.lmf[model]) || 0) + 1;
       }
     }
+  });
+}
+
+// One finished download of a first-run step (sm, np, lm): ok without an error, else the first word of the error
+// message that has a failure code shape (unknown when none has). Only the part before any quote or slash is read, so
+// a folder name in a path cannot be taken for a code. A cancelled download is not passed here.
+function recordDownload(dir, step, error) {
+  const code = error
+    ? String(error)
+        .split(/['"\\/]/)[0]
+        .split(/[^A-Za-z0-9_]+/)
+        .find((word) => word !== 'unknown' && FAILURE_CODE.test(word)) || 'unknown'
+    : 'ok';
+  const key = `${step}-${code}`;
+  if (!DOWNLOAD_KEY.test(key)) return;
+  updateCounters(dir, (counters) => {
+    counters.dl[key] = (Number(counters.dl[key]) || 0) + 1;
   });
 }
 
@@ -214,11 +237,19 @@ function collect(dir, settings, vendorId, hasNvidia, vramGB = null, computeCap =
     .map(([key, count]) => `${key}:${count}`)
     .join(',');
   if (localModelFailures) fields.lmf = localModelFailures;
+  const downloads = Object.entries(counters.dl)
+    .filter(([key, count]) => DOWNLOAD_KEY.test(key) && Number.isInteger(count) && count > 0)
+    .slice(0, 12)
+    .map(([key, count]) => `${key}:${count}`)
+    .join(',');
+  if (downloads) fields.dl = downloads;
+  if (counters.started) fields.started = String(counters.started);
   return { fields, commit: () => writeFileAtomic(path.join(dir, COUNTERS_FILE), JSON.stringify(emptyCounters())) };
 }
 
 module.exports = {
   recordJob,
+  recordDownload,
   recordTranscription,
   recordTranslation,
   recordEstimate,

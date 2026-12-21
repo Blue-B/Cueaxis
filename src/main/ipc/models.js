@@ -1,6 +1,7 @@
 const fs = require('fs');
 const C = require('../../shared/ipc-channels');
 const localTranslator = require('../services/local-translator');
+const usageStats = require('../services/usage-stats');
 const { openPathSafely } = require('./files');
 
 const localDownloadAborts = new Map();
@@ -12,6 +13,9 @@ function registerModelHandlers(ipcMain, transcription, mainWindowProvider) {
     const window = getMainWindow();
     if (window && !window.isDestroyed()) window.webContents.send(C.LOCAL_MODEL_PROGRESS, progress);
   });
+  localTranslator.setDownloadResultHandler((error) =>
+    usageStats.recordDownload(usageStats.statsDir(transcription.translator), 'lm', error?.message || error)
+  );
 
   ipcMain.handle(C.CHECK_MODEL_STATUS, () => transcription.checkModelStatus());
   ipcMain.handle(C.DOWNLOAD_MODEL, (_event, modelName, owner) => transcription.downloadModel(modelName, owner));

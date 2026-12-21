@@ -244,6 +244,7 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
       ok: !!result.ok,
       code: typeof result.code === 'string' ? result.code : '',
       localModel: translator.localModelId,
+      started: result.started === true,
     });
     return true;
   });

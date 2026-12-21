@@ -337,6 +337,7 @@
   "usageStatsSentGpuFamily": "NVIDIA라면 그래픽카드 세대(예: 40 계열은 Ada, 50 계열은 Blackwell). 정확한 모델 이름은 보내지 않아요",
   "usageStatsSentModels": "쓰는 음성 인식 모델, 번역 방식(이 PC, DeepL, OpenAI, Gemini, Claude, 직접 추가, MyMemory, 안 씀)과 이 PC 번역 모델",
   "usageStatsSentJobs": "지난번 이후 성공한 작업 수와 실패 이유의 짧은 코드별 횟수(이 PC 번역 모델을 불러오지 못한 실패는 어느 모델이었는지도)",
+  "usageStatsSentSteps": "처음 쓸 때의 단계별 횟수: 시작한 작업 수, 음성 인식 모델, NVIDIA 가속 부품, 이 PC 번역 모델 내려받기의 성공과 실패 이유의 짧은 코드",
   "usageStatsSentTranscriptions": "음성 인식 작업마다(하루 최대 20개): 실제로 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간(5분 미만, 5~30분, 30~90분, 90분 이상), 오디오 1초를 처리하는 데 걸린 초",
   "usageStatsSentTranslations": "번역 작업마다(하루 최대 20개): 번역 방식(이 PC 번역이면 그 모델도), 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초",
   "usageStatsSentEstimates": "예상 시간이 실제와 얼마나 맞았는지(10%, 25%, 50% 안, 그 밖) 음성 인식과 번역별 횟수",

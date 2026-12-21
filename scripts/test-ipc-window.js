@@ -89,6 +89,7 @@ async function runIpcWindowTests() {
         '../services/local-translator': {
           DEFAULT_MODEL_ID: 'mt3-7b-q6',
           setDownloadProgressHandler() {},
+          setDownloadResultHandler() {},
           isModelInstalled: () => false,
           async downloadModel(progress) {
             closeDuring();
@@ -113,6 +114,7 @@ async function runIpcWindowTests() {
     './files': {},
     '../services/local-translator': {
       setDownloadProgressHandler() {},
+      setDownloadResultHandler() {},
       isModelInstalled: () => false,
       downloadModel(_progress, signal, id) {
         return new Promise((resolve, reject) => {
