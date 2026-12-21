@@ -2,6 +2,35 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.6.5] - 2026-12-21
+
+The subtitle list on the processing view can be searched, copied and folded, problems reported in #88 to #95 are fixed, and the Windows download is about 32 MB smaller. Linux packages (AppImage, .deb) can be built from source.
+
+### Added
+
+- **Search in the subtitle list (#93):** the list on the processing view has a header with a search field. Only the lines that hold the typed text stay, with the text marked and the number of matches next to the field; translations are searched too, and lines that arrive during a search are matched as well. Emptying the field shows the whole list again at the line that was in view.
+- **Copy subtitle lines (#93):** “Copy all” copies every line of the file, or the lines a search leaves. A right-click menu and Ctrl+C copy the selected lines. Copied lines are plain text, `[start → end] text`, with a translation on the line below.
+- **The subtitle list folds (#93):** a click on its title folds the list away and the Activity log takes the room.
+- **A sentence before the first line (#93):** until speech recognition delivers its first line, one sentence says that subtitles will appear here. Grey placeholder rows stood there before and looked like lines on their way while the audio was still being converted.
+- **Linux x64 packages (#96):** `npm run build-linux` builds an AppImage and a .deb with whisper.cpp (CPU), the tool and models of the missed-speech check, FFmpeg and the node-llama-cpp CPU and Vulkan backends. `scripts/verify-linux-package.js` checks their contents and `scripts/smoke-linux-app.sh` starts a packaged build and waits for its window. Setting `WHISPER_PORTABLE_BUILD=1` before `npm ci` compiles whisper.cpp without `-march=native`. Contributed by @gyy147852qq-boop.
+
+### Changed
+
+- **The Windows download is about 32 MB smaller:** the audio length is read with the bundled FFmpeg, so `ffprobe.exe` is no longer shipped. Electron's WebGPU shader compiler (`dxcompiler.dll`, `dxil.dll`) and `SDL2.dll` and `parakeet.dll` of whisper.cpp tools that are not shipped are left out too.
+- **The translation prompt field is hidden on the DeepL tab (#88):** DeepL never reads the prompt, and under its tab the field looked like a DeepL setting. It shows under the other providers as before. A tone setting for DeepL was not added: formality exists only for some target languages and means different things in each.
+- **Platform-specific packaging excludes** moved from the shared `build.files` list into the `win`, `mac` and `linux` lists, so the Linux package can include the files the Windows package leaves out. The Windows package holds the same files as before.
+
+### Fixed
+
+- **Cohere: the progress bar stood still for minutes on slower devices (#89).** The estimate now follows the speed measured on the device, and the bar keeps moving.
+- **Long files: the shorter wording survived at a cut, and 1 ms cues were left there (#90).** Where a line is heard on both sides of a cut, the longer wording is kept, and a cue that the overlap clamp shortened to nothing is removed.
+- **Translating into the language the subtitles already are in failed when the spoken language was “Auto” (#91).** When every line comes back unchanged, the text is in the script of the target language, no spoken language is known and the engine does translate a check sentence, the subtitles are saved unchanged.
+- **Runs of commas from speech recognition (“아,,,,,,,,”) were sent to the translator and came back as “Ah,,,,,,” (#92).** A run is one comma, for every engine and in the saved file.
+- **A DeepL Free key without `:fx` only said “Authorization failure” (#94).** The key test and a failed translation now say that a DeepL Free key needs the `:fx` ending.
+- **`npm test` stopped at the model integrity check on Windows (#95)** when the rewritten test file kept its modification time.
+
+Thanks to @ThorstenWessel for the reports #88 to #95.
+
 ## [2.6.4] - 2026-12-20
 
 The Whisper engine moves from whisper.cpp 1.9.1 to 1.9.6, which makes transcription through Vulkan faster, and speaker change marks find more of the changes. NVIDIA users download the acceleration pack again once (about 1 GB). Users of 2.6.0 still need to download this version by hand once.
