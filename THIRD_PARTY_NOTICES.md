@@ -42,7 +42,7 @@ Japanese and Chinese text uses the system fonts (Yu Gothic UI, Microsoft YaHei U
 | axios          | 1.21.0  | MIT                                                      |
 | deepl-node     | 1.29.0  | MIT                                                      |
 | ffmpeg-static  | 5.3.0   | GPL-3.0-or-later (bundles FFmpeg build)                  |
-| node-llama-cpp | 3.22.3  | MIT (LLM inference backend)                              |
+| node-llama-cpp | 3.22.4  | MIT (LLM inference backend)                              |
 | electron       | 43.8.7  | MIT (runtime; Chromium/Node.js under their own licenses) |
 
 ## Notes

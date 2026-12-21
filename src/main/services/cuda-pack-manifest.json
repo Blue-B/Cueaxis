@@ -1,5 +1,5 @@
 {
-  "packVersion": "cuda-wc1.9.6-nlc3.22.3-cu12",
+  "packVersion": "cuda-wc1.9.6-nlc3.22.4-cu12",
   "files": [
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda-ext/bins/win-x64-cuda/fallback/cudart64_12.dll",
@@ -8,8 +8,8 @@
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda-ext/bins/win-x64-cuda/fallback/ggml-cuda.dll",
-      "size": 408544768,
-      "sha256": "2ffefac00fd36789ca176f0fb5e92bbc27a4304bdf80a9bf2a8d4e1c522ef606"
+      "size": 315759104,
+      "sha256": "bae0e3214ed09228a5e0802a32c51f7128d9ed0e40cc1348f00863eb2564900f"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda-ext/dist/index.js",
@@ -19,12 +19,12 @@
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda-ext/package.json",
       "size": 811,
-      "sha256": "e54cfe305606171fc59b7db40c2a22532f2d9e999075256456b89a9cc827ac8b"
+      "sha256": "f82a4ecec00914169d34e838d60913feb5d8b6d8f8b3207f0c811305b00364d7"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/_nlcBuildMetadata.json",
       "size": 222,
-      "sha256": "2255e98482877caac11a72debef575aaa317b0c32ebc9769ed29c276886fc353"
+      "sha256": "dc1a038c446660afb6f3bef5cd2bed78fae6141b0824c65a3635ea2a6ff7b41d"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/cudart64_12.dll",
@@ -33,78 +33,78 @@
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-base.dll",
-      "size": 1440256,
-      "sha256": "d1100ae7edb6c4069589b81fe5e41f96f8386dc97d7a370cc852984cb85d75cc"
+      "size": 1438720,
+      "sha256": "5f428a0c4a57f6bb88865f11334df5b2497dfb5d731a0cded5783b8cf9c74800"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-alderlake.dll",
-      "size": 1086976,
-      "sha256": "20a7f1bd18b045f8b2d121b6d90257ad4772797bb55e3012283dbd9f1fc4069c"
+      "size": 1096704,
+      "sha256": "e7a5bc081c8b5ccb9d222a63c0ff71602b2948d2b10ea4a4e21e09b646c3d4f7"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-cannonlake.dll",
-      "size": 1192448,
-      "sha256": "86efd336d142af34d44774850af834db9b9e65c04cef46ee69aa532c8b080560"
+      "size": 1216000,
+      "sha256": "cc32b6d423d1096f855f2c558a7fb7c04f177a82ea0ea38a0cafd3eba5ff855d"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-cascadelake.dll",
-      "size": 1195008,
-      "sha256": "8115950d95e5ee7cf6c01380f1643440fd950113ddb8731f6e03169bb99e5be1"
+      "size": 1217536,
+      "sha256": "bdda9a6be77ff27ee84ec5a3137c4c1c8273bfcead142f8a44f4bddbf3c760a9"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-haswell.dll",
-      "size": 1088512,
-      "sha256": "64760adefb05be29334f776ad7c4f3384b5e86c3d0a0cec709c178b913558b68"
+      "size": 1098240,
+      "sha256": "c0292d6f3cf886008f3f5fce768c1a34f6eea351201e6c30a93beaebcdb67b5e"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-icelake.dll",
-      "size": 1195008,
-      "sha256": "7fd4272f0750f8b83fbc98251f0d2f7c9e127754ef91e63ab3833e4e57a091ab"
+      "size": 1217536,
+      "sha256": "ea29652086284b80d4af0679c135f64441efb77595f3a5460185747efa5e916f"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-sandybridge.dll",
-      "size": 1092608,
-      "sha256": "b10017d9a5adbb0eb68440b123204cf536bd82934699e2d4548d45776b5e0862"
+      "size": 1079296,
+      "sha256": "7fae351e94fb8bc937a31e4ec06d1961297f69af61e68c840ffe03b8988a6d59"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-skylakex.dll",
-      "size": 1192448,
-      "sha256": "340e7cfb5eab26a49fd4ced523d5e7d9887301ad42bcb3bbd4eca6195badbb6a"
+      "size": 1216000,
+      "sha256": "8d7a443e3aee8475414c3e49bd3a746859c2ef13f079e0555735ce7843742ee7"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-sse42.dll",
-      "size": 858624,
-      "sha256": "40f316f46588ddbf7b2fb9b346af5f315cf3fc1b8fe8eacb62d97cb3849437a9"
+      "size": 846336,
+      "sha256": "04928f6eaee77ff6b69e7231ac80fb9f76d90e774739372ee224406f6296a7af"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cpu-x64.dll",
-      "size": 859136,
-      "sha256": "e200c1a1779ea748bdd3b08815f412cb324ce5a0faa4ce91cceadf6ccba6cc90"
+      "size": 847872,
+      "sha256": "0c91b0dbe4cb5233787c3623f128a2d9a80ec938089e0dfac66971b4a2b4f69c"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml-cuda.dll",
-      "size": 158879232,
-      "sha256": "1b1960a874783be762b46889df83b3043ce4e9afe33502ce4b5b3c194e3d416c"
+      "size": 168844800,
+      "sha256": "8044918cab78197762bc3465963c850c1870fef3b4d664a47be535a952ecc831"
     },
     {
-      "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml.cuda.v0.9.0.dll",
+      "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/ggml.cuda.v1.0.0.dll",
       "size": 156672,
-      "sha256": "86dd6fc05e3f3a8fed6e2eda942bd217f53104287caf0de758b60a86126f1c57"
+      "sha256": "fed5913378f08ffcbf5e1a40b04e5c2bbb324bb88558f060de98878ff2ff3771"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/llama-addon.node",
-      "size": 1001984,
-      "sha256": "9aa0efc057a64951c9ba564aeacde8a43fe8ee30d57a6cae14354ed54bebe6a7"
+      "size": 1002496,
+      "sha256": "75c07cc19f24241fddfabe8a9b08694b114ac7b91458be4e940e8ec9e4150de0"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/llama-common.dll",
-      "size": 8876544,
-      "sha256": "3f5701ca92c612026aeff1ca8e3a1caa8d6981725820876b31de88ce15ff6557"
+      "size": 9133056,
+      "sha256": "2c633a31f4b222db4594c775d6f68ebe0932c4cb204ac6f1833acbc6ccbd0063"
     },
     {
-      "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/llama.cuda.v0.9.0.dll",
-      "size": 8701440,
-      "sha256": "a9ea77a97f396189d9739809a534644044576fcddbc83a604a2f6c46ebff0d9c"
+      "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/bins/win-x64-cuda/llama.cuda.v1.0.0.dll",
+      "size": 8738816,
+      "sha256": "58e4bb35ddb2eed8a05489a8589d3a639e0e267ec49373b759d5a2c62146d1b4"
     },
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/dist/index.js",
@@ -114,7 +114,7 @@
     {
       "path": "app.asar.unpacked/node_modules/@node-llama-cpp/win-x64-cuda/package.json",
       "size": 763,
-      "sha256": "7b50f9521600f40f7b85c63e96a057132b502c3af46a6107757d954f5255b1d2"
+      "sha256": "16306263cca6b2e362db0e6ab2e439d8b764639193f0d515bdd8841ff960ccda"
     },
     {
       "path": "whisper-cpp/cublas64_12.dll",

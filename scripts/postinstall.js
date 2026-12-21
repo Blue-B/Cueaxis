@@ -790,7 +790,7 @@ function ensureLlamaBinaries() {
     return [];
   }
   // Read version from main node-llama-cpp
-  let version = '3.22.3';
+  let version = '3.22.4';
   try {
     const main = require(path.join(root, 'node_modules', 'node-llama-cpp', 'package.json'));
     version = main.version || version;

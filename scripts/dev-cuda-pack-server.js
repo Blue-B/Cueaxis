@@ -7,7 +7,7 @@
 //   node scripts/dev-cuda-pack-server.js <root> [port]     (default port 8765)
 //
 // <root>/<release>/Cueaxis-cuda-pack-<packVersion>.zip and the same name with ".sha256" are served with
-// Range support, e.g. <root>/v2.6.4/... (the release tag in src/main/services/cuda-pack-layout.js).
+// Range support, e.g. <root>/v2.6.5/... (the release tag in src/main/services/cuda-pack-layout.js).
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
