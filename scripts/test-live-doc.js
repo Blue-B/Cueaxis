@@ -174,6 +174,10 @@ async function run() {
   // A character that lower-casing makes longer (Turkish İ) does not keep the rest of the line from being marked.
   liveDocSetQuery('VE');
   assert.deepStrictEqual(marked('İstanbul ve Ankara'), ['İstanbul ', '<mark>ve', ' Ankara']);
+  // A search for such a character finds its lines and marks it there.
+  liveDocSetQuery('İSTANBUL');
+  assert.strictEqual(_matchingIndexes({ cues: [{ text: 'İstanbul ve Ankara', tr: '' }] }).length, 1);
+  assert.deepStrictEqual(marked('İstanbul ve Ankara'), ['', '<mark>İstanbul', ' ve Ankara']);
   // HTML and regular expression characters are searched as plain text and never become markup.
   liveDocSetQuery('<b>');
   assert.deepStrictEqual(marked('a <b>bold</b>'), ['a ', '<mark><b>', 'bold</b>']);

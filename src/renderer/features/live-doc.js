@@ -70,10 +70,16 @@ function _liveOf(file) {
 let _liveDocQuery = '';
 let _liveDocReveal = -1; // the line the next draw scrolls to
 
+// Lower case for comparing, of the same length as the text: a character that lower-casing makes longer (Turkish İ)
+// stays as it is, so a place found in the result is the same place in the text.
+function _lower(text) {
+  const lower = text.toLowerCase();
+  if (lower.length === text.length) return lower;
+  return [...text].map((c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join('');
+}
+
 function liveDocSetQuery(text) {
-  const query = String(text || '')
-    .trim()
-    .toLowerCase();
+  const query = _lower(String(text || '').trim());
   if (query === _liveDocQuery) return;
   // Emptying the search shows the whole list again at the result that was in view, so the lines around it can be read.
   if (!query) _liveDocReveal = _topShownIndex();
@@ -97,7 +103,7 @@ function _topShownIndex() {
 }
 
 function _cueMatches(cue) {
-  return cue.text.toLowerCase().includes(_liveDocQuery) || (cue.tr || '').toLowerCase().includes(_liveDocQuery);
+  return _lower(cue.text).includes(_liveDocQuery) || _lower(cue.tr || '').includes(_liveDocQuery);
 }
 
 // The numbers of the lines the search leaves: all of them while the search field is empty.
@@ -297,11 +303,7 @@ function formatStamp(seconds) {
 
 // A cue's text; every place that holds the search text is a <mark>.
 function _fillText(el, text) {
-  let lower = text.toLowerCase();
-  // A character that lower-casing makes longer (Turkish İ) stays as it is, so places in both strings line up.
-  if (lower.length !== text.length) {
-    lower = [...text].map((c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join('');
-  }
+  const lower = _lower(text);
   if (!_liveDocQuery || !lower.includes(_liveDocQuery)) {
     el.textContent = text;
     return;
