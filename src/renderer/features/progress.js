@@ -26,8 +26,12 @@ function setTimeLeft(ms) {
     return;
   }
   _timeLeftEndsAt = Date.now() + ms;
-  // Count down between progress reports, which can be a minute apart.
-  _timeLeftTimer ??= setInterval(() => updateProgress(lastProgress, targetText), 5000);
+  // Count down between progress reports, which can be a minute apart. A run's last report can carry 0: the timer
+  // stops once no file is worked on, or it would redraw the finished view (a selection, an opened Details) every 5 s.
+  _timeLeftTimer ??= setInterval(() => {
+    if (!['processing', 'translating'].includes(fileQueue[currentProcessingIndex]?.status)) return setTimeLeft(null);
+    updateProgress(lastProgress, targetText);
+  }, 5000);
 }
 
 // The text for the file being worked on, '' when there is none.

@@ -2018,6 +2018,28 @@ async function run() {
         doc.querySelector('.cue.is-current')?.dataset.index === '1' &&
         !!doc.querySelector('.cue-tr.is-pending');
       getSelection().removeAllRanges();
+      // A run whose last report carries timeLeftMs 0 (the sync engine, measured Cohere, Whisper on the CPU): after the
+      // batch the time-left timer stops instead of drawing the finished view again every 5 s (a selection stays).
+      setTimeLeft(null);
+      let timeLeftTick = null;
+      const setIntervalBefore = window.setInterval;
+      window.setInterval = (fn, ms) => ((timeLeftTick = fn), setIntervalBefore(fn, ms));
+      setTimeLeft(0);
+      window.setInterval = setIntervalBefore;
+      file.status = 'completed';
+      Object.assign(file.live, { phase: 'done', final: true });
+      isProcessing = false;
+      currentProcessingIndex = -1;
+      renderRunView();
+      await frame();
+      pick.setStart(doc.querySelector('.cue[data-index="0"] .cue-text'), 0);
+      pick.setEnd(doc.querySelector('.cue[data-index="1"] .cue-text'), 1);
+      getSelection().removeAllRanges();
+      getSelection().addRange(pick);
+      timeLeftTick();
+      await frame();
+      r.finishedRunKeepsTheSelection = getSelection().toString().startsWith('first') && _timeLeftTimer === null;
+      getSelection().removeAllRanges();
 
       isProcessing = false;
       currentProcessingIndex = -1;
