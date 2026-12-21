@@ -147,7 +147,7 @@ function recordAccuracy(timeLeft, { userDataDir, statsOn, log }) {
   if (!result) return null;
   console.log(result.line);
   log(`${result.line}\n`);
-  if (statsOn) require('./usage-stats').recordEstimate?.(userDataDir, result.bucket);
+  if (statsOn) require('./usage-stats').recordEstimate(userDataDir, result.bucket);
   return result;
 }
 

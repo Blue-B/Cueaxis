@@ -5,6 +5,7 @@
 // of a finished phase.
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { TimeLeft, AFTER_STEPS_SHARE, recordAccuracy } = require('../src/main/services/time-left');
@@ -124,7 +125,7 @@ function run() {
   assert.strictEqual(bucket(100 * s, 70 * s), 'tl-w50');
   assert.strictEqual(bucket(10 * min, 4 * min), 'tl-over');
   assert.strictEqual(new TimeLeft('translation').finish(0), null, 'no estimate shown: nothing to record');
-  // Logged to the activity log; the usage count only with statistics on (recordEstimate is optional).
+  // Logged to the activity log; the usage count only with statistics on.
   const counted = [];
   const usageStats = require('../src/main/services/usage-stats');
   const saved = usageStats.recordEstimate;
@@ -145,6 +146,21 @@ function run() {
   assert.ok(logged.every((line) => /^\[ETA\] translation estimated .*\n$/.test(line)));
   assert.strictEqual(counted.length, 1);
   assert.strictEqual(counted[0][0], 'dir');
+  // Unmocked: a finished phase that showed an estimate lands in the est field of the daily ping, only with stats on.
+  const statsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-eta-stats-'));
+  console.log = () => {};
+  try {
+    for (const statsOn of [true, false, true]) {
+      t = new TimeLeft('transcription');
+      t.offer(60 * s, Date.now() - 60 * s); // shown 1 min ago as 1 min: within 10 %
+      recordAccuracy(t, { userDataDir: statsDir, statsOn, log: () => {} });
+    }
+    recordAccuracy(new TimeLeft('translation'), { userDataDir: statsDir, statsOn: true, log: () => {} });
+    assert.strictEqual(usageStats.collect(statsDir, {}, 0, false).fields.est, 'tr-w10:2');
+  } finally {
+    console.log = log;
+    fs.rmSync(statsDir, { recursive: true, force: true });
+  }
 
   // The text: whole minutes from 1 minute, then "less than a minute", "almost done" in the last 15 s.
   const source = fs.readFileSync(path.join(__dirname, '../src/renderer/features/progress.js'), 'utf8');
