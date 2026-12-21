@@ -13,6 +13,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **The subtitle list folds (#93):** a click on its title folds the list away and the Activity log takes the room.
 - **A sentence before the first line (#93):** until speech recognition delivers its first line, one sentence says that subtitles will appear here. Grey placeholder rows stood there before and looked like lines on their way while the audio was still being converted.
 - **Linux x64 packages (#96):** `npm run build-linux` builds an AppImage and a .deb with whisper.cpp (CPU), the tool and models of the missed-speech check, FFmpeg and the node-llama-cpp CPU and Vulkan backends. `scripts/verify-linux-package.js` checks their contents and `scripts/smoke-linux-app.sh` starts a packaged build and waits for its window. Setting `WHISPER_PORTABLE_BUILD=1` before `npm ci` compiles whisper.cpp without `-march=native`. The .deb installs `libgomp1`, which whisper.cpp needs; for the AppImage it must be on the system. A packaged Linux app keeps its temporary files in its data folder, since its install folder is read-only. Contributed by @gyy147852qq-boop.
+- **Linux build check on GitHub:** `.github/workflows/linux.yml` builds both Linux packages, checks their contents and starts the AppImage under Xvfb for pull requests to main that touch the app or its packaging, and for version tags. The packages stay with the workflow run for 14 days; they are not attached to the release.
 
 ### Changed
 

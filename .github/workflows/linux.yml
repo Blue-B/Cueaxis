@@ -1,0 +1,100 @@
+name: Linux Build
+
+# Builds the Linux x64 desktop packages (AppImage, .deb), verifies their
+# contents and boots the AppImage under Xvfb. Pull requests touching packaging or
+# app code run the same build that a release tag runs.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux.yml'
+      - 'build/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/**'
+      - 'src/**'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package-linux-x64:
+    name: Package Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning] v4 cache disabled below
+        with:
+          node-version: '22'
+          cache: '' # as in release.yml: a tag build never restores a writable dependency cache
+
+      - name: Install Linux build and runtime dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential cmake xvfb x11-utils \
+            libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libgtk-3-0 libxss1 \
+            libxtst6 libatspi2.0-0 libsecret-1-0 xdg-utils
+
+      # postinstall builds whisper.cpp from source on Linux and downloads the pinned
+      # models/ffmpeg/llama packages. WHISPER_PORTABLE_BUILD disables -march=native
+      # so the CI-built binary runs on CPUs older than the GitHub runner.
+      - name: Install dependencies
+        run: npm ci
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WHISPER_PORTABLE_BUILD: '1'
+
+      - name: Verify whisper.cpp engine
+        run: |
+          test -x whisper-cpp/whisper-cli
+          test ! -e whisper-cpp/install-failed.txt
+          test -f whisper-cpp/ggml-silero-v5.1.2.bin
+          LD_LIBRARY_PATH="$PWD/whisper-cpp" ./whisper-cpp/whisper-cli --help >/dev/null
+
+      - name: Build Linux packages
+        run: npm run build-linux -- --publish never
+
+      - name: Verify package contents
+        run: node scripts/verify-linux-package.js
+
+      - name: Smoke test AppImage under Xvfb
+        run: |
+          xvfb-run --auto-servernum -s "-screen 0 1280x800x24" \
+            bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage
+
+      - name: Write checksums
+        run: |
+          cd dist2
+          sha256sum Cueaxis-*-linux-*.AppImage Cueaxis-*-linux-*.deb > SHA256SUMS-linux-x64.txt
+          cat SHA256SUMS-linux-x64.txt
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cueaxis-linux-x64
+          path: |
+            dist2/Cueaxis-*-linux-*.AppImage
+            dist2/Cueaxis-*-linux-*.deb
+            dist2/SHA256SUMS-linux-x64.txt
+          if-no-files-found: error
+          retention-days: 14
