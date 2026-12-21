@@ -12,6 +12,7 @@ const LIVE_DOC_SEARCH_DELAY_MS = 200;
 let selectedRunIndex = -1; // file shown in the processing view (shell.js changes it)
 let _liveDocRenderedFor = null; // the file object the DOM currently shows
 let _liveDocRenderedCount = 0; // cues of the file drawn so far (all of them, also those pruned off the top)
+let _liveDocRenderedTranslating = false; // the rows were drawn for a translation (with its pending bars)
 let _liveDocFrame = 0;
 
 function _secondsOf(h, m, s, ms) {
@@ -453,8 +454,12 @@ function renderLiveDoc() {
     count.hidden = !_liveDocQuery;
     count.textContent = _liveDocQuery ? `${matching.length}/${live.cues.length}` : '';
   }
+  // While a file is translated only the current line moves: the rows stay, and so does a selection in them.
   const canAppend =
-    _liveDocRenderedFor === file && !translating && !live.final && _liveDocRenderedCount <= live.cues.length;
+    _liveDocRenderedFor === file &&
+    (translating
+      ? _liveDocRenderedTranslating && _liveDocRenderedCount === live.cues.length
+      : !live.final && _liveDocRenderedCount <= live.cues.length);
 
   // The failure note is drawn again below; never keep an older copy when rows are only appended.
   doc.querySelectorAll('.doc-error').forEach((el) => el.remove());
@@ -475,6 +480,7 @@ function renderLiveDoc() {
   }
   _liveDocRenderedFor = file;
   _liveDocRenderedCount = live.cues.length;
+  _liveDocRenderedTranslating = translating;
 
   // The current line: the newest decoded one, or the one being translated.
   const currentIndex = file.status === 'processing' ? live.cues.length - 1 : translating ? live.trIndex : -1;
@@ -505,7 +511,7 @@ function renderLiveDoc() {
     reveal.scrollIntoView({ block: 'center' });
   } else if (follow) {
     scroller.scrollTop = scroller.scrollHeight;
-  } else if (!canAppend && translating) {
+  } else if (translating) {
     doc.querySelector('.cue.is-current')?.scrollIntoView({ block: 'center' });
   }
 }

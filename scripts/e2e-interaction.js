@@ -2000,6 +2000,24 @@ async function run() {
       await frame();
       r.searchOpensTheList = toggle.getAttribute('aria-expanded') === 'true' && lines().join('|') === 'first';
       await type('');
+      // While the file is translated, the current line moves without drawing the rows again: a selection stays.
+      const file = fileQueue[0];
+      file.status = 'translating';
+      Object.assign(file.live, { phase: 'translating', final: true });
+      scheduleLiveDocRender(true);
+      await frame();
+      const pick = document.createRange();
+      pick.setStart(doc.querySelector('.cue[data-index="0"] .cue-text'), 0);
+      pick.setEnd(doc.querySelector('.cue[data-index="1"] .cue-text'), 1);
+      getSelection().removeAllRanges();
+      getSelection().addRange(pick);
+      liveDocTranslationProgress({ stage: 'translating', currentText: 'second', current: 2, total: 54 });
+      await frame();
+      r.translationKeepsTheSelection =
+        getSelection().toString().startsWith('first') &&
+        doc.querySelector('.cue.is-current')?.dataset.index === '1' &&
+        !!doc.querySelector('.cue-tr.is-pending');
+      getSelection().removeAllRanges();
 
       isProcessing = false;
       currentProcessingIndex = -1;
