@@ -69,7 +69,63 @@ function runJobFailureCodes(dir) {
   fs.rmSync(path.join(dir, 'usage-counters.json'), { force: true });
 }
 
-function run() {
+// Every code in logs.js JOB_FAILURE_CODES (the fixed codes, each errno it passes through, a 3-digit HTTP status) is
+// kept by recordJob and stored by the update worker in cat (and, for LOCAL_MODEL_*, in lmf): none becomes unknown or
+// NULL on the way.
+async function runFailureCodeTable(dir) {
+  const logs = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  const table = vm.runInContext('JOB_FAILURE_CODES', logs);
+  const codes = new Set(['404', '500']);
+  for (const [re, code] of table) {
+    if (code) codes.add(code);
+    else if (!/\(\\d\{3\}\)/.test(re.source)) for (const errno of re.source.match(/E[A-Z_]{2,}/g)) codes.add(errno);
+  }
+  assert.ok(codes.has('LOCAL_MODEL_CRASH') && codes.has('ENOSPC') && codes.size > 50, 'the table was read');
+
+  const { pathToFileURL } = require('url');
+  const worker = (await import(pathToFileURL(path.join(__dirname, '../infra/update-worker/src/index.js')).href))
+    .default;
+  let bound = null;
+  const env = {
+    DB: { prepare: () => ({ bind: (...values) => ({ run: async () => (bound = values) }) }) },
+    GITHUB_REPO: 'Blue-B/Cueaxis',
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ tag_name: 'v2.6.5', assets: [] });
+  try {
+    for (const code of codes) {
+      fs.rmSync(path.join(dir, 'usage-counters.json'), { force: true });
+      usage.recordJob(dir, { ok: false, code, localModel: 'mt3-1.8b' });
+      const { fields } = usage.collect(dir, {}, 0, false);
+      assert.strictEqual(fields.cat, `${code}:1`, `recordJob keeps ${code}`);
+      const localModel = code.startsWith('LOCAL_MODEL_');
+      if (localModel) assert.strictEqual(fields.lmf, `mt3-1.8b:${code}:1`, `recordJob keeps ${code} per model`);
+      const waits = [];
+      bound = null;
+      const query = new URLSearchParams({
+        v: '2.6.5',
+        lang: 'ko',
+        id: '3b241101-e2bb-4255-8caf-4136c566a962',
+        ...fields,
+      });
+      await worker.fetch(new Request(`https://worker.test/v1/update?${query}`), env, {
+        waitUntil: (promise) => waits.push(promise),
+      });
+      await Promise.all(waits);
+      // Bound columns: install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok,
+      // failures (10), ..., local_model_failures (15).
+      assert.strictEqual(bound?.[10], `${code}:1`, `the worker stores ${code} in failures`);
+      if (localModel) assert.strictEqual(bound[15], `mt3-1.8b:${code}:1`, `the worker stores ${code} per model`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    fs.rmSync(path.join(dir, 'usage-counters.json'), { force: true });
+  }
+  console.log(`[UsageStats] all ${codes.size} failure codes of the table pass recordJob and the update worker (ok)`);
+}
+
+async function run() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-usage-'));
   try {
     usage.recordJob(dir, { ok: true });
@@ -163,6 +219,7 @@ function run() {
       null,
     ]);
     runJobFailureCodes(dir);
+    await runFailureCodeTable(dir);
     console.log('[UsageStats] failure codes (ok)');
 
     // Per-job entries: every part from a fixed pattern, buckets, 2 significant digits, at most 20 a day.
@@ -275,4 +332,8 @@ function run() {
 }
 
 module.exports = run;
-if (require.main === module) run();
+if (require.main === module)
+  run().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });

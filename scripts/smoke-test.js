@@ -6989,7 +6989,7 @@ async function run() {
   require('./test-recommend')();
   require('./test-gpu-info')();
   require('./test-error-report')();
-  require('./test-usage-stats')();
+  await require('./test-usage-stats')();
   require('./test-cohere-speed')();
   require('./test-time-left')();
   require('./test-data-folder')();

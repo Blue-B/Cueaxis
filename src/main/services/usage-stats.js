@@ -33,7 +33,7 @@ const SPEED = /^\d{1,5}(\.\d{1,5})?$/;
 const ESTIMATE_BUCKET = /^(tr|tl)-(w10|w25|w50|over)$/;
 const LOCAL_MODEL_CODE = /^LOCAL_MODEL_[A-Z_]{1,12}$/;
 // The shapes of the app's friendly error codes (ENOENT, ERR_NETWORK, NO_DIALOGUE, 429, ...).
-const FAILURE_CODE = /^(E[A-Z]{3,15}|ERR_[A-Z_]{1,18}|[A-Z]{3,10}_[A-Z_]{3,12}|\d{3}|unknown)$/;
+const FAILURE_CODE = /^(E[A-Z]{3,15}|ERR_[A-Z_]{1,18}|[A-Z]{3,10}_[A-Z_]{3,13}|\d{3}|unknown)$/;
 // Download steps: sm speech model, np NVIDIA pack, lm local translation model; then ok or a failure code.
 const DOWNLOAD_KEY = /^(sm|np|lm)-(ok|[A-Za-z0-9_]{1,24})$/;
 const MAX_RUNS = 20; // entries of each kind per day; later ones are dropped
