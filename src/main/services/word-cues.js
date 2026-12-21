@@ -55,8 +55,21 @@ function joinWords(words) {
   return collapseCommaRuns(line.trim());
 }
 
+// A segment that came back without usable word times keeps its text as one cue over the segment's own times.
+function segmentCue(segment) {
+  const start = segment?.offsets?.from;
+  const end = segment?.offsets?.to;
+  const text = collapseCommaRuns(String(segment?.text || '').trim());
+  return start >= 0 && end >= start && text ? { start, end: Math.max(end, start + 300), text } : null;
+}
+
 function wordsToCues(segments) {
-  const words = (segments || []).flatMap(wordsWithPunctuation);
+  const perSegment = (segments || []).map(wordsWithPunctuation);
+  const words = perSegment.flat();
+  const segmentCues = (segments || [])
+    .filter((_segment, i) => !perSegment[i].length)
+    .map(segmentCue)
+    .filter(Boolean);
   const groups = [];
   let current = [];
   for (const word of words) {
@@ -97,7 +110,9 @@ function wordsToCues(segments) {
       if (groups[i + 1]) end = Math.min(end, groups[i + 1][0].start);
       return { start, end: Math.max(end, start + 300), text: joinWords(group) };
     })
-    .filter((cue) => cue.text);
+    .filter((cue) => cue.text)
+    .concat(segmentCues)
+    .sort((a, b) => a.start - b.start);
 }
 
 function srtTime(ms) {

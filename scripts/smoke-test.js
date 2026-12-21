@@ -628,6 +628,23 @@ function runCohereWordCues() {
       ['아,', '네, 알겠습니다.']
     );
   }
+  // A segment without word timestamps keeps its text as one cue over the segment's times, in time order; one with
+  // neither words nor times, or no text, adds nothing.
+  const noWords = wordsToCues([
+    { text: 'First.', words: [w('First', 0, 400), w('.', 400, 450)] },
+    { text: ' 단어 시각이 없는 줄 ', offsets: { from: 2000, to: 4500 } },
+    { text: 'Last.', words: [w('Last', 6000, 6400)] },
+    { text: 'No times at all.' },
+    { text: '', offsets: { from: 7000, to: 8000 } },
+  ]);
+  assert.deepStrictEqual(
+    noWords.map((c) => [c.start, c.end, c.text]),
+    [
+      [0, 600, 'First.'],
+      [2000, 4500, '단어 시각이 없는 줄'],
+      [6000, 6600, 'Last.'],
+    ]
+  );
   console.log('[CohereWordCues] word timestamps become subtitle cues (ok)');
 }
 
