@@ -497,7 +497,8 @@ function looksUntranslated(output, source, targetLang) {
 
 let _llama = null;
 let _model = null;
-let _contexts = [];
+// One context; each worker is a chat session on its own sequence, and node-llama-cpp batches their prompts together.
+let _context = null;
 let _sessions = [];
 // Short jobs avoid calibration; long jobs compare resource-admitted candidates.
 const LOCAL_MEMORY_RESERVE = 512 * 1024 ** 2;
@@ -1155,7 +1156,7 @@ function isMemoryError(error) {
 }
 
 // ponytail: bounded windows preserve ordering without a background worker queue.
-// Each context owns its KV cache; only the read-only model weights are shared.
+// Each sequence owns its KV cells in the shared context; only the read-only model weights are shared.
 async function* translateLocalBatch(
   texts,
   targetLang,
@@ -1206,7 +1207,7 @@ async function* translateLocalBatch(
         }
         ready = true;
       }
-      // One unit per context: a group of neighbouring cues, or a single cue.
+      // One unit per sequence: a group of neighbouring cues, or a single cue.
       const units = [];
       for (let start = index; units.length < _sessions.length && start < texts.length; ) {
         const end = cueGroupEnd(texts, start, groupSize, targetLang, sampled);
@@ -1247,7 +1248,7 @@ async function* translateLocalBatch(
           // All native calls have settled before disposal. Retry on the same GPU,
           // not on CPU, and do not repeat this parallel failure on every subtitle.
           reportParallelFallback(fatal.reason, modelId, 'translation');
-          await disposeContexts();
+          await disposeContext();
           ready = false;
           continue;
         }
@@ -1272,7 +1273,7 @@ async function* translateLocalBatch(
     }
   } catch (error) {
     // A cancelled waiter does not own the active job's contexts.
-    if (release) await disposeContexts();
+    if (release) await disposeContext();
     throw error;
   } finally {
     release?.();
@@ -1440,7 +1441,7 @@ async function selectLocalConcurrency(texts, targetLang, device, modelId, signal
     if (isMemoryError(error)) {
       _parallelUnavailableModels.add(modelId);
       reportParallelFallback(error, modelId, 'calibration');
-      await disposeContexts(); // All sample calls settled; retire even the failing first context.
+      await disposeContext(); // All sample calls settled; retire even the failing context.
       best = 1;
     } else if (/LOCAL_UNTRANSLATED|LOCAL_TEXT_TOO_LONG|LOCAL_TIMEOUT/.test(String(error?.message))) {
       best = 1; // Leave cue-level errors, a stalled sample included, to the ordered, normal translation path.
@@ -1463,22 +1464,22 @@ async function getLocalConcurrencyLimit(requested, modelId) {
   )
     return 1;
   try {
-    const context = _contexts[0];
+    // shortcut: a whole one-sequence context per extra sequence over-counts the shared compute buffers; good enough for the limit.
     const { cpuRam, gpuVram } = _model.fileInsights.estimateContextResourceRequirements({
       contextSize: 2048,
       modelGpuLayers: _model.gpuLayers,
       sequences: 1,
-      batchSize: context.batchSize,
+      batchSize: _context.batchSize,
       // The deprecated V1 estimator treats any truthy value, including "auto", as enabled.
-      flashAttention: context.flashAttention === true,
+      flashAttention: _context.flashAttention === true,
     });
     const { free } = await _llama.getVramState();
     if (!Number.isFinite(gpuVram) || gpuVram <= 0 || !Number.isFinite(cpuRam) || cpuRam < 0 || !Number.isFinite(free))
       return 1;
     const ramSlots =
       cpuRam > 0 ? Math.floor((require('os').freemem() - LOCAL_MEMORY_RESERVE) / cpuRam) : Math.floor(requested);
-    // Existing extra contexts already occupy memory. Count them back into the budget.
-    const extra = _contexts.length - 1 + Math.min(ramSlots, Math.floor((free - LOCAL_MEMORY_RESERVE) / gpuVram));
+    // Existing extra sequences already occupy memory. Count them back into the budget.
+    const extra = _sessions.length - 1 + Math.min(ramSlots, Math.floor((free - LOCAL_MEMORY_RESERVE) / gpuVram));
     return Math.max(1, Math.min(Math.floor(requested), 1 + extra));
   } catch (error) {
     console.warn(`[Local] Resource estimate unavailable, using one context: ${error.message}`);
@@ -1508,9 +1509,9 @@ async function prepareLocal(device, modelId, signal, concurrency) {
     await withTimeout(
       async (operationSignal) => {
         await loadModelUnlocked(device, modelId, operationSignal);
-        if (!_contexts.length) {
+        if (!_context) {
           try {
-            _contexts.push(await _model.createContext({ contextSize: 2048, createSignal: operationSignal }));
+            _context = await _model.createContext({ contextSize: 2048, createSignal: operationSignal });
           } catch (error) {
             // VRAM이 빠듯한 카드에서는 7B 모델의 부분 오프로드 로드가 성공하고
             // 컨텍스트 생성에서만 VRAM 부족으로 실패한다. 이 단계가 폴백 밖에 있으면
@@ -1525,14 +1526,14 @@ async function prepareLocal(device, modelId, signal, concurrency) {
                 return null;
               });
             if (context) {
-              _contexts.push(context);
+              _context = context;
             } else {
               console.warn(`[Local] GPU 컨텍스트 생성 실패 → CPU로 폴백: ${error.message}`);
               notifyUser(`로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다 (${error.message})`);
               _gpuUnusableModels.add(gpuUnusableKey(_currentGpuMode, modelId));
               await disposeModel();
               await loadModelUnlocked('cpu', modelId, operationSignal);
-              _contexts.push(await _model.createContext({ contextSize: 2048, createSignal: operationSignal }));
+              _context = await _model.createContext({ contextSize: 2048, createSignal: operationSignal });
             }
           }
         }
@@ -1541,32 +1542,44 @@ async function prepareLocal(device, modelId, signal, concurrency) {
       signal
     );
     const { LlamaChatSession } = await import('node-llama-cpp');
-    if (!_sessions.length) {
-      _sessions.push(new LlamaChatSession({ contextSequence: _contexts[0].getSequence(), chatWrapper: 'auto' }));
-    }
+    const addSessions = () => {
+      while (_sessions.length < _context.totalSequences) {
+        _sessions.push(new LlamaChatSession({ contextSequence: _context.getSequence(), chatWrapper: 'auto' }));
+      }
+    };
+    addSessions();
     const limit = await getLocalConcurrencyLimit(concurrency, modelId);
-    await disposeContexts(limit);
-    while (_contexts.length < limit) {
+    if (limit !== _sessions.length) {
+      // The sequence count is fixed when a context is created; contextSize is per sequence (3.22: contextSize * sequences cells).
+      // One compute buffer for all workers instead of one per context; flash attention keeps the batched sequences as fast
+      // as separate contexts (without it 4 sequences took 1.8x as long on CUDA). One sequence stays as evaluated, without it.
       signal.throwIfAborted();
-      try {
-        const context = await withTimeout(
-          (operationSignal) => _model.createContext({ contextSize: 2048, createSignal: operationSignal }),
+      await disposeContext();
+      const createContext = (sequences) =>
+        withTimeout(
+          (operationSignal) =>
+            _model.createContext({
+              contextSize: 2048,
+              sequences,
+              flashAttention: sequences > 1,
+              createSignal: operationSignal,
+            }),
           LOCAL_LOAD_TIMEOUT_MS,
           signal
         );
-        _contexts.push(context);
-        _sessions.push(new LlamaChatSession({ contextSequence: context.getSequence(), chatWrapper: 'auto' }));
+      try {
+        _context = await createContext(limit);
       } catch (error) {
         // Native init can erase the allocation reason into this exact wrapper error.
         if (signal.aborted || (!isMemoryError(error) && error.message !== 'Failed to create context')) throw error;
-        console.warn(`[Local] Additional context failed; keeping one context: ${error.message}`);
+        console.warn(`[Local] Parallel context failed; keeping one sequence: ${error.message}`);
         _parallelUnavailableModels.add(modelId);
         reportParallelFallback(error, modelId, 'context-creation', limit);
-        await disposeContexts(1);
-        break;
+        _context = await createContext(1);
       }
+      addSessions();
     }
-    console.log(`[Local] contexts=${_contexts.length}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}`);
+    console.log(`[Local] sequences=${_sessions.length}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}`);
   } catch (error) {
     await disposeModel();
     throw error;
@@ -1801,19 +1814,19 @@ async function translateCuesWithSession(cues, targetLang, session, signal) {
   return results;
 }
 
-async function disposeContexts(keep = 0) {
-  _sessions.splice(keep);
-  for (const context of _contexts.splice(keep)) {
-    try {
-      await context.dispose();
-    } catch {
-      /* Preserve the original operation error during best-effort cleanup. */
-    }
+async function disposeContext() {
+  const context = _context;
+  _sessions = [];
+  _context = null;
+  try {
+    await context?.dispose();
+  } catch {
+    /* Preserve the original operation error during best-effort cleanup. */
   }
 }
 
 async function disposeModel() {
-  await disposeContexts();
+  await disposeContext();
   try {
     if (_model) await _model.dispose();
   } catch {
