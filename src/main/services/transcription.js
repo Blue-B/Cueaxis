@@ -739,6 +739,8 @@ const CUDA12_MIN_COMPUTE = 5.0;
 const SYNC_UNSUPPORTED_COMPUTE = 12.0;
 let _gpuInfoCache = null;
 let _vulkanAvailableCache = null;
+// -dev for the Vulkan builds (whisper.cpp, CrispASR), from the Vulkan probe's device list: vulkanDiscreteDevice.
+let _vulkanDevice = null;
 let _gpuWarningShown = false;
 // 반복/환각 억제(-mc 0) 적용 여부. extract-subtitles IPC에서 매 추출 전 설정됨.
 // 기본 true: 음악/무음 구간의 반복 도배 피해가 큰 쪽을 기본값으로. 일반 연속발화 일관성이
@@ -894,6 +896,14 @@ const vulkanProbeArgs = (cliPath) => ['-m', cliPath, '-f', cliPath];
 const VULKAN_DEVICES_FOUND = /ggml_vulkan: Found [1-9]\d* Vulkan devices/;
 // An exit code above 255 is a crash (0xC0000005 and the like), also when the device list was already printed.
 const vulkanProbeFound = (status, output) => status <= 255 && VULKAN_DEVICES_FOUND.test(output);
+// The engines use the first Vulkan device, and ggml lists an integrated GPU too ("ggml_vulkan: 0 = ... | uma: 1 |"):
+// on a PC with both kinds, the index of the first discrete GPU (uma: 0). Null for one kind only or no list (no -dev).
+function vulkanDiscreteDevice(output) {
+  const devices = [...String(output || '').matchAll(/ggml_vulkan: (\d+) = [^\n]*?\| uma: ([01]) \|/g)];
+  if (!devices.some((m) => m[2] === '1')) return null;
+  const discrete = devices.find((m) => m[2] === '0');
+  return discrete ? Number(discrete[1]) : null;
+}
 
 function isVulkanAvailable(basePath) {
   if (_vulkanAvailableCache !== null) return _vulkanAvailableCache;
@@ -917,7 +927,9 @@ function isVulkanAvailable(basePath) {
       console.warn(`[Vulkan] probe inconclusive (${probe.error?.code || 'timeout'}); will retry later`);
       return false;
     }
-    _vulkanAvailableCache = vulkanProbeFound(probe.status, `${probe.stdout || ''}\n${probe.stderr || ''}`);
+    const output = `${probe.stdout || ''}\n${probe.stderr || ''}`;
+    _vulkanAvailableCache = vulkanProbeFound(probe.status, output);
+    _vulkanDevice = vulkanDiscreteDevice(output);
   } catch {
     return false;
   }
@@ -969,10 +981,16 @@ function warmVulkan(basePath) {
     windowsHide: true,
   })
     .then(
-      ({ stdout, stderr }) => vulkanProbeFound(0, `${stdout}\n${stderr}`),
+      ({ stdout, stderr }) => {
+        _vulkanDevice = vulkanDiscreteDevice(`${stdout}\n${stderr}`);
+        return vulkanProbeFound(0, `${stdout}\n${stderr}`);
+      },
       (error) => {
         // A numeric exit code is an answer (the probe ends with 3); a timeout or a blocked start is not.
-        if (typeof error.code === 'number') return vulkanProbeFound(error.code, `${error.stdout}\n${error.stderr}`);
+        if (typeof error.code === 'number') {
+          _vulkanDevice = vulkanDiscreteDevice(`${error.stdout}\n${error.stderr}`);
+          return vulkanProbeFound(error.code, `${error.stdout}\n${error.stderr}`);
+        }
         _vulkanAskAgainAt = Date.now() + 60000;
         console.warn(`[Vulkan] probe inconclusive (${error.code || 'timeout'}); will retry later`);
         return null;
@@ -2461,6 +2479,7 @@ function getWhisperCppSettings(device) {
       ...baseSettings,
       '-t',
       Math.min(cpuCores, 4).toString(), // 스레드 수
+      ...(device === 'vulkan' && _vulkanDevice !== null ? ['-dev', String(_vulkanDevice)] : []),
     ];
   } else {
     // CPU 설정
@@ -3629,6 +3648,7 @@ function buildCrispArgs(model, wavPath, outBase, language, useGpu, cwd) {
     '-t',
     threads,
     ...(useGpu ? ['--gpu-backend', 'vulkan'] : ['-ng']),
+    ...(useGpu && _vulkanDevice !== null ? ['-dev', String(_vulkanDevice)] : []),
     // No VAD: the engine cuts the audio into 30 s pieces with 3 s overlap itself. The Whisper VAD settings dropped
     // quiet speech this model hears, and the model does not invent text on music or noise the way Whisper does.
     // Clean transcripts: fillers out, like human subtitles (verbatim mode scored 2.6 pp worse in English).

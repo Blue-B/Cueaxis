@@ -5242,7 +5242,7 @@ function runToolPathArgsAreAscii() {
     getCohereModelPath: () => cohereModel,
   });
   vm.runInContext(
-    `let reduceRepetition = true;\n${['isAsciiPath', 'relativeArgPath', 'getWhisperVadArgs', 'buildCrispArgs'].map(grab).join('\n')}`,
+    `let reduceRepetition = true;\nlet _vulkanDevice = null;\n${['isAsciiPath', 'relativeArgPath', 'getWhisperVadArgs', 'buildCrispArgs', 'vulkanDiscreteDevice'].map(grab).join('\n')}`,
     context
   );
   const vadModel = win.join(resources, 'whisper-cpp', 'ggml-silero-v5.1.2.bin');
@@ -5260,6 +5260,29 @@ function runToolPathArgsAreAscii() {
   assert.strictEqual(modelArg, '..\\..\\models\\cohere-transcribe-2-q5_k.gguf');
   assert.strictEqual(win.resolve(crispCwd, modelArg), cohereModel);
   assert.strictEqual(context.relativeArgPath('D:\\Cueaxis\\whisper-cpp', 'C:\\M\\x.bin'), 'C:\\M\\x.bin');
+  // Vulkan device: with an integrated and a discrete GPU the first discrete one gets -dev, whatever order the driver
+  // lists them in; one GPU, one kind only, or no list leaves the engine's default (no -dev).
+  const vk = (...kinds) =>
+    `ggml_vulkan: Found ${kinds.length} Vulkan devices:\n` +
+    kinds.map((uma, i) => `ggml_vulkan: ${i} = GPU ${i} (Driver) | uma: ${uma} | rebar: 0 | fp16: 1 |`).join('\n');
+  assert.strictEqual(
+    context.vulkanDiscreteDevice(vk(1, 0)),
+    1,
+    'discrete preferred over an integrated GPU listed first'
+  );
+  assert.strictEqual(context.vulkanDiscreteDevice(vk(0, 1)), 0);
+  assert.strictEqual(context.vulkanDiscreteDevice(vk(1, 1, 0, 0)), 2);
+  assert.strictEqual(context.vulkanDiscreteDevice(vk(0)), null, 'single device unchanged');
+  assert.strictEqual(context.vulkanDiscreteDevice(vk(1)), null);
+  assert.strictEqual(context.vulkanDiscreteDevice(vk(0, 0)), null);
+  assert.strictEqual(context.vulkanDiscreteDevice(''), null, 'unknown list unchanged');
+  assert.strictEqual(context.vulkanDiscreteDevice(undefined), null);
+  assert.ok(!crispArgs.includes('-dev'));
+  vm.runInContext('_vulkanDevice = 1', context);
+  const devArgs = context.buildCrispArgs('cohere-2', 'C:\\T\\a.wav', 'C:\\T\\out', 'ja', true, crispCwd);
+  assert.strictEqual(devArgs[devArgs.indexOf('-dev') + 1], '1');
+  assert.ok(!context.buildCrispArgs('cohere-2', 'C:\\T\\a.wav', 'C:\\T\\out', 'ja', false, crispCwd).includes('-dev'));
+  assert.match(source, /device === 'vulkan' && _vulkanDevice !== null \? \['-dev', String\(_vulkanDevice\)\]/);
   // Every call site passes the working folder its tool is started in.
   assert.doesNotMatch(source, /getWhisperVadArgs\(\)/);
   assert.match(source, /vadArgs = getWhisperVadArgs\(whisperDir\)[\s\S]*?cwd: whisperDir,/);

@@ -306,7 +306,7 @@ async function testCleanup() {
     'buildFasterWhisperArgs',
   ];
   vm.runInContext(
-    'let reduceRepetition = true; let naturalSegmentation = true;\n' +
+    'let reduceRepetition = true; let naturalSegmentation = true; let _vulkanDevice = null;\n' +
       functions
         .map((name) => {
           const match = source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`));
@@ -333,6 +333,13 @@ async function testCleanup() {
   }
   context.configureExtraction({});
   assert.ok(context.getWhisperCppSettings('cpu').includes('-mc'), 'repetition control defaults on');
+  // The Vulkan build gets -dev only when the probe chose a discrete GPU (vulkanDiscreteDevice); CUDA and CPU never.
+  assert.ok(!context.getWhisperCppSettings('vulkan').includes('-dev'));
+  vm.runInContext('_vulkanDevice = 1', context);
+  const vulkanArgs = context.getWhisperCppSettings('vulkan');
+  assert.strictEqual(vulkanArgs[vulkanArgs.indexOf('-dev') + 1], '1');
+  for (const device of ['cuda', 'cpu']) assert.ok(!context.getWhisperCppSettings(device).includes('-dev'), device);
+  vm.runInContext('_vulkanDevice = null', context);
 
   // 특정 GPU 지정: 존재하는 번호만 적용하고, 자동/없는 번호는 지정을 푼다.
   const env = context.process.env;
