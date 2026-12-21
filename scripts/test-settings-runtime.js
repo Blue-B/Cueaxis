@@ -307,6 +307,8 @@ async function testCleanup() {
   ];
   vm.runInContext(
     'let reduceRepetition = true; let naturalSegmentation = true; let _vulkanDevice = null;\n' +
+      source.match(/^const SYNC_ASIA_LINE_LANGUAGES = .*$/m)[0] +
+      '\n' +
       functions
         .map((name) => {
           const match = source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`));
@@ -346,6 +348,17 @@ async function testCleanup() {
   );
   assert.deepStrictEqual([syncThreads(12, null), syncThreads(2, null)], [8, 4], 'unknown core count: as before');
   context.os = realOs;
+  // Sync engine line preset: --standard (42 characters) for a known non-Asian language, --standard_asia otherwise.
+  const syncPreset = (language) =>
+    context
+      .buildFasterWhisperArgs('fixture.wav', '/out', language, false)
+      .filter((arg) => arg.startsWith('--standard'))
+      .join(' ');
+  assert.deepStrictEqual(['en', 'de', 'ru', 'ar'].map(syncPreset), new Array(4).fill('--standard'));
+  assert.deepStrictEqual(
+    ['ko', 'ja', 'zh', 'yue', 'th', 'auto', null].map(syncPreset),
+    new Array(7).fill('--standard_asia')
+  );
   // The Vulkan build gets -dev only when the probe chose a discrete GPU (vulkanDiscreteDevice); CUDA and CPU never.
   assert.ok(!context.getWhisperCppSettings('vulkan').includes('-dev'));
   vm.runInContext('_vulkanDevice = 1', context);

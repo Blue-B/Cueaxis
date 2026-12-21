@@ -3306,6 +3306,9 @@ async function physicalCoreCount() {
   return _physicalCoreCount;
 }
 
+// Spoken languages that keep the sync engine's --standard_asia preset (16 characters a line); 'auto' keeps it too.
+const SYNC_ASIA_LINE_LANGUAGES = new Set(['ko', 'ja', 'zh', 'yue', 'th']);
+
 function buildFasterWhisperArgs(
   wavPath,
   outputDir,
@@ -3339,7 +3342,8 @@ function buildFasterWhisperArgs(
     '--vad_speech_pad_ms',
     '100',
     '--sentence',
-    '--standard_asia',
+    // --standard_asia wraps every 16 characters, so English/European cues came out as 1-2 s fragments; --standard is 42.
+    language && language !== 'auto' && !SYNC_ASIA_LINE_LANGUAGES.has(language) ? '--standard' : '--standard_asia',
     // GPU(cuda)면 float16, CPU면 int8. XXL은 cuBLAS/cuDNN을 동봉해 GPU에서 바로 동작한다.
     '--device',
     useGpu ? 'cuda' : 'cpu',
