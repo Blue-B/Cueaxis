@@ -1144,10 +1144,11 @@ function initSettingsView() {
       localStorage.setItem('autoRetryFailed', autoRetryCheckbox.checked.toString());
     });
   }
-  // The main process reads these two at startup, so they live in the saved config, not localStorage.
+  // The main process reads these, so they live in the saved config, not localStorage.
   for (const [id, key] of [
     ['autoUpdateCheckbox', 'autoDownloadUpdates'],
     ['usageStatsCheckbox', 'usageStats'],
+    ['showTimeLeftCheckbox', 'showTimeLeft'],
   ]) {
     const checkbox = document.getElementById(id);
     checkbox?.addEventListener('change', () => {
@@ -1378,6 +1379,7 @@ function showSettingsView(category, loadApiKeys = () => window.electronAPI.loadA
           setValue('translationPrompt', res.keys.translationPrompt || cachedDefaultPrompt);
           document.getElementById('autoUpdateCheckbox').checked = res.keys.autoDownloadUpdates !== false;
           document.getElementById('usageStatsCheckbox').checked = res.keys.usageStats !== false;
+          document.getElementById('showTimeLeftCheckbox').checked = res.keys.showTimeLeft !== false;
           renderCustomProviders(res.keys.customProviders || []);
           updateProviderTabBadges();
           // 알려진 모델 목록을 채워 키 없이도 드롭다운에서 고를 수 있게 한다.

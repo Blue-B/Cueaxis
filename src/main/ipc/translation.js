@@ -14,6 +14,7 @@ const localTranslator = require('../services/local-translator');
 const { decodeSrtText } = require('../services/srt-cleanup');
 const { isFatalTranslationError } = require('../services/translator');
 const usageStats = require('../services/usage-stats');
+const { TimeLeft, recordAccuracy } = require('../services/time-left');
 const TARGET_LANG_RE = /^[a-z]{2,8}$/i;
 // Source and target languages offered in the app. Only these are taken for a language suffix in an input name.
 const APP_LANGS = new Set('ko en ja zh es fr de it pt ru hu ar pl uk tr fa'.split(' '));
@@ -250,6 +251,8 @@ function registerTranslationHandlers(ipcMain, translator) {
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
       translator.localProcessingMode = localProcessingMode === 'auto' ? 'auto' : 'sequential';
+      const settings = translator.loadApiKeys?.() || {};
+      const timeLeft = settings.showTimeLeft !== false ? new TimeLeft('translation') : null;
       if (!nothingToAdd) send({ stage: 'starting' });
       for (let index = 0; index < langs.length; index++) {
         const lang = langs[index];
@@ -305,6 +308,7 @@ function registerTranslationHandlers(ipcMain, translator) {
                 if (!work && progress?.stage === 'translating' && progress.total > 0)
                   work = { lines: progress.total, startedAt: Date.now() };
                 const within = progress?.total ? progress.current / progress.total : 0;
+                const timeLeftMs = timeLeft?.progress((index + within) / langs.length);
                 send({
                   stage: progress?.stage || 'translating',
                   current: progress?.current,
@@ -314,6 +318,7 @@ function registerTranslationHandlers(ipcMain, translator) {
                   lang,
                   langIndex: index + 1,
                   langTotal: langs.length,
+                  timeLeftMs: timeLeftMs ?? null,
                 });
               },
               sourceLang,
@@ -438,6 +443,11 @@ function registerTranslationHandlers(ipcMain, translator) {
         assumedLang,
         nothingToAdd,
       };
+      recordAccuracy(timeLeft, {
+        userDataDir: require('electron').app?.getPath('userData'),
+        statsOn: settings.usageStats !== false,
+        log: (line) => !event.sender.isDestroyed() && event.sender.send(C.OUTPUT_UPDATE, line),
+      });
       if (!nothingToAdd) send({ stage: 'completed', progress: 100, ...result });
       return result;
     } catch (error) {

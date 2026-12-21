@@ -3,6 +3,42 @@
 // a file or a new run starts.
 let _batchSummary = null;
 
+// Experimental time left (Settings > Processing). The main process sends timeLeftMs with the progress reports once it
+// has a basis for one (services/time-left.js). The text shown changes at most every 5 seconds.
+let _timeLeftEndsAt = null;
+let _timeLeftShown = { text: '', at: 0 };
+let _timeLeftTimer = null;
+
+function timeLeftText(ms, d) {
+  if (ms <= 15000) return d.timeLeftAlmostDone;
+  if (ms < 90000) return d.timeLeftUnderMinute;
+  return d.timeLeftMinutes(Math.round(ms / 60000));
+}
+
+// ms: the estimate from the latest progress report; anything else (no basis, another phase) hides it.
+function setTimeLeft(ms) {
+  if (typeof ms !== 'number') {
+    _timeLeftEndsAt = null;
+    _timeLeftShown = { text: '', at: 0 };
+    clearInterval(_timeLeftTimer);
+    _timeLeftTimer = null;
+    return;
+  }
+  _timeLeftEndsAt = Date.now() + ms;
+  // Count down between progress reports, which can be a minute apart.
+  _timeLeftTimer ??= setInterval(() => updateProgress(lastProgress, targetText), 5000);
+}
+
+// The text for the file being worked on, '' when there is none.
+function shownTimeLeft() {
+  const working = fileQueue[currentProcessingIndex];
+  if (_timeLeftEndsAt == null || !['processing', 'translating'].includes(working?.status) || working.dlText) return '';
+  const now = Date.now();
+  if (now - _timeLeftShown.at >= 5000)
+    _timeLeftShown = { text: timeLeftText(_timeLeftEndsAt - now, I18N[currentUiLang] || I18N.ko), at: now };
+  return _timeLeftShown.text;
+}
+
 function _runViewOwnsHeader() {
   if (isProcessing || translationSessionActive) return false;
   const shown = typeof selectedRunIndex !== 'undefined' ? fileQueue[selectedRunIndex] : null;
@@ -19,6 +55,8 @@ function updateProgress(progress, text) {
   const progressText = document.getElementById('progressText');
   const progressPercent = document.getElementById('progressPercent');
   const progressTitle = document.getElementById('progressTitle');
+  const progressTimeLeft = document.getElementById('progressTimeLeft');
+  if (progressTimeLeft) progressTimeLeft.hidden = true; // shown again below only for the file being worked on
 
   // Keep visible during processing; update width only on numeric (항상 표시 유지, 숫자일 때만 폭 업데이트)
   progressContainer.style.display = '';
@@ -83,6 +121,11 @@ function updateProgress(progress, text) {
     } else {
       progressTitle.textContent = d.progressPreparing || 'Preparing...';
     }
+  }
+  const timeLeft = lastProgress < 100 ? shownTimeLeft() : '';
+  if (progressTimeLeft && timeLeft) {
+    progressTimeLeft.textContent = timeLeft;
+    progressTimeLeft.hidden = false;
   }
 
   if (text && text.trim()) {
@@ -174,6 +217,7 @@ function startIndeterminate(maxCap, labelKey) {
 function resetProgress(textKey) {
   stopIndeterminate();
   stopProgressAnimation();
+  setTimeLeft(null);
   lastProgress = 0;
   targetProgress = 0;
   if (typeof endTranslatingLine === 'function') endTranslatingLine();
@@ -230,6 +274,7 @@ if (window?.electronAPI) {
       if (shouldStop && (data?.stage === 'translating' || data?.stage === 'starting')) return;
 
       if (typeof liveDocTranslationProgress === 'function') liveDocTranslationProgress(data);
+      setTimeLeft(data?.timeLeftMs);
       // 메시지를 I18N으로 생성
       let msg = '';
       // Each translation gets its own progress row: a new start or the end closes the previous one.
@@ -401,6 +446,7 @@ if (window?.electronAPI) {
     window.electronAPI.onProgressUpdate((data) => {
       if (!data || data.stage !== 'extracting' || typeof data.percent !== 'number') return;
       stopIndeterminate(); // 가짜 진행률 중지, 이제 실제 값이 주도
+      setTimeLeft(data.timeLeftMs);
       // 표시는 전체 작업 기준 숫자 하나만: 실제 진행률 0~100을 [워밍 상한 ~ 추출 최대] 구간으로 매핑
       // → 의사 진행률이 멈춘 지점에서 자연스럽게 이어받으며 max(=50/95)까지 채운다.
       // 라벨엔 단계명만(숫자 중복 제거) → "25% - 자막 추출 중..." 처럼 한 개의 진행률만 보임.

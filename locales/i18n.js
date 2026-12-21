@@ -51,6 +51,10 @@ const I18N = {
     processingSectionTitle: '작업 처리',
     autoRetryDesc:
       '대기열 처리가 끝난 뒤 실패한 파일을 자동으로 다시 시도해요(최대 2회). 긴 작업을 켜두고 자리를 비울 때 유용해요.',
+    showTimeLeftLabel: '남은 시간 표시 (실험 기능)',
+    showTimeLeftDesc: '처리 화면에 남은 시간을 대략 보여 줘요. 아직 시험 중인 기능이라 실제와 다를 수 있어요.',
+    timeLeftAlmostDone: '거의 끝났어요',
+    timeLeftUnderMinute: '1분 안 남았어요',
     openFolderBtn: '폴더에서 보기',
     labelModel: '지금 쓰는 모델',
     labelLanguage: '받아쓰기 언어',
@@ -760,6 +764,7 @@ const I18N = {
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12는 Compute 5.0 이상이 필요해요. GPU를 쓸 수 없어서 CPU로 실행해요`,
     processingNext: (n) => `다음 파일 처리 중... (남은 파일: ${n}개)`,
+    timeLeftMinutes: (n) => `약 ${n}분 남음`,
     engineCardSends: (provider) => `자막 글자가 ${provider}(으)로 전송돼요. 영상과 소리는 보내지 않아요.`,
     chipNoAccel: (backend) => `NVIDIA 가속 없음, ${backend === 'vulkan' ? 'Vulkan으로' : 'CPU로'} 작동 중`,
     chipAccelPreparing: (backend) => `NVIDIA 가속 준비 중, ${backend === 'vulkan' ? 'Vulkan으로' : 'CPU로'} 작동 중`,
@@ -882,6 +887,11 @@ const I18N = {
     processingSectionTitle: 'Processing',
     autoRetryDesc:
       'When the queue finishes, failed files are retried automatically (up to 2 times). Useful when leaving long jobs unattended.',
+    showTimeLeftLabel: 'Show time left (experimental)',
+    showTimeLeftDesc:
+      'Shows a rough time left in the processing view. This is still being tested and may differ from the real time.',
+    timeLeftAlmostDone: 'Almost done',
+    timeLeftUnderMinute: 'Less than a minute left',
     openFolderBtn: 'Show in folder',
     labelModel: 'Model in use',
     labelLanguage: 'Transcription language',
@@ -1601,6 +1611,7 @@ const I18N = {
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 requires Compute 5.0+. GPU mode unavailable. CPU mode will be used automatically.`,
     processingNext: (n) => `Processing next file... (${n} remaining)`,
+    timeLeftMinutes: (n) => `About ${n} min left`,
     engineCardSends: (provider) => `Subtitle text is sent to ${provider}. The video and audio are not sent.`,
     chipNoAccel: (backend) => `No NVIDIA acceleration, running on ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}`,
     chipAccelPreparing: (backend) =>
@@ -1727,6 +1738,10 @@ const I18N = {
     processingSectionTitle: '処理',
     autoRetryDesc:
       'キュー処理の終了後、失敗したファイルを自動的に再試行します（最大2回）。長時間の処理を放置するときに便利です。',
+    showTimeLeftLabel: '残り時間を表示 (試験機能)',
+    showTimeLeftDesc: '処理画面におおよその残り時間を表示します。試験中の機能のため、実際と異なる場合があります。',
+    timeLeftAlmostDone: 'まもなく完了',
+    timeLeftUnderMinute: '残り1分未満',
     openFolderBtn: 'フォルダーで表示',
     labelModel: '使用中のモデル',
     labelLanguage: '文字起こしの言語',
@@ -2442,6 +2457,7 @@ const I18N = {
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12にはCompute 5.0以上が必要です。GPUモードは使用できません。CPUモードに自動切替されます。`,
     processingNext: (n) => `次のファイルを処理中... (残り${n}件)`,
+    timeLeftMinutes: (n) => `残り約${n}分`,
     engineCardSends: (provider) => `字幕のテキストが ${provider} に送信されます。映像と音声は送信しません。`,
     chipNoAccel: (backend) => `NVIDIA高速化なし, ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}で動作中`,
     chipAccelPreparing: (backend) => `NVIDIA高速化を準備中, ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}で動作中`,
@@ -2561,6 +2577,10 @@ const I18N = {
     autoRetryLabel: '自动重试失败项目',
     processingSectionTitle: '任务处理',
     autoRetryDesc: '队列处理完成后自动重试失败的文件（最多2次）。适合长时间无人值守的任务。',
+    showTimeLeftLabel: '显示剩余时间（实验功能）',
+    showTimeLeftDesc: '在处理界面显示大致的剩余时间。此功能仍在测试中，可能与实际不同。',
+    timeLeftAlmostDone: '即将完成',
+    timeLeftUnderMinute: '剩余不到 1 分钟',
     openFolderBtn: '在文件夹中显示',
     labelModel: '当前模型',
     labelLanguage: '转写语言',
@@ -3254,6 +3274,7 @@ const I18N = {
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 需要 Compute 5.0 以上。GPU 模式不可用，将自动使用 CPU 模式。`,
     processingNext: (n) => `正在处理下一个文件... (剩余${n}个)`,
+    timeLeftMinutes: (n) => `约剩 ${n} 分钟`,
     engineCardSends: (provider) => `字幕文字会发送到 ${provider}，视频和音频不会发送。`,
     chipNoAccel: (backend) => `无 NVIDIA 加速, 正在使用 ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}`,
     chipAccelPreparing: (backend) => `NVIDIA 加速准备中, 正在使用 ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}`,
@@ -3375,6 +3396,11 @@ const I18N = {
     processingSectionTitle: 'Przetwarzanie',
     autoRetryDesc:
       'Po zakończeniu kolejki nieudane pliki są automatycznie ponawiane (maks. 2 razy). Przydatne przy długich zadaniach bez nadzoru.',
+    showTimeLeftLabel: 'Pokazuj pozostały czas (eksperymentalne)',
+    showTimeLeftDesc:
+      'Pokazuje przybliżony pozostały czas w widoku przetwarzania. Funkcja jest jeszcze testowana i może różnić się od rzeczywistości.',
+    timeLeftAlmostDone: 'Prawie gotowe',
+    timeLeftUnderMinute: 'Mniej niż minuta',
     openFolderBtn: 'Pokaż w folderze',
     labelModel: 'Używany model',
     labelLanguage: 'Język transkrypcji',
@@ -4098,6 +4124,7 @@ const I18N = {
     gpuIncompatibleHtml: (name, cc) =>
       `<strong style="color:#e74c3c;">⚠ ${name} (Compute ${cc})</strong><br>CUDA 12 wymaga Compute 5.0+. Tryb GPU niedostępny. Automatyczne przełączenie na CPU.`,
     processingNext: (n) => `Przetwarzanie następnego pliku... (pozostało ${n})`,
+    timeLeftMinutes: (n) => `Około ${n} min do końca`,
     engineCardSends: (provider) => `Tekst napisów jest wysyłany do ${provider}. Wideo i dźwięk nie są wysyłane.`,
     chipNoAccel: (backend) => `Brak przyspieszenia NVIDIA, działa na ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}`,
     chipAccelPreparing: (backend) =>

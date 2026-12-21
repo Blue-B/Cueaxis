@@ -1,0 +1,104 @@
+'use strict';
+
+// Experimental "time left" in the processing view (Settings > Processing, on by default). One estimate per phase
+// (transcription, translation). It is shown only once there is a basis for it, and it moves calmly: a new estimate at
+// most every 5 seconds, lower at any time, higher only when it is more than 25 % higher than what is shown. Between
+// revisions the shown time counts down. When a phase that showed an estimate finishes, the first estimate is compared
+// with the time the phase really took.
+const REVISE_EVERY_MS = 5000;
+const RAISE_ABOVE = 1.25;
+const RATE_WEIGHT = 0.3; // weight of the newest step in the smoothed rate
+
+// Ready rules per phase: Whisper after 10 % and 20 s, translation after 2 batches or 15 s.
+const BASIS = {
+  transcription: ({ fraction, elapsedMs }) => fraction >= 0.1 && elapsedMs >= 20000,
+  translation: ({ steps, elapsedMs }) => steps >= 2 || elapsedMs >= 15000,
+};
+const PHASE_PREFIX = { transcription: 'tr', translation: 'tl' };
+
+function errorBucket(estimatedMs, tookMs) {
+  const error = Math.abs(tookMs - estimatedMs) / Math.max(1, tookMs);
+  return error <= 0.1 ? 'w10' : error <= 0.25 ? 'w25' : error <= 0.5 ? 'w50' : 'over';
+}
+
+function duration(ms) {
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`;
+}
+
+class TimeLeft {
+  constructor(phase) {
+    this.phase = phase;
+    this.start = null; // { fraction, at } of the first progress report
+    this.last = null;
+    this.rate = null; // fraction per ms, exponentially weighted
+    this.steps = 0;
+    this.endsAt = null; // the shown estimate, as the time it expects the phase to end
+    this.revisedAt = 0;
+    this.first = null; // { ms, at } of the first shown estimate
+  }
+
+  // The phase is `fraction` (0..1) done. Returns the ms left to show, or null while there is no basis.
+  progress(fraction, now = Date.now()) {
+    if (!this.last || fraction < this.last.fraction) {
+      // First report, or the work started over (a retry on another device): measure again from here.
+      this.start = this.last = { fraction, at: now };
+      this.rate = null;
+      this.steps = 0;
+      return this.shown(now);
+    }
+    if (fraction > this.last.fraction && now > this.last.at) {
+      const step = (fraction - this.last.fraction) / (now - this.last.at);
+      this.rate =
+        this.rate == null
+          ? (fraction - this.start.fraction) / (now - this.start.at)
+          : RATE_WEIGHT * step + (1 - RATE_WEIGHT) * this.rate;
+      this.steps++;
+      this.last = { fraction, at: now };
+    }
+    const ready = this.rate > 0 && BASIS[this.phase]({ fraction, steps: this.steps, elapsedMs: now - this.start.at });
+    return ready ? this.offer((1 - fraction) / this.rate, now) : this.shown(now);
+  }
+
+  // A new estimate of the ms left (also used directly where the time comes from a measured speed, not from progress).
+  offer(estimateMs, now = Date.now()) {
+    const shownMs = this.shown(now);
+    const revise =
+      shownMs == null ||
+      (now - this.revisedAt >= REVISE_EVERY_MS && (estimateMs < shownMs || estimateMs > shownMs * RAISE_ABOVE));
+    if (revise) {
+      this.endsAt = now + estimateMs;
+      this.revisedAt = now;
+      if (!this.first) this.first = { ms: estimateMs, at: now };
+    }
+    return this.shown(now);
+  }
+
+  shown(now = Date.now()) {
+    return this.endsAt == null ? null : Math.max(0, Math.round(this.endsAt - now));
+  }
+
+  // The phase finished. Returns null when no estimate was shown, else the accuracy bucket and the log line.
+  finish(now = Date.now()) {
+    if (!this.first) return null;
+    const tookMs = now - this.first.at;
+    const percent = Math.round((Math.abs(tookMs - this.first.ms) / Math.max(1, tookMs)) * 100);
+    return {
+      bucket: `${PHASE_PREFIX[this.phase]}-${errorBucket(this.first.ms, tookMs)}`,
+      line: `[ETA] ${this.phase} estimated ${duration(this.first.ms)}, took ${duration(tookMs)} (${percent} %)`,
+    };
+  }
+}
+
+// Writes the accuracy of a finished phase to the activity log (log) and, with anonymous statistics on, to the usage
+// counts.
+function recordAccuracy(timeLeft, { userDataDir, statsOn, log }) {
+  const result = timeLeft?.finish();
+  if (!result) return null;
+  console.log(result.line);
+  log(`${result.line}\n`);
+  if (statsOn) require('./usage-stats').recordEstimate?.(userDataDir, result.bucket);
+  return result;
+}
+
+module.exports = { TimeLeft, recordAccuracy };

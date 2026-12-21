@@ -61,6 +61,11 @@ function expectedSpeed(dir, model, useGpu) {
   return measured ? median(measured) : DEFAULT_SPEED[useGpu ? 'gpu' : 'cpu'];
 }
 
+// True once a run of this model on the GPU or the CPU has been measured on this device.
+function isMeasured(dir, model, useGpu) {
+  return !!readMeasuredRuns(dir)[speedKey(model, useGpu)];
+}
+
 // Call only after a run that produced its subtitles: a stopped or failed run says nothing about the speed.
 // Returns true when the run was stored.
 function recordRun(dir, model, useGpu, audioSec, workSec) {
@@ -88,4 +93,4 @@ function progressPercent(elapsedMs, expectedMs) {
   return PROGRESS_LIMIT - (PROGRESS_LIMIT - ON_TIME_PERCENT) / ratio;
 }
 
-module.exports = { SPEED_FILE, MIN_MEASURED_AUDIO_SEC, expectedSpeed, recordRun, progressPercent };
+module.exports = { SPEED_FILE, MIN_MEASURED_AUDIO_SEC, expectedSpeed, isMeasured, recordRun, progressPercent };

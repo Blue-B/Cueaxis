@@ -518,6 +518,7 @@
                   <div class="run-title-row">
                     <h1 class="page-title run-title" id="runFileName"></h1>
                     <span class="chip chip-accent" id="progressTitle" data-i18n="progressTitleText">처리 중...</span>
+                    <span class="run-time-left" id="progressTimeLeft" hidden></span>
                   </div>
                   <p class="run-meta">
                     <span id="runDuration" class="mono"></span>
@@ -1160,6 +1161,21 @@
                         ><input type="checkbox" id="autoRetryCheckbox" aria-labelledby="autoRetryLabel" /><span
                           class="switch-track"
                         ></span
+                      ></label>
+                    </div>
+                    <div class="row">
+                      <div class="row-text">
+                        <span class="row-label" id="showTimeLeftLabel" data-i18n="showTimeLeftLabel"
+                          >남은 시간 표시 (실험)</span
+                        >
+                        <p class="row-help" data-i18n="showTimeLeftDesc"></p>
+                      </div>
+                      <label class="switch"
+                        ><input
+                          type="checkbox"
+                          id="showTimeLeftCheckbox"
+                          checked
+                          aria-labelledby="showTimeLeftLabel" /><span class="switch-track"></span
                       ></label>
                     </div>
                   </div>

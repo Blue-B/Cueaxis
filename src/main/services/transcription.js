@@ -24,6 +24,7 @@ const { writeFileAtomic } = require('./file-safety');
 const { wordsToCues, cuesToSrt } = require('./word-cues');
 const cohereSpeed = require('./cohere-speed');
 const usageStats = require('./usage-stats');
+const { TimeLeft, recordAccuracy } = require('./time-left');
 const errLogger = require('./error-logger');
 const { modelDir, migrateModelFolders } = require('./data-folder');
 const speakerDiarization = require('./speaker-diarization');
@@ -2481,12 +2482,17 @@ function parseWhisperProgress(text) {
   return Math.max(0, Math.min(100, parseInt(m[1], 10)));
 }
 
+// The time-left estimate of the file being transcribed (null with the setting off). See time-left.js.
+let extractionTimeLeft = null;
+
 // 추출 전체 진행률(0~100)을 렌더러로 전송. 렌더러가 추출 구간 범위(0..max)로 매핑.
-function sendExtractionProgress(percent) {
+// timeLeftMs: the estimate to show; by default it comes from the real progress (whisper -pp, the sync engine's bar).
+function sendExtractionProgress(percent, timeLeftMs = extractionTimeLeft?.progress(percent / 100)) {
   try {
     sendToRenderer('progress-update', {
       stage: 'extracting',
       percent: Math.max(0, Math.min(100, Math.round(percent))),
+      timeLeftMs: timeLeftMs ?? null,
     });
   } catch (_e) {
     /* ignore */
@@ -3675,10 +3681,13 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       const started = Date.now();
       const speed = cohereSpeed.expectedSpeed(app.getPath('userData'), model, useGpu);
       const expectedMs = Math.max(20000, durationSec * 1000 * speed);
-      const ticker = setInterval(
-        () => sendExtractionProgress(cohereSpeed.progressPercent(Date.now() - started, expectedMs)),
-        1500
-      );
+      // Time left only from a speed measured on this device: the default speed can be off by a factor of ten.
+      const measured = cohereSpeed.isMeasured(app.getPath('userData'), model, useGpu);
+      const ticker = setInterval(() => {
+        const elapsedMs = Date.now() - started;
+        const timeLeftMs = measured ? extractionTimeLeft?.offer(expectedMs - elapsedMs) : null;
+        sendExtractionProgress(cohereSpeed.progressPercent(elapsedMs, expectedMs), timeLeftMs);
+      }, 1500);
       const timeout = setTimeout(() => proc && !proc.killed && proc.kill('SIGKILL'), 3 * 60 * 60 * 1000);
       let stderrTail = '';
       proc.stderr.on('data', (d) => {
@@ -4513,10 +4522,19 @@ function isWhisperFallbackEligible(error) {
 
 async function extractSingleFile(filePath, model, language, device, srtOutputOverride = null) {
   extractionsRunning++;
+  const settings = translator.loadApiKeys();
+  extractionTimeLeft = settings.showTimeLeft !== false ? new TimeLeft('transcription') : null;
   try {
-    return await extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride);
+    const srtPath = await extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride);
+    recordAccuracy(extractionTimeLeft, {
+      userDataDir: app.getPath('userData'),
+      statsOn: settings.usageStats !== false,
+      log: (line) => sendToRenderer('output-update', line),
+    });
+    return srtPath;
   } finally {
     extractionsRunning--;
+    extractionTimeLeft = null;
   }
 }
 

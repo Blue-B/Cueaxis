@@ -4379,6 +4379,7 @@ async function runCohereProgressKeepsMoving() {
       buildCrispArgs: (_model, _wav, outBase, _language, useGpu) => [useGpu ? 'gpu' : 'cpu', outBase],
       sendToRenderer() {},
       sendExtractionProgress: (percent) => sent.push(percent),
+      extractionTimeLeft: null,
       childProcessIds: new Set(),
       STDERR_TAIL_CHARS: 8192,
       userVisibleWhisperStderr: (text) => text,
@@ -6857,6 +6858,7 @@ async function run() {
   require('./test-error-report')();
   require('./test-usage-stats')();
   require('./test-cohere-speed')();
+  require('./test-time-left')();
   require('./test-data-folder')();
   await runRetryOn429Case();
   await runThrottleSerialization();

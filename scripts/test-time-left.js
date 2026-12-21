@@ -1,0 +1,125 @@
+'use strict';
+
+// The experimental time left (services/time-left.js and the text in renderer/features/progress.js): no estimate
+// without a basis, a calm shown value (a revision at most every 5 s, higher only past 25 %), and the accuracy bucket
+// of a finished phase.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { TimeLeft, recordAccuracy } = require('../src/main/services/time-left');
+
+function run() {
+  const s = 1000;
+  const min = 60 * s;
+
+  // Whisper: nothing before 10 % and 20 s of work, even at a steady pace.
+  let t = new TimeLeft('transcription');
+  assert.strictEqual(t.progress(0, 0), null);
+  assert.strictEqual(t.progress(0.05, 10 * s), null, '5 %: no basis');
+  assert.strictEqual(t.progress(0.1, 19 * s), null, '10 % but 19 s: no basis');
+  // 1 % per 2 s from 0 % at 0 s; at 25 s about 12.5 % done.
+  t = new TimeLeft('transcription');
+  t.progress(0, 0);
+  t.progress(0.05, 10 * s);
+  t.progress(0.1, 20 * s);
+  assert.strictEqual(t.progress(0.1, 20 * s), 180 * s, '90 % left at 1 % per 2 s');
+  // Within 5 s of a revision only the countdown moves, even when the work slows down.
+  assert.strictEqual(t.progress(0.11, 24 * s), 176 * s);
+  // After 5 s a lower estimate is taken at once.
+  t = new TimeLeft('transcription');
+  t.progress(0, 0);
+  t.progress(0.1, 20 * s);
+  t.progress(0.5, 30 * s); // much faster now
+  assert.ok(t.shown(30 * s) < 170 * s, 'a lower estimate replaces the shown one');
+  // A higher estimate needs to be more than 25 % above the shown time left.
+  t = new TimeLeft('translation');
+  assert.strictEqual(t.offer(100 * s, 0), 100 * s);
+  assert.strictEqual(t.offer(120 * s, 10 * s), 120 * s, '120 s against 90 s shown (+33 %) is shown');
+  t = new TimeLeft('translation');
+  t.offer(100 * s, 0);
+  assert.strictEqual(t.offer(110 * s, 10 * s), 90 * s, '110 s against 90 s shown (+22 %) is not shown');
+  assert.strictEqual(t.offer(80 * s, 12 * s), 80 * s, 'a lower one is');
+  t = new TimeLeft('translation');
+  t.offer(100 * s, 0);
+  assert.strictEqual(t.offer(120 * s, 4 * s + 1), 96 * s - 1, 'but not within 5 s of the last revision');
+  // A work that started over (fallback to another device) is measured again from there.
+  t = new TimeLeft('transcription');
+  t.progress(0, 0);
+  t.progress(0.2, 20 * s);
+  const before = t.shown(20 * s);
+  assert.ok(before > 0);
+  t.progress(0.02, 25 * s);
+  assert.strictEqual(t.rate, null);
+  assert.strictEqual(t.shown(25 * s), before - 5 * s, 'the shown time keeps counting down meanwhile');
+
+  // Translation: after 2 batches, or after 15 s with one.
+  t = new TimeLeft('translation');
+  t.progress(0, 0);
+  assert.strictEqual(t.progress(0.1, 5 * s), null, 'one batch');
+  assert.strictEqual(t.progress(0.2, 10 * s), 40 * s, 'two batches at 10 % per 5 s');
+  t = new TimeLeft('translation');
+  t.progress(0, 0);
+  assert.strictEqual(t.progress(0.25, 16 * s), 48 * s, 'one batch after 15 s');
+
+  // The accuracy of the first shown estimate: 6m10s shown, 6m40s taken.
+  const logged = [];
+  t = new TimeLeft('transcription');
+  t.offer(370 * s, 1000);
+  assert.deepStrictEqual(t.finish(1000 + 400 * s), {
+    bucket: 'tr-w10',
+    line: '[ETA] transcription estimated 6m10s, took 6m40s (8 %)',
+  });
+  const bucket = (estimated, took) => {
+    const phase = new TimeLeft('translation');
+    phase.offer(estimated, 0);
+    return phase.finish(took).bucket;
+  };
+  assert.strictEqual(bucket(100 * s, 120 * s), 'tl-w25');
+  assert.strictEqual(bucket(100 * s, 70 * s), 'tl-w50');
+  assert.strictEqual(bucket(10 * min, 4 * min), 'tl-over');
+  assert.strictEqual(new TimeLeft('translation').finish(0), null, 'no estimate shown: nothing to record');
+  // Logged to the activity log; the usage count only with statistics on (recordEstimate is optional).
+  const counted = [];
+  const usageStats = require('../src/main/services/usage-stats');
+  const saved = usageStats.recordEstimate;
+  usageStats.recordEstimate = (dir, name) => counted.push([dir, name]);
+  const log = console.log;
+  console.log = () => {};
+  try {
+    for (const statsOn of [false, true]) {
+      t = new TimeLeft('translation');
+      t.offer(1000, Date.now());
+      recordAccuracy(t, { userDataDir: 'dir', statsOn, log: (line) => logged.push(line) });
+    }
+  } finally {
+    console.log = log;
+    usageStats.recordEstimate = saved;
+  }
+  assert.strictEqual(logged.length, 2);
+  assert.ok(logged.every((line) => /^\[ETA\] translation estimated .*\n$/.test(line)));
+  assert.strictEqual(counted.length, 1);
+  assert.strictEqual(counted[0][0], 'dir');
+
+  // The text: whole minutes from 1.5 minutes, then "less than a minute", "almost done" in the last 15 s.
+  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/features/progress.js'), 'utf8');
+  const start = source.indexOf('function timeLeftText(');
+  const end = source.indexOf('\n}\n', start) + 2;
+  const timeLeftText = vm.runInNewContext(`(${source.slice(start, end)})`);
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const en = I18N.en;
+  assert.strictEqual(timeLeftText(15 * s, en), 'Almost done');
+  assert.strictEqual(timeLeftText(16 * s, en), 'Less than a minute left');
+  assert.strictEqual(timeLeftText(89 * s, en), 'Less than a minute left');
+  assert.strictEqual(timeLeftText(90 * s, en), 'About 2 min left');
+  assert.strictEqual(timeLeftText(6 * min + 29 * s, en), 'About 6 min left');
+  assert.strictEqual(timeLeftText(6 * min + 30 * s, en), 'About 7 min left');
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    for (const ms of [0, 60 * s, 10 * min]) assert.ok(timeLeftText(ms, I18N[lang]), `${lang} ${ms}`);
+    assert.ok(I18N[lang].showTimeLeftLabel && I18N[lang].showTimeLeftDesc, lang);
+  }
+  console.log('time left tests passed');
+}
+
+module.exports = run;
+if (require.main === module) run();

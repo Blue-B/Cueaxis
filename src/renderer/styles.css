@@ -3063,6 +3063,12 @@ textarea:focus-visible {
 .run-title-row {
   gap: 12px;
 }
+/* Experimental time left (Settings > Processing), quiet next to the status chip. */
+.run-time-left {
+  color: var(--text-2);
+  font-size: calc(13px * var(--text-scale));
+  white-space: nowrap;
+}
 .run-head .page-title {
   font-size: calc(25.5px * var(--text-scale));
 }

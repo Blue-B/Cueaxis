@@ -548,6 +548,7 @@ class EnhancedSubtitleTranslator {
       selectedTargetLanguage: config.selectedTargetLanguage || '',
       autoDownloadUpdates: config.autoDownloadUpdates !== false,
       usageStats: config.usageStats !== false,
+      showTimeLeft: config.showTimeLeft !== false,
     };
   }
 
@@ -584,6 +585,7 @@ class EnhancedSubtitleTranslator {
       firstRunWizard: null,
       autoDownloadUpdates: true,
       usageStats: true,
+      showTimeLeft: true,
     };
   }
 

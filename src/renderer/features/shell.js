@@ -486,6 +486,12 @@ function _runFileSteps(file) {
   return d.qWaiting;
 }
 
+// The sidebar row of the file being worked on also says the time left, when there is an estimate.
+function _sidebarSteps(file) {
+  const left = file === fileQueue[currentProcessingIndex] && typeof shownTimeLeft === 'function' ? shownTimeLeft() : '';
+  return left ? `${_runFileSteps(file)} · ${left}` : _runFileSteps(file);
+}
+
 function _fileLabel(file) {
   return file.path.split(/[\\/]/).pop();
 }
@@ -953,7 +959,7 @@ function renderSidebarLists() {
       const button = buttons[index];
       button.classList.toggle('active', index === selectedRunIndex);
       setText(button.querySelector('.name'), _fileLabel(file));
-      setText(button.querySelector('.sub'), _runFileSteps(file));
+      setText(button.querySelector('.sub'), _sidebarSteps(file));
       const fresh = _fileState(file);
       const state = button.querySelector('.sb-state');
       if (state.className !== fresh.className) state.className = fresh.className;
@@ -979,7 +985,7 @@ function renderSidebarLists() {
         name.textContent = _fileLabel(file);
         const sub = document.createElement('span');
         sub.className = 'sub';
-        sub.textContent = _runFileSteps(file);
+        sub.textContent = _sidebarSteps(file);
         text.append(name, sub);
         button.append(text, _fileState(file));
         const line = _fileLine(file);
