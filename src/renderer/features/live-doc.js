@@ -123,7 +123,16 @@ function _selectedDocText(doc) {
   const range = selection.getRangeAt(0);
   if (!doc.contains(range.commonAncestorContainer)) return '';
   const cues = fileQueue[selectedRunIndex]?.live?.cues || [];
-  const rows = [...doc.querySelectorAll('.cue[data-index]')].filter((row) => range.intersectsNode(row));
+  // A row counts when the selection holds some of its text: a triple-clicked line ends at the start of the next row.
+  const rows = [...doc.querySelectorAll('.cue[data-index]')].filter((row) => {
+    if (!range.intersectsNode(row)) return false;
+    const part = document.createRange();
+    part.selectNodeContents(row);
+    if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0)
+      part.setStart(range.startContainer, range.startOffset);
+    if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset);
+    return part.toString().trim() !== '';
+  });
   if (rows.length < 2) return selection.toString();
   return liveDocText(rows.map((row) => cues[Number(row.dataset.index)]).filter(Boolean));
 }

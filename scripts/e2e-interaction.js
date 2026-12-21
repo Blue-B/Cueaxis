@@ -1961,6 +1961,13 @@ async function run() {
       doc.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: data }));
       r.selectionCopiesWholeRows =
         data.getData('text/plain') === '[00:01.000 → 00:04.000] first\n[29:50.000 → 29:59.000] second';
+      // A triple-clicked line ends at the start of the next row: only that line's text is copied.
+      range.setEnd(doc.querySelector('.cue[data-index="1"] .cue-idx'), 0);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      const line = new DataTransfer();
+      doc.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: line }));
+      r.tripleClickCopiesOneLine = line.getData('text/plain').trim() === 'first';
       getSelection().removeAllRanges();
       navigator.clipboard.writeText = write;
       // Emptying the search shows the whole list at the line that was found, not at its end.
