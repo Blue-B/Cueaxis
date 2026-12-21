@@ -134,6 +134,7 @@
             "whisper-vad-speech-segments",
             "cpu/**",
             "*.so*",
+            "!libparakeet.so*",
             "ggml-silero-*.bin"
           ]
         }

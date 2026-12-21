@@ -1501,8 +1501,9 @@ function runWindowsWhisperPackageLayout() {
   );
   assert.deepStrictEqual(
     pkg.build.linux.extraResources[0].filter,
-    ['whisper-cli', 'whisper-vad-speech-segments', 'cpu/**', '*.so*', 'ggml-silero-*.bin'],
-    'Linux whisper-cpp resources keep the VAD models and speech-segment tool'
+    // libparakeet.so* belongs to parakeet-cli, which is not shipped; whisper-cli and its libraries do not need it.
+    ['whisper-cli', 'whisper-vad-speech-segments', 'cpu/**', '*.so*', '!libparakeet.so*', 'ggml-silero-*.bin'],
+    'Linux whisper-cpp resources keep the VAD models and speech-segment tool, not libparakeet'
   );
 
   const buildDir = process.env.WST_WINDOWS_BUILD_DIR;
