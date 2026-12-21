@@ -120,6 +120,8 @@ npm run check          # generated translations, lint, mocked/service regression
 npm run format:check   # non-mutating formatting check
 npm run check:full     # lint, service regressions and Electron boot/IPC smoke
 npm run build-win -- --publish never
+npm run build-linux -- --publish never
+node scripts/verify-linux-package.js
 ```
 
 `check:full` does not include `i18n:check`; run both. Set `E2E_REQUIRED=1` so a
@@ -146,6 +148,7 @@ ZIP, including its native backends. A build or a boot-only test is not enough.
 | I18N switch              | Target-language label and modal texts update correctly    |
 | Translation engines      | MyMemory (no key), DeepL/OpenAI (with keys), local Hy-MT3 |
 | Build                    | `npm run build-win` completes                             |
+| Linux package            | `npm run build-linux`, `verify-linux-package.js`, smoke   |
 
 ## Pull Request checklist
 

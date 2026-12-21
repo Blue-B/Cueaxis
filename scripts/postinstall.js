@@ -614,6 +614,13 @@ async function buildWhisperFromSource(withCuda) {
 
     let cmakeArgs = withCuda ? '-DGGML_CUDA=ON' : '';
 
+    // Release packages are built on CI hardware but run on users' CPUs: disable
+    // -march=native there so the binary does not require AVX-512/AMX only recent
+    // build machines have. Local installs keep the native build for best speed.
+    if (process.env.WHISPER_PORTABLE_BUILD === '1') {
+      cmakeArgs += ' -DGGML_NATIVE=OFF';
+    }
+
     // Set RPATH so the binary can find CUDA shared libraries at runtime
     // without relying on LD_LIBRARY_PATH (fixes Electron launch issues)
     if (withCuda) {
@@ -677,6 +684,21 @@ async function buildWhisperFromSource(withCuda) {
     }
     fs.copyFileSync(builtBinary, WHISPER_CLI);
     fs.chmodSync(WHISPER_CLI, 0o755);
+
+    // The missed-speech check runs whisper-vad-speech-segments with the second VAD
+    // model. The official Windows archive ships it; build it from the same tree on
+    // Linux/macOS so the packaged app keeps that check.
+    const vadToolName = 'whisper-vad-speech-segments';
+    const vadToolCandidates = [
+      path.join(buildTempDir, 'build', 'bin', vadToolName),
+      path.join(buildTempDir, 'build', 'bin', 'Release', vadToolName),
+    ];
+    const builtVadTool = vadToolCandidates.find((candidate) => fs.existsSync(candidate));
+    if (builtVadTool) {
+      const vadToolDest = path.join(WHISPER_CPP_DIR, vadToolName);
+      fs.copyFileSync(builtVadTool, vadToolDest);
+      fs.chmodSync(vadToolDest, 0o755);
+    }
 
     // Copy shared libraries (.so) needed at runtime (Linux/macOS)
     if (process.platform !== 'win32') {

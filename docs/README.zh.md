@@ -121,6 +121,20 @@ npm start
 
 - **Linux 密钥环**: API 密钥通过 Electron safeStorage (libsecret) 保存。没有密钥环守护进程时(无头 SSH 会话、最小桌面/WM)，保存会回退到使用硬编码密钥的旧版 AES，应用会记录明确的安全警告，并将该保存标记为 `insecure`。这种存储方式**并不安全**。请安装 `gnome-keyring`，或在运行密钥环的桌面会话中使用应用，以启用安全存储。
 
+### Linux 构建
+
+```bash
+npm ci
+npm run build-linux -- --publish never   # 产物输出到 dist2/：AppImage、.deb
+```
+
+Linux x64 安装包已内置 whisper.cpp（由 `npm ci` 构建）、FFmpeg 以及 node-llama-cpp 的 CPU + Vulkan 后端，打包后不依赖系统 FFmpeg。CI 构建不包含 CUDA Toolkit，whisper.cpp 使用 CPU 后端。如需本地 CUDA 构建，请在 `npm ci` 前安装 CUDA Toolkit 后再运行 `npm run build-linux`，目标机器也需要 CUDA 运行时。在构建机打包给其他 CPU 使用时，请在 `npm ci` 前设置 `WHISPER_PORTABLE_BUILD=1`，让 whisper.cpp 不带 `-march=native` 编译。
+
+可用 `node scripts/verify-linux-package.js` 校验产物，用 `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage` 在无头环境启动 AppImage。
+
+- **AppImage**：需要 FUSE 2（Ubuntu 24.04 请安装 `libfuse2t64`），或使用 `APPIMAGE_EXTRACT_AND_RUN=1` 启动。
+- **.deb**：已声明 GTK、GBM、ALSA 和 libsecret 依赖，可用 `sudo apt install ./Cueaxis-<版本>-linux-amd64.deb` 安装。
+
 ### Windows 构建
 
 ```bash

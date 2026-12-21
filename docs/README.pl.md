@@ -121,6 +121,20 @@ Aby przyspieszyć przez CUDA, zainstaluj NVIDIA CUDA Toolkit przed `npm ci`. Rę
 
 - **Pęk kluczy w Linuxie**: klucze API są przechowywane przez Electron safeStorage (libsecret). Bez demona pęku kluczy (sesja SSH bez interfejsu, minimalny pulpit/WM) zapis wraca do starszego AES z kluczem zapisanym na stałe. Aplikacja rejestruje wyraźne ostrzeżenie i oznacza zapis jako `insecure`. Taki zapis **nie jest bezpieczny**. Zainstaluj `gnome-keyring` lub uruchom aplikację w sesji pulpitu z pękiem kluczy, aby włączyć bezpieczne przechowywanie.
 
+### Budowanie (Linux)
+
+```bash
+npm ci
+npm run build-linux -- --publish never   # wynik w dist2/: AppImage, .deb
+```
+
+Pakiety Linux x64 zawierają whisper.cpp (budowany przez `npm ci`), FFmpeg oraz backendy CPU i Vulkan node-llama-cpp, więc po instalacji systemowy FFmpeg nie jest potrzebny. Bez CUDA Toolkit whisper.cpp działa na CPU. Aby zbudować wersję z CUDA, zainstaluj CUDA Toolkit przed `npm ci` i uruchom `npm run build-linux`; komputer docelowy potrzebuje wtedy środowiska uruchomieniowego CUDA. Gdy pakiet ma działać na innych procesorach, ustaw `WHISPER_PORTABLE_BUILD=1` przed `npm ci`, aby whisper.cpp został skompilowany bez `-march=native`.
+
+Pakiety sprawdzisz poleceniem `node scripts/verify-linux-package.js`, a AppImage uruchomisz bez ekranu poleceniem `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage`.
+
+- **AppImage**: wymaga FUSE 2 (w Ubuntu 24.04 zainstaluj `libfuse2t64`) albo uruchomienia z `APPIMAGE_EXTRACT_AND_RUN=1`.
+- **.deb**: deklaruje zależności GTK, GBM, ALSA i libsecret; zainstaluj poleceniem `sudo apt install ./Cueaxis-<wersja>-linux-amd64.deb`.
+
 ### Budowanie (Windows)
 
 ```bash

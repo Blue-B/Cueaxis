@@ -126,6 +126,20 @@ CUDA 가속이 필요하면 `npm ci` 전에 NVIDIA CUDA Toolkit을 설치하세�
 
 - **Linux 키링**: API 키는 Electron safeStorage(libsecret)로 저장됩니다. 키링 데몬이 없는 환경(헤드리스 SSH 세션, 최소 데스크톱/WM)에서는 하드코딩된 키를 쓰는 기존 AES 방식으로 폴백되며, 앱은 명시적인 보안 경고를 기록하고 저장을 `insecure`로 표시합니다. 이 저장 방식은 **안전하지 않습니다**. 안전한 저장을 사용하려면 `gnome-keyring`을 설치하거나 키링이 실행되는 데스크톱 세션에서 앱을 실행하세요.
 
+### Linux 빌드
+
+```bash
+npm ci
+npm run build-linux -- --publish never   # 결과물은 dist2/에 생성됩니다: AppImage, .deb
+```
+
+Linux x64 패키지에는 whisper.cpp(`npm ci`가 빌드), FFmpeg, node-llama-cpp의 CPU와 Vulkan 백엔드가 들어 있어 설치한 뒤 시스템 FFmpeg가 필요 없습니다. CUDA Toolkit 없이 빌드하면 whisper.cpp는 CPU로 동작합니다. CUDA로 빌드하려면 `npm ci` 전에 CUDA Toolkit을 설치하고 `npm run build-linux`를 실행하세요. 이 경우 실행하는 PC에 CUDA 런타임이 있어야 합니다. 다른 CPU에서 쓸 패키지를 만들 때는 `npm ci` 전에 `WHISPER_PORTABLE_BUILD=1`을 지정해 whisper.cpp를 `-march=native` 없이 컴파일하세요.
+
+패키지는 `node scripts/verify-linux-package.js`로 검사하고, AppImage는 `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage`로 화면 없이 실행해 볼 수 있습니다.
+
+- **AppImage**: FUSE 2가 필요합니다(Ubuntu 24.04에서는 `libfuse2t64` 설치). 없으면 `APPIMAGE_EXTRACT_AND_RUN=1`로 실행하세요.
+- **.deb**: GTK, GBM, ALSA, libsecret 의존성이 선언되어 있습니다. `sudo apt install ./Cueaxis-<버전>-linux-amd64.deb`로 설치하세요.
+
 ### Windows 빌드
 
 ```bash

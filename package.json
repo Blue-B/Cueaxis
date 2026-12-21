@@ -5,10 +5,12 @@
     "node": ">=22.12.0"
   },
   "main": "src/main/index.js",
+  "desktopName": "cueaxis.desktop",
   "scripts": {
     "start": "node ./scripts/start.js",
     "build": "electron-builder --publish never",
     "build-win": "npm run i18n:build && electron-builder --win",
+    "build-linux": "npm run i18n:build && electron-builder --linux",
     "postinstall": "node scripts/postinstall.js",
     "i18n:build": "node scripts/build-i18n.js",
     "i18n:check": "node scripts/build-i18n.js --check",
@@ -29,6 +31,7 @@
   },
   "keywords": [],
   "author": "Blue-B",
+  "homepage": "https://github.com/Blue-B/Cueaxis",
   "license": "GPL-3.0",
   "description": "Cueaxis: 내 PC에서 돌아가는 AI 자막 추출, 번역 도구 (예전 이름 WhisperSubTranslate)",
   "build": {
@@ -53,15 +56,8 @@
       "locales/**",
       "node_modules/**/*",
       "!node_modules/**/{*.md,*.markdown,LICENSE*,test,tests,__tests__,*.map}",
-      "!node_modules/@node-llama-cpp/linux-*/**",
-      "!node_modules/@node-llama-cpp/win-arm64/**",
       "!node_modules/node-llama-cpp/llama/gitRelease.bundle",
-      "!node_modules/@node-llama-cpp/**/*.{lib,exp}",
-      "!node_modules/@node-llama-cpp/mac-*/**",
-      "!node_modules/7zip-bin/linux/**",
-      "!node_modules/7zip-bin/mac/**",
-      "!node_modules/7zip-bin/win/arm64/**",
-      "!node_modules/7zip-bin/win/ia32/**"
+      "!node_modules/@node-llama-cpp/**/*.{lib,exp}"
     ],
     "extraResources": [
       {
@@ -112,11 +108,21 @@
             "!**/{llama,SDL2,parakeet}.dll"
           ]
         }
+      ],
+      "files": [
+        "!node_modules/@node-llama-cpp/linux-*/**",
+        "!node_modules/@node-llama-cpp/win-arm64/**",
+        "!node_modules/@node-llama-cpp/mac-*/**",
+        "!node_modules/7zip-bin/linux/**",
+        "!node_modules/7zip-bin/mac/**",
+        "!node_modules/7zip-bin/win/arm64/**",
+        "!node_modules/7zip-bin/win/ia32/**"
       ]
     },
     "linux": {
       "target": [
-        "dir"
+        "AppImage",
+        "deb"
       ],
       "icon": "build/icon.png",
       "extraResources": [
@@ -125,11 +131,31 @@
           "to": "whisper-cpp",
           "filter": [
             "whisper-cli",
+            "whisper-vad-speech-segments",
             "cpu/**",
-            "*.so*"
+            "*.so*",
+            "ggml-silero-*.bin"
           ]
         }
-      ]
+      ],
+      "executableName": "cueaxis",
+      "category": "AudioVideo",
+      "artifactName": "Cueaxis-${version}-linux-${arch}.${ext}",
+      "maintainer": "Blue-B",
+      "files": [
+        "!node_modules/@node-llama-cpp/linux-arm64/**",
+        "!node_modules/@node-llama-cpp/linux-armv7l/**",
+        "!node_modules/@node-llama-cpp/linux-x64-cuda-ext/**",
+        "!node_modules/@node-llama-cpp/linux-x64-cuda/**",
+        "!node_modules/@node-llama-cpp/win-*/**",
+        "!node_modules/@node-llama-cpp/mac-*/**",
+        "!node_modules/7zip-bin/win/**",
+        "!node_modules/7zip-bin/mac/**",
+        "!node_modules/7zip-bin/linux/**"
+      ],
+      "syncDesktopName": true,
+      "synopsis": "Local AI subtitle extraction and translation",
+      "description": "Extract subtitles from video locally with whisper.cpp and translate them with online or on-device models."
     },
     "mac": {
       "target": [
@@ -146,6 +172,15 @@
             "*.dylib"
           ]
         }
+      ],
+      "files": [
+        "!node_modules/@node-llama-cpp/linux-*/**",
+        "!node_modules/@node-llama-cpp/win-arm64/**",
+        "!node_modules/@node-llama-cpp/mac-*/**",
+        "!node_modules/7zip-bin/linux/**",
+        "!node_modules/7zip-bin/mac/**",
+        "!node_modules/7zip-bin/win/arm64/**",
+        "!node_modules/7zip-bin/win/ia32/**"
       ]
     },
     "nsis": {
@@ -154,6 +189,21 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Cueaxis"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2 | libasound2t64"
+      ]
     }
   },
   "devDependencies": {
