@@ -4029,10 +4029,9 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
       // left counts down from the speed of this model's earlier CPU runs on this device (none on the first run).
       if (chosenDevice === 'cpu' && mediaDurationSec > 0) {
         whisperCpuRun = { model, audioSec: mediaDurationSec, started: Date.now() };
-        if (cohereSpeed.isMeasured(app.getPath('userData'), model, false)) {
-          const speed = cohereSpeed.expectedSpeed(app.getPath('userData'), model, false);
-          extractionTimeLeft?.fromSpeed(mediaDurationSec * 1000 * speed);
-        }
+        const measured = cohereSpeed.isMeasured(app.getPath('userData'), model, false);
+        const speed = cohereSpeed.expectedSpeed(app.getPath('userData'), model, false);
+        extractionTimeLeft?.fromSpeed(measured ? mediaDurationSec * 1000 * speed : null);
       }
 
       // 분할 처리가 필요하면 각 세그먼트 처리 후 합치기

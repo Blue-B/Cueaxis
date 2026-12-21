@@ -86,6 +86,11 @@ function run() {
   // Whisper on the CPU: from this device's measured speed, shown from the start and only counting down; Whisper's
   // stalls and its 100 % (the after-steps are in the measured speed) do not move it.
   t = new TimeLeft('transcription');
+  t.fromSpeed(null, 0);
+  t.whisper(5, 0, 1, 30 * s);
+  t.whisper(10, 0, 1, 35 * s);
+  assert.strictEqual(t.whisper(15, 0, 1, 40 * s), null, 'no measured run yet: nothing, not the progress rate');
+  t = new TimeLeft('transcription');
   assert.strictEqual(t.fromSpeed(120 * s, 10 * s), 120 * s);
   assert.strictEqual(t.whisper(12, 0, 1, 25 * s), 105 * s);
   assert.strictEqual(t.whisper(50, 0, 1, 40 * s), 90 * s, 'not the progress rate (50 % in 15 s)');

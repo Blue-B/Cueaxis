@@ -104,9 +104,10 @@ class TimeLeft {
 
   // The whole phase is expected to take `expectedMs` from now, from the speed measured in this device's earlier runs
   // (Whisper on the CPU, whose progress is too coarse to estimate from). From then on the estimate only counts down.
+  // null: no run measured yet, so no time is shown for this phase.
   fromSpeed(expectedMs, now = Date.now()) {
     this.speedBased = true;
-    return this.offer(expectedMs, now);
+    return expectedMs == null ? null : this.offer(expectedMs, now);
   }
 
   // A new estimate of the ms left (also used directly where the time comes from a measured speed, not from progress).
