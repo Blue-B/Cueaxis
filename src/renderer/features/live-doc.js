@@ -13,6 +13,7 @@ let selectedRunIndex = -1; // file shown in the processing view (shell.js change
 let _liveDocRenderedFor = null; // the file object the DOM currently shows
 let _liveDocRenderedCount = 0; // cues of the file drawn so far (all of them, also those pruned off the top)
 let _liveDocRenderedTranslating = false; // the rows were drawn for a translation (with its pending bars)
+let _liveDocErrorShownFor = null; // the failed file whose error card was last drawn (scrolled to once, when it appears)
 let _liveDocFrame = 0;
 
 function _secondsOf(h, m, s, ms) {
@@ -520,6 +521,7 @@ function renderLiveDoc() {
   if (!file) {
     doc.replaceChildren();
     _liveDocRenderedFor = null;
+    _liveDocErrorShownFor = null;
     return;
   }
   const live = file.live || { cues: [], final: false, trIndex: -1, phase: 'extracting' };
@@ -565,11 +567,16 @@ function renderLiveDoc() {
   if (currentIndex >= 0) doc.querySelector(`.cue[data-index="${currentIndex}"]`)?.classList.add('is-current');
   _pendingRows(file, live, shown.length).forEach((row) => doc.appendChild(row));
   const card = file.status === 'error' && file.lastError ? doc.appendChild(_errorCard(file.lastError)) : null;
+  // The card comes after the rows: when it first appears (the file just failed, or a failed file is opened) the list
+  // goes to it even if it was not at the bottom (a translated .srt shows its rows from the top). Later redraws of the
+  // same failed file keep the place the user scrolled to.
+  const cardAppears = card !== null && _liveDocErrorShownFor !== file;
+  _liveDocErrorShownFor = card ? file : null;
   const reveal = _liveDocReveal >= 0 ? doc.querySelector(`.cue[data-index="${_liveDocReveal}"]`) : null;
   _liveDocReveal = -1;
   if (reveal) {
     reveal.scrollIntoView({ block: 'center' });
-  } else if (follow) {
+  } else if (follow || cardAppears) {
     scroller.scrollTop = scroller.scrollHeight;
     // A short list (the smallest window) shows the error card from its title, not only its last lines.
     const above = card ? card.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4 : 0;

@@ -1756,6 +1756,62 @@ async function run() {
     );
   }
 
+  // A translated .srt that failed shows its rows from the top: the error card after them is scrolled to when it first
+  // appears (and when the failed file is opened again), not on later redraws of the same file.
+  {
+    const scroll = await w.evaluate(() => {
+      const cues = Array.from({ length: 200 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `line ${i + 1}` }));
+      const failed = {
+        path: 'C:\\media\\talk.srt',
+        status: 'error',
+        progress: 0,
+        lastError: 'LOCAL_MODEL_INTEGRITY: SHA-256 verification failed (mt3-1.8b-q8); the file was removed',
+        live: { cues, final: true, trIndex: -1, phase: 'translating' },
+      };
+      clearQueue();
+      window.__E2E_HOOK__.setFileQueue([failed, { path: 'C:\\media\\other.mp4', status: 'pending', progress: 0 }]);
+      selectedRunIndex = 1;
+      setWorkspaceMode('progress');
+      setView('workspace');
+      renderRunView();
+      renderLiveDoc();
+      const scroller = document.getElementById('docScroll');
+      const cardShown = () => {
+        const card = document.querySelector('.doc-error');
+        if (!card) return false;
+        const box = scroller.getBoundingClientRect();
+        const top = card.getBoundingClientRect().top;
+        return top >= box.top - 1 && top < box.bottom;
+      };
+      // Rows drawn from the top (not at the bottom), then the file fails.
+      failed.status = 'translating';
+      selectedRunIndex = 0;
+      renderLiveDoc();
+      scroller.scrollTop = 0;
+      failed.status = 'error';
+      renderLiveDoc();
+      const results = { firstAppearance: cardShown(), scrollable: scroller.scrollHeight > scroller.clientHeight * 2 };
+      scroller.scrollTop = 0; // the user scrolls up to read lines
+      renderLiveDoc();
+      renderLiveDoc();
+      results.laterRedrawTop = scroller.scrollTop;
+      selectedRunIndex = 1;
+      renderLiveDoc();
+      selectedRunIndex = 0;
+      renderLiveDoc();
+      results.reopened = cardShown();
+      clearQueue();
+      setWorkspaceMode('compose');
+      return results;
+    });
+    if (!scroll.scrollable) fail(`Error card scroll case needs a long list: ${JSON.stringify(scroll)}`);
+    if (!scroll.firstAppearance || scroll.laterRedrawTop !== 0 || !scroll.reopened)
+      fail(`Error card after a long list is not scrolled to once: ${JSON.stringify(scroll)}`);
+    ok(
+      'Failed .srt translation: the error card after 200 rows is scrolled to when it appears and on reopening, not on later redraws'
+    );
+  }
+
   // The one-time hint at Report a problem: not while a job runs, then once per session, dismissible.
   {
     const coach = await w.evaluate(() => {
