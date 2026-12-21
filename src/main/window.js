@@ -107,7 +107,7 @@ function createWindow(app, transcription, checkForUpdates) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
     try {
       const settings = transcription.translator.apiKeys || {};
-      // The anonymous daily numbers: GPU vendor class, models, engine, job counts and speeds (see services/usage-stats.js).
+      // The anonymous daily numbers: GPU vendor class and family, models, engine, job counts and speeds (see services/usage-stats.js).
       // Development runs, automated tests and trial builds (WST_NO_TELEMETRY=1) only check for updates: their
       // throwaway profiles would each count as a new user.
       const noTelemetry = !app.isPackaged || process.env.E2E_SMOKE === '1' || process.env.WST_NO_TELEMETRY === '1';
@@ -124,7 +124,8 @@ function createWindow(app, transcription, checkForUpdates) {
         settings,
         vendorId,
         hasNvidia,
-        hasNvidia ? transcription.nvidiaVramGB() : null
+        hasNvidia ? transcription.nvidiaVramGB() : null,
+        hasNvidia ? transcription.getGpuInfo().computeCap : 0
       );
       const result = await checkForUpdates(settings, noTelemetry ? { endpoint: '' } : { usageFields });
       if (result?.hasUpdate && !window.isDestroyed()) {

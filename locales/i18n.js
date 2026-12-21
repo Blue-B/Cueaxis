@@ -372,6 +372,8 @@ const I18N = {
     usageStatsSentApp: '앱 버전, 화면 언어',
     usageStatsSentId: '이 설치에만 쓰는 무작위 ID',
     usageStatsSentGpu: '그래픽카드 종류(NVIDIA, AMD, Intel, 없음)와 NVIDIA라면 그래픽 메모리 크기 구간(6GB, 8GB 같은)',
+    usageStatsSentGpuFamily:
+      'NVIDIA라면 그래픽카드 세대(예: 40 계열은 Ada, 50 계열은 Blackwell). 정확한 모델 이름은 보내지 않아요',
     usageStatsSentModels:
       '쓰는 음성 인식 모델, 번역 방식(이 PC, DeepL, OpenAI, Gemini, Claude, 직접 추가, MyMemory, 안 씀)과 이 PC 번역 모델',
     usageStatsSentJobs: '지난번 이후 성공한 작업 수와 실패 이유의 짧은 코드별 횟수',
@@ -1202,6 +1204,8 @@ const I18N = {
     usageStatsSentId: 'A random ID used only for this install',
     usageStatsSentGpu:
       'Graphics card class (NVIDIA, AMD, Intel, none) and, for NVIDIA, its memory size step (such as 6 GB or 8 GB)',
+    usageStatsSentGpuFamily:
+      'For NVIDIA, the graphics card generation (such as Ada for the 40 series, Blackwell for the 50 series), never the exact model name',
     usageStatsSentModels:
       'The speech model in use, the translation method (local, DeepL, OpenAI, Gemini, Claude, custom, MyMemory, none) and the local translation model',
     usageStatsSentJobs: 'How many jobs succeeded since the last check, and how often each short failure code occurred',
@@ -2043,6 +2047,8 @@ const I18N = {
     usageStatsSentId: 'このインストール専用のランダムな ID',
     usageStatsSentGpu:
       'グラフィックカードの種類(NVIDIA、AMD、Intel、なし)と、NVIDIA ならグラフィックメモリの容量区分(6GB、8GB など)',
+    usageStatsSentGpuFamily:
+      'NVIDIA ならグラフィックカードの世代(例: 40 シリーズは Ada、50 シリーズは Blackwell)。正確なモデル名は送りません',
     usageStatsSentModels:
       '使用中の音声認識モデル、翻訳方式(ローカル、DeepL、OpenAI、Gemini、Claude、追加、MyMemory、なし)とローカル翻訳モデル',
     usageStatsSentJobs: '前回から成功した作業数と、失敗理由の短いコードごとの回数',
@@ -2857,6 +2863,7 @@ const I18N = {
     usageStatsSentApp: '应用版本、界面语言',
     usageStatsSentId: '仅用于本次安装的随机 ID',
     usageStatsSentGpu: '显卡类别(NVIDIA、AMD、Intel、无)，NVIDIA 显卡还包括显存容量档位(如 6GB、8GB)',
+    usageStatsSentGpuFamily: 'NVIDIA 显卡的代际(如 40 系列为 Ada，50 系列为 Blackwell)，不发送具体型号',
     usageStatsSentModels:
       '使用的语音识别模型、翻译方式(本地、DeepL、OpenAI、Gemini、Claude、自定义、MyMemory、不翻译)和本地翻译模型',
     usageStatsSentJobs: '自上次以来成功的任务数，以及各失败原因短代码的次数',
@@ -3684,6 +3691,8 @@ const I18N = {
     usageStatsSentId: 'losowy identyfikator używany tylko dla tej instalacji',
     usageStatsSentGpu:
       'rodzaj karty graficznej (NVIDIA, AMD, Intel, brak), a dla NVIDIA przedział jej pamięci (np. 6 GB, 8 GB)',
+    usageStatsSentGpuFamily:
+      'dla NVIDIA generację karty graficznej (np. Ada dla serii 40, Blackwell dla serii 50), nigdy dokładnej nazwy modelu',
     usageStatsSentModels:
       'używany model rozpoznawania mowy, sposób tłumaczenia (lokalny, DeepL, OpenAI, Gemini, Claude, własny, MyMemory, brak) i lokalny model tłumaczenia',
     usageStatsSentJobs: 'liczbę udanych zadań od ostatniego razu oraz liczbę wystąpień każdego krótkiego kodu błędu',

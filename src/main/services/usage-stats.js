@@ -1,11 +1,12 @@
 // Anonymous usage numbers that ride along the daily update check (opt-out: "send anonymous usage statistics").
 // What is collected, exactly: the GPU vendor class (nvidia, amd, intel, none) and, for NVIDIA, its graphics memory
-// rounded down to a size step, the speech model id, the translation engine (local, deepl, openai, gemini, claude,
-// custom, mymemory, none) and the local model id, how many jobs succeeded since the last ping, and how many failed
-// per friendly error code. Per finished transcription (at most 20 per day, the rest dropped): the speech model id it
-// ran with, the device that ran it (cuda, vulkan, cpu), the spoken-language setting (a 2-3 letter code or auto), the
-// audio length bucket (under 5, 5-30, 30-90, 90+ minutes) and the work seconds per audio second to 2 significant
-// digits. Per finished translation (same cap): the engine kind as above, the subtitle line count bucket (under 100,
+// rounded down to a size step and its architecture family (pascal, volta, turing, ampere, ada, hopper, blackwell,
+// other; from the compute capability), the speech model id, the translation engine (local, deepl, openai, gemini,
+// claude, custom, mymemory, none) and the local model id, how many jobs succeeded since the last ping, and how many
+// failed per friendly error code. Per finished transcription (at most 20 per day, the rest dropped): the speech model
+// id it ran with, the device that ran it (cuda, vulkan, cpu), the spoken-language setting (a 2-3 letter code or
+// auto), the audio length bucket (under 5, 5-30, 30-90, 90+ minutes) and the work seconds per audio second to 2
+// significant digits. Per finished translation (same cap): the engine kind as above, the subtitle line count bucket (under 100,
 // 100-500, 500-2000, 2000+) and the seconds per line to 2 significant digits. How often the time estimate was within
 // 10, 25, 50 % or over, per transcription and translation. All of it only as counts and entries in the one daily row.
 // Never: file names, paths, subtitle or audio content, video titles, API keys, cloud model names, prompts, exact GPU
@@ -54,6 +55,24 @@ function readCounters(dir) {
 function vramStep(gb) {
   if (!(gb > 0)) return null;
   return VRAM_STEPS.find((step) => Math.round(gb) >= step) || null;
+}
+
+// The NVIDIA architecture family from the compute capability nvidia-smi reports (8.9 -> ada); null when unknown (0).
+const FAMILIES = {
+  70: 'volta',
+  72: 'volta',
+  75: 'turing',
+  80: 'ampere',
+  86: 'ampere',
+  87: 'ampere',
+  89: 'ada',
+  90: 'hopper',
+};
+function gpuFamily(computeCap) {
+  const cc = Math.round(Number(computeCap) * 10);
+  if (!(cc > 0)) return null;
+  const major = Math.floor(cc / 10);
+  return FAMILIES[cc] || (major === 6 ? 'pascal' : major === 10 || major === 12 ? 'blackwell' : 'other');
 }
 
 function updateCounters(dir, change) {
@@ -156,7 +175,7 @@ function gpuClass(vendorId, hasNvidia) {
 }
 
 // The query fields for the ping, and a commit() that resets the counters once the ping has gone through.
-function collect(dir, settings, vendorId, hasNvidia, vramGB = null) {
+function collect(dir, settings, vendorId, hasNvidia, vramGB = null, computeCap = 0) {
   const counters = readCounters(dir);
   const codes = Object.entries(counters.codes)
     .slice(0, 8)
@@ -166,6 +185,8 @@ function collect(dir, settings, vendorId, hasNvidia, vramGB = null) {
   const fields = { gpu, te: translationEngine(settings.selectedTranslation), ok: String(counters.ok) };
   const vram = gpu === 'nvidia' ? vramStep(vramGB) : null;
   if (vram) fields.vram = String(vram);
+  const family = gpu === 'nvidia' ? gpuFamily(computeCap) : null;
+  if (family) fields.gfam = family;
   if (/^[a-z0-9][a-z0-9.-]{0,39}$/.test(settings.selectedModel || '')) fields.sm = settings.selectedModel;
   if (fields.te === 'local' && /^[a-z0-9][a-z0-9.-]{0,39}$/.test(settings.localModelId || ''))
     fields.lm = settings.localModelId;
@@ -188,6 +209,7 @@ module.exports = {
   statsDir,
   collect,
   gpuClass,
+  gpuFamily,
   translationEngine,
   vramStep,
   twoDigits,

@@ -102,6 +102,32 @@ function run() {
     commit();
     assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {} });
     assert.strictEqual(usage.collect(dir, {}, 0x10de, true, 5.99).fields.vram, '6', 'a 6 GB card reads 5.99');
+    assert.strictEqual(usage.collect(dir, {}, 0x10de, true, 16, 12).fields.gfam, 'blackwell', 'RTX 5080: compute 12.0');
+    assert.ok(!('gfam' in usage.collect(dir, {}, 0x10de, true, 16, 0).fields), 'unknown compute capability: no family');
+    assert.ok(!('gfam' in usage.collect(dir, {}, 0x1002, false, null, 8.9).fields), 'the family is NVIDIA only');
+    assert.deepStrictEqual(
+      [6.1, 7, 7.2, 7.5, 8, 8.6, 8.7, 8.9, 9, 10, 10.3, 12, 12.1, 5.2, 11, 3.7, 0, NaN].map(usage.gpuFamily),
+      [
+        'pascal',
+        'volta',
+        'volta',
+        'turing',
+        'ampere',
+        'ampere',
+        'ampere',
+        'ada',
+        'hopper',
+        'blackwell',
+        'blackwell',
+        'blackwell',
+        'blackwell',
+        'other',
+        'other',
+        'other',
+        null,
+        null,
+      ]
+    );
 
     assert.strictEqual(usage.gpuClass(0x10de, false), 'nvidia');
     assert.strictEqual(usage.gpuClass(0x8086, false), 'intel');
@@ -182,6 +208,7 @@ function run() {
     usage.collect(dir, {}, 0, false).commit();
     assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {} }, 'reset after ping');
     console.log('[UsageStats] counters, memory steps, id classes and no personal or cloud fields (ok)');
+    console.log('[UsageStats] NVIDIA architecture family from the compute capability, NVIDIA only (ok)');
     console.log('[UsageStats] per-job entries: patterns, buckets, 2 significant digits, 20-entry cap, estimates (ok)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

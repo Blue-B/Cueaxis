@@ -334,6 +334,7 @@
   "usageStatsSentApp": "App version and UI language",
   "usageStatsSentId": "A random ID used only for this install",
   "usageStatsSentGpu": "Graphics card class (NVIDIA, AMD, Intel, none) and, for NVIDIA, its memory size step (such as 6 GB or 8 GB)",
+  "usageStatsSentGpuFamily": "For NVIDIA, the graphics card generation (such as Ada for the 40 series, Blackwell for the 50 series), never the exact model name",
   "usageStatsSentModels": "The speech model in use, the translation method (local, DeepL, OpenAI, Gemini, Claude, custom, MyMemory, none) and the local translation model",
   "usageStatsSentJobs": "How many jobs succeeded since the last check, and how often each short failure code occurred",
   "usageStatsSentTranscriptions": "For each transcription (up to 20 a day): the model it really used, the device that ran it (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range (under 5 min, 5-30, 30-90, 90+) and the seconds it took per second of audio",

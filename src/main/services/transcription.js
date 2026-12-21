@@ -4884,6 +4884,7 @@ module.exports = {
   getDetectedLanguage: () => detectedLanguage,
   getLastRun: () => lastRun,
   getGpuStatus,
+  getGpuInfo,
   warmGpuInfo,
   warmGpuProbes,
   hasNvidiaGpu,

@@ -334,6 +334,7 @@
   "usageStatsSentApp": "アプリのバージョン、表示言語",
   "usageStatsSentId": "このインストール専用のランダムな ID",
   "usageStatsSentGpu": "グラフィックカードの種類(NVIDIA、AMD、Intel、なし)と、NVIDIA ならグラフィックメモリの容量区分(6GB、8GB など)",
+  "usageStatsSentGpuFamily": "NVIDIA ならグラフィックカードの世代(例: 40 シリーズは Ada、50 シリーズは Blackwell)。正確なモデル名は送りません",
   "usageStatsSentModels": "使用中の音声認識モデル、翻訳方式(ローカル、DeepL、OpenAI、Gemini、Claude、追加、MyMemory、なし)とローカル翻訳モデル",
   "usageStatsSentJobs": "前回から成功した作業数と、失敗理由の短いコードごとの回数",
   "usageStatsSentTranscriptions": "音声認識の作業ごと(1日最大20件): 実際に使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分(5分未満、5~30分、30~90分、90分以上)、音声1秒あたりの処理秒数",

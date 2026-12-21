@@ -1,4 +1,6 @@
--- Per-job speeds for processing-time estimates, still one row per install per UTC day (no row per file, no job time):
+-- From 2.6.5, still one row per install per UTC day (no row per file, no job time):
+--   gpu_family           NVIDIA only: the architecture family from the compute capability, pascal | volta | turing |
+--                        ampere | ada | hopper | blackwell | other (which generation, next to the vram_gb step)
 --   transcription_runs   up to 20 "model:device:lang:length:speed" entries, comma-separated: the speech model id the
 --                        job ran with, cuda | vulkan | cpu, the spoken-language setting (2-3 letter code or auto),
 --                        the audio length (lt5m, 5-30m, 30-90m, ge90m) and work seconds per audio second (2 digits)
@@ -10,3 +12,4 @@
 ALTER TABLE daily_installs ADD COLUMN transcription_runs TEXT;
 ALTER TABLE daily_installs ADD COLUMN translation_runs TEXT;
 ALTER TABLE daily_installs ADD COLUMN estimate_hits TEXT;
+ALTER TABLE daily_installs ADD COLUMN gpu_family TEXT;

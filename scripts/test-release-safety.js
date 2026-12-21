@@ -458,14 +458,14 @@ async function runUpdateWorkerTests() {
     // Usage fields: stored when they match the fixed patterns, NULL otherwise; the row never depends on them.
     const second = '4b241101-e2bb-4255-8caf-4136c566a963';
     await get(
-      `/v1/update?v=2.6.0&lang=ko&id=${second}&gpu=nvidia&vram=6&sm=large-v3-turbo&te=local&lm=mt3-1.8b&ok=7&cat=ENOENT:1,network:1` +
+      `/v1/update?v=2.6.0&lang=ko&id=${second}&gpu=nvidia&vram=6&gfam=blackwell&sm=large-v3-turbo&te=local&lm=mt3-1.8b&ok=7&cat=ENOENT:1,network:1` +
         '&tr=large-v3-turbo:cuda:ja:5-30m:0.064,cohere-2:vulkan:auto:ge90m:12&tl=local:100-500:0.36&est=tr-w25:1,tl-over:2'
     );
     await get(
-      `/v1/update?v=2.6.0&lang=ko&id=5b241101-e2bb-4255-8caf-4136c566a964&gpu=C:/Users/me&vram=7&sm=my%20movie.mp4&te=gpt-6.2-sol&ok=-1&cat=secret%20name:1` +
+      `/v1/update?v=2.6.0&lang=ko&id=5b241101-e2bb-4255-8caf-4136c566a964&gpu=C:/Users/me&vram=7&gfam=RTX%205080&sm=my%20movie.mp4&te=gpt-6.2-sol&ok=-1&cat=secret%20name:1` +
         '&tr=my%20movie:cuda:ja:lt5m:0.1&tl=openai:gpt-4o:0.5&est=tr-w5:1'
     );
-    await get(`/v1/update?v=2.6.0&lang=ko&id=6b241101-e2bb-4255-8caf-4136c566a965&gpu=amd&vram=8`);
+    await get(`/v1/update?v=2.6.0&lang=ko&id=6b241101-e2bb-4255-8caf-4136c566a965&gpu=amd&vram=8&gfam=ada`);
     await Promise.all(waits);
     assert.deepStrictEqual(rows[1].slice(4), [
       'nvidia',
@@ -478,6 +478,7 @@ async function runUpdateWorkerTests() {
       'large-v3-turbo:cuda:ja:5-30m:0.064,cohere-2:vulkan:auto:ge90m:12',
       'local:100-500:0.36',
       'tr-w25:1,tl-over:2',
+      'blackwell',
     ]);
     // Per-job entries: each part from a fixed set or pattern, at most 20 entries, else the whole field is NULL.
     const entry = 'small:cpu:en:lt5m:1.2';
@@ -508,6 +509,7 @@ async function runUpdateWorkerTests() {
       'invalid usage fields are dropped, not stored'
     );
     assert.deepStrictEqual(rows[3].slice(4, 6), ['amd', null], 'graphics memory is kept for NVIDIA only');
+    assert.strictEqual(rows[3][14], null, 'the architecture family is kept for NVIDIA only');
     assert.strictEqual(rows.length, 4);
     githubOk = false;
     assert.strictEqual((await get(`/v1/update?${query}`)).status, 502, 'the app falls back to GitHub');

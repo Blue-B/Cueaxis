@@ -334,6 +334,7 @@
   "usageStatsSentApp": "wersję aplikacji i język interfejsu",
   "usageStatsSentId": "losowy identyfikator używany tylko dla tej instalacji",
   "usageStatsSentGpu": "rodzaj karty graficznej (NVIDIA, AMD, Intel, brak), a dla NVIDIA przedział jej pamięci (np. 6 GB, 8 GB)",
+  "usageStatsSentGpuFamily": "dla NVIDIA generację karty graficznej (np. Ada dla serii 40, Blackwell dla serii 50), nigdy dokładnej nazwy modelu",
   "usageStatsSentModels": "używany model rozpoznawania mowy, sposób tłumaczenia (lokalny, DeepL, OpenAI, Gemini, Claude, własny, MyMemory, brak) i lokalny model tłumaczenia",
   "usageStatsSentJobs": "liczbę udanych zadań od ostatniego razu oraz liczbę wystąpień każdego krótkiego kodu błędu",
   "usageStatsSentTranscriptions": "dla każdej transkrypcji (do 20 dziennie): model faktycznie użyty, urządzenie, które ją wykonało (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku (poniżej 5 min, 5-30, 30-90, 90+) i liczbę sekund pracy na sekundę dźwięku",

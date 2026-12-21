@@ -17,6 +17,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const USAGE = {
   gpu: /^(nvidia|amd|intel|none)$/,
   vram: /^(2|4|6|8|10|12|16|20|24|32|48)$/, // NVIDIA graphics memory step in GB
+  gfam: /^(pascal|volta|turing|ampere|ada|hopper|blackwell|other)$/, // NVIDIA architecture family
   sm: /^[a-z0-9][a-z0-9.-]{0,39}$/, // speech model id
   te: /^(local|deepl|openai|gemini|claude|custom|mymemory|none)$/, // translation engine
   lm: /^[a-z0-9][a-z0-9.-]{0,39}$/, // local translation model id
@@ -45,6 +46,7 @@ function usageFields(params) {
     number('ok'),
     FAILURE_LIST.test(params.cat || '') ? params.cat : null,
     ...Object.entries(RUN_LISTS).map(([key, re]) => (re.test(params[key] || '') ? params[key] : null)),
+    field('gpu') === 'nvidia' ? field('gfam') : null,
   ];
 }
 const REPORT_MAX_BYTES = 32 * 1024; // the whole request body
@@ -166,7 +168,7 @@ async function handleUpdate(request, url, env, ctx) {
   const day = new Date().toISOString().slice(0, 10);
   if (valid && (await pingAllowed(request, env, day))) {
     const insert = env.DB.prepare(
-      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits, gpu_family) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(params.id, day, params.v, params.lang, ...usageFields(params))
       .run();
@@ -247,7 +249,7 @@ async function handleStats(request, url, env) {
       query(`SELECT COUNT(DISTINCT install_id) AS installs ${range}`),
       breakdown('version'),
       latestBreakdown('lang'),
-      latestBreakdown("gpu || COALESCE('-' || vram_gb, '')"),
+      latestBreakdown("gpu || COALESCE('-' || gpu_family, '') || COALESCE('-' || vram_gb, '')"),
       latestBreakdown('translation'),
       latestBreakdown('speech_model'),
       latestBreakdown('local_model'),
