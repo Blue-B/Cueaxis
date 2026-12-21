@@ -2486,7 +2486,7 @@ function parseWhisperProgress(text) {
 let extractionTimeLeft = null;
 
 // 추출 전체 진행률(0~100)을 렌더러로 전송. 렌더러가 추출 구간 범위(0..max)로 매핑.
-// timeLeftMs: the estimate to show; by default it comes from the real progress (whisper -pp, the sync engine's bar).
+// timeLeftMs: the estimate to show; by default it comes from the bar itself (the sync engine).
 function sendExtractionProgress(percent, timeLeftMs = extractionTimeLeft?.progress(percent / 100)) {
   try {
     sendToRenderer('progress-update', {
@@ -4069,7 +4069,15 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
               exeCwd,
               exePath,
               // 세그먼트 N개 중 i번째: 전체 진행률 = (완료 세그먼트 + 현재 세그먼트 진행률)/전체
-              (segPct) => sendExtractionProgress(((i + segPct / 100) / segments.length) * 100),
+              (segPct) =>
+                sendExtractionProgress(
+                  ((i + segPct / 100) / segments.length) * 100,
+                  extractionTimeLeft?.whisper(
+                    segPct,
+                    segment.startTime / mediaDurationSec,
+                    (segments[i + 1]?.startTime ?? mediaDurationSec) / mediaDurationSec
+                  )
+                ),
               checkLongGaps,
               { recoverSkipped, recoverMissed }
             );
@@ -4263,7 +4271,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
         secondVadEarly(output);
         // 일반 경로는 whisper -pp %가 곧 파일 전체 진행률 → 그대로 전송
         const pct = parseWhisperProgress(output);
-        if (pct != null) sendExtractionProgress(pct);
+        if (pct != null) sendExtractionProgress(pct, extractionTimeLeft?.whisper(pct));
         // Model, backend and VAD details stay out of the Activity log (they go to the error log with a failure).
         const visible = userVisibleWhisperStderr(stripProgressLines(output));
         if (visible) sendToRenderer('output-update', visible);

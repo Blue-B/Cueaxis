@@ -7,7 +7,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { TimeLeft, recordAccuracy } = require('../src/main/services/time-left');
+const { TimeLeft, AFTER_STEPS_SHARE, recordAccuracy } = require('../src/main/services/time-left');
 
 function run() {
   const s = 1000;
@@ -52,6 +52,30 @@ function run() {
   t.progress(0.02, 25 * s);
   assert.strictEqual(t.rate, null);
   assert.strictEqual(t.shown(25 * s), before - 5 * s, 'the shown time keeps counting down meanwhile');
+
+  // Whisper: its own progress from its first line (the model load before it does not count), the after-steps as a
+  // share of the decoding time, nothing before 10 s of decoding.
+  const after = 1 + AFTER_STEPS_SHARE;
+  t = new TimeLeft('transcription');
+  assert.strictEqual(t.whisper(5, 0, 1, 30 * s), null, 'first line after 30 s of conversion and model load');
+  assert.strictEqual(t.whisper(10, 0, 1, 39 * s), null, '9 s of decoding: no basis');
+  // 1 % per s from 5 % at 30 s: at 40 s, 85 s of decoding and the after-steps of 100 s of decoding are left.
+  assert.strictEqual(t.whisper(15, 0, 1, 40 * s), Math.round(85 * s + (after - 1) * 100 * s));
+  // At 100 % only the after-steps are left; they count down.
+  t = new TimeLeft('transcription');
+  t.whisper(0, 0, 1, 0);
+  assert.strictEqual(t.whisper(100, 0, 1, 100 * s), Math.round((after - 1) * 100 * s));
+  // A long file in two parts (the first 80 % of the audio, then 20 %): the second part's estimate keeps the first
+  // part's speed and adds no after-steps for the finished part.
+  t = new TimeLeft('transcription');
+  t.whisper(0, 0, 0.8, 0);
+  assert.strictEqual(t.whisper(50, 0, 0.8, 40 * s), Math.round(40 * s + 20 * s + (after - 1) * 100 * s));
+  t.whisper(100, 0, 0.8, 80 * s);
+  t.whisper(0, 0.8, 1, 120 * s); // 40 s of after-steps and the model load: not decoding time
+  assert.strictEqual(t.whisper(50, 0.8, 1, 130 * s), Math.round(10 * s + (after - 1) * 20 * s));
+  // Whisper starts over on another device: measured again.
+  t.whisper(10, 0, 1, 140 * s);
+  assert.deepStrictEqual(t.decoded, { share: 0, ms: 0 });
 
   // Translation: after 2 batches, or after 15 s with one.
   t = new TimeLeft('translation');
@@ -108,6 +132,7 @@ function run() {
   const timeLeftText = vm.runInNewContext(`(${source.slice(start, end)})`);
   const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
   const en = I18N.en;
+  assert.strictEqual(timeLeftText(0, en), '', 'the estimate ran out: nothing');
   assert.strictEqual(timeLeftText(15 * s, en), 'Almost done');
   assert.strictEqual(timeLeftText(16 * s, en), 'Less than a minute left');
   assert.strictEqual(timeLeftText(89 * s, en), 'Less than a minute left');
@@ -115,7 +140,7 @@ function run() {
   assert.strictEqual(timeLeftText(6 * min + 29 * s, en), 'About 6 min left');
   assert.strictEqual(timeLeftText(6 * min + 30 * s, en), 'About 7 min left');
   for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
-    for (const ms of [0, 60 * s, 10 * min]) assert.ok(timeLeftText(ms, I18N[lang]), `${lang} ${ms}`);
+    for (const ms of [1, 60 * s, 10 * min]) assert.ok(timeLeftText(ms, I18N[lang]), `${lang} ${ms}`);
     assert.ok(I18N[lang].showTimeLeftLabel && I18N[lang].showTimeLeftDesc, lang);
   }
   console.log('time left tests passed');

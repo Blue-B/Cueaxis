@@ -9,7 +9,15 @@ const REVISE_EVERY_MS = 5000;
 const RAISE_ABOVE = 1.25;
 const RATE_WEIGHT = 0.3; // weight of the newest step in the smoothed rate
 
-// Ready rules per phase: Whisper after 10 % and 20 s, translation after 2 batches or 15 s.
+// Whisper (whisper.cpp): the speed is Whisper's own progress per ms of decoding, from the first progress line of each
+// Whisper run, so the audio conversion and the model load before it do not count. After Whisper the app still checks
+// long silences, skipped and missed speech (more Whisper runs on clips) with no progress lines: that time is added as
+// a share of the decoding time.
+// Measured with base on the CPU, a 5.5-minute clip: 17 s of after-steps after 77 s of decoding.
+const AFTER_STEPS_SHARE = 0.22;
+const WHISPER_BASIS_MS = 10000; // decoding measured before a first estimate
+
+// Ready rules of progress(): 10 % and 20 s (the sync engine), translation after 2 batches or 15 s.
 const BASIS = {
   transcription: ({ fraction, elapsedMs }) => fraction >= 0.1 && elapsedMs >= 20000,
   translation: ({ steps, elapsedMs }) => steps >= 2 || elapsedMs >= 15000,
@@ -36,6 +44,33 @@ class TimeLeft {
     this.endsAt = null; // the shown estimate, as the time it expects the phase to end
     this.revisedAt = 0;
     this.first = null; // { ms, at } of the first shown estimate
+    this.whisperRun = null; // { from, to, firstPercent, firstAt } of the Whisper run being decoded
+    this.decoded = { share: 0, ms: 0 }; // the file share decoded by the finished Whisper runs, and the time it took
+  }
+
+  // Whisper's own progress: `percent` (0..100) of the part [from, to] (shares of the file's audio; a file longer than
+  // 31 min is decoded in parts). Returns the ms left to show, or null while there is no basis.
+  whisper(percent, from = 0, to = 1, now = Date.now()) {
+    const run = this.whisperRun;
+    if (!run || from !== run.from || percent < run.percent) {
+      if (run && from > run.from) {
+        // The next part: keep what the finished one measured.
+        this.decoded.share += ((run.percent - run.firstPercent) / 100) * (run.to - run.from);
+        this.decoded.ms += run.at - run.firstAt;
+      } else {
+        // The first line, or Whisper started over (a retry on another device): measure again from here.
+        this.decoded = { share: 0, ms: 0 };
+      }
+      this.whisperRun = { from, to, firstPercent: percent, firstAt: now, percent, at: now };
+      return this.shown(now);
+    }
+    Object.assign(run, { percent, at: now });
+    const share = this.decoded.share + ((percent - run.firstPercent) / 100) * (to - from);
+    const ms = this.decoded.ms + now - run.firstAt;
+    if (!(share > 0) || ms < WHISPER_BASIS_MS) return this.shown(now);
+    const decodeLeft = (1 - percent / 100) * (to - from) + (1 - to);
+    // The after-steps of this part and of the parts still to come.
+    return this.offer(((decodeLeft + AFTER_STEPS_SHARE * (1 - from)) * ms) / share, now);
   }
 
   // The phase is `fraction` (0..1) done. Returns the ms left to show, or null while there is no basis.
@@ -101,4 +136,4 @@ function recordAccuracy(timeLeft, { userDataDir, statsOn, log }) {
   return result;
 }
 
-module.exports = { TimeLeft, recordAccuracy };
+module.exports = { TimeLeft, AFTER_STEPS_SHARE, recordAccuracy };

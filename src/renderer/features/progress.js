@@ -10,6 +10,7 @@ let _timeLeftShown = { text: '', at: 0 };
 let _timeLeftTimer = null;
 
 function timeLeftText(ms, d) {
+  if (ms <= 0) return ''; // the estimate ran out while the work goes on: no time rather than a wrong one
   if (ms <= 15000) return d.timeLeftAlmostDone;
   if (ms < 90000) return d.timeLeftUnderMinute;
   return d.timeLeftMinutes(Math.round(ms / 60000));
