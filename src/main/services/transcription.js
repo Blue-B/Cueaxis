@@ -1147,7 +1147,9 @@ function getSafeTempDir() {
   const appTemp = path.join(basePath, 'temp');
 
   // ASCII 문자만 있는지 체크 (유니코드 없으면 안전)
-  if (/^[\x00-\x7F]*$/.test(appTemp)) {
+  // Not for a packaged Linux app: its folder is root-owned (/opt/Cueaxis) or a read-only AppImage mount, and a temp
+  // folder left there by a run as root exists but cannot be written.
+  if (/^[\x00-\x7F]*$/.test(appTemp) && !(app.isPackaged && process.platform === 'linux')) {
     try {
       fs.mkdirSync(appTemp, { recursive: true });
       return appTemp;

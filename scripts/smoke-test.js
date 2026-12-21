@@ -4618,9 +4618,9 @@ async function runSweepOldTempFiles() {
     require.cache[electronPath].exports = { app };
     delete require.cache[servicePath];
     const transcription = require(servicePath);
-    app.isPackaged = true; // the temp folder is then <app folder>/temp, inside this fixture
+    app.isPackaged = true; // the temp folder is then <app folder>/temp (userData/temp on Linux), inside this fixture
     process.execPath = path.join(root, 'app', 'cueaxis');
-    const temp = path.join(root, 'app', 'temp');
+    const temp = path.join(root, process.platform === 'linux' ? 'userData' : 'app', 'temp');
     fs.mkdirSync(path.join(temp, 'gapcheck_Ab12Cd'), { recursive: true });
     fs.writeFileSync(path.join(temp, 'gapcheck_Ab12Cd', 'clip.wav'), 'clip');
     for (const name of ['whisper_1700000000000.wav', 'segment_1700000000000_2.wav', 'notes.txt'])
@@ -4921,6 +4921,19 @@ function runSafeTempDirIsPrivate() {
     const dir = make(asciiUserData)();
     assert.strictEqual(dir, path.join(asciiUserData, 'temp'));
     assert.strictEqual(fs.statSync(dir).mode & 0o777, 0o700);
+
+    // A packaged Linux app never writes into its own folder, even an ASCII one it could write to.
+    const installed = path.join(root, 'opt', 'Cueaxis');
+    fs.mkdirSync(installed, { recursive: true });
+    const packaged = sandboxMainFunction('getSafeTempDir', {
+      app: { isPackaged: true, getPath: () => asciiUserData },
+      os: { tmpdir: () => tmp },
+      process: { platform: 'linux', execPath: path.join(installed, 'cueaxis') },
+      processTempDir: null,
+      isAsciiPath: (p) => /^[\x00-\x7F]*$/.test(p),
+    }).run;
+    assert.strictEqual(packaged(), path.join(asciiUserData, 'temp'));
+    assert.ok(!fs.existsSync(path.join(installed, 'temp')), 'no temp folder in the install folder');
 
     const getPrivate = make(path.join(root, '설정', 'Cueaxis'));
     const first = getPrivate();
