@@ -48,7 +48,7 @@ async function runLocalFallbackTests() {
                   throw new Error('A context size of 2048 is too large for the available VRAM');
                 if (failure === 'generic-context') throw new Error('Invalid context configuration');
                 if (failure === 'cpu-context') throw new Error('CPU out of memory');
-                return { totalSequences: 1, getSequence: () => ({}), async dispose() {} };
+                return { getSequence: () => ({}), async dispose() {} };
               },
             };
           },
@@ -158,7 +158,7 @@ async function runVulkanChoiceIsKept(source, realRequire) {
               gpuLayers: gpu === false ? 0 : 20,
               async dispose() {},
               async createContext() {
-                return { totalSequences: 1, getSequence: () => ({}), async dispose() {} };
+                return { getSequence: () => ({}), async dispose() {} };
               },
             };
           },
