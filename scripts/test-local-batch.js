@@ -33,6 +33,8 @@ function fixture(options = {}) {
     prompts: [],
     maxTokens: [],
     smiCalls: [],
+    vramTaken: 0,
+    unsafeRetries: 0,
   };
   const native = {
     async getLlama({ gpu }) {
@@ -67,7 +69,13 @@ function fixture(options = {}) {
               if (state.active) state.unsafeDisposals++;
               assert.strictEqual(state.active, 0, 'model must outlive all evaluations');
             },
-            async createContext({ sequences = 1, contextSize, flashAttention, createSignal }) {
+            async createContext({
+              sequences = 1,
+              contextSize,
+              flashAttention,
+              createSignal,
+              ignoreMemorySafetyChecks,
+            }) {
               state.attempts++;
               state.clock += options.setupCost || 0;
               assert.strictEqual(
@@ -82,7 +90,15 @@ function fixture(options = {}) {
                 );
               }
               if ((options.allocationFailure || options.allocationError) && sequences > 1) {
+                state.parallelFailed = true;
                 throw new Error(options.allocationError || 'Insufficient memory for context');
+              }
+              // `vramTaken`: once the parallel context failed, another process holds the VRAM it freed for that many
+              // one-sequence GPU attempts (the ignoreMemorySafetyChecks retry included).
+              if (!cpu && state.parallelFailed && state.vramTaken < (options.vramTaken || 0)) {
+                state.vramTaken++;
+                state.unsafeRetries += ignoreMemorySafetyChecks ? 1 : 0;
+                throw new Error('A context size of 2048 is too large for the available VRAM');
               }
               let assigned = 0;
               const context = {
@@ -416,6 +432,25 @@ async function runLocalBatchTests() {
     await api.unloadModel();
     await collect(api, texts);
     assert.ok(state.attempts > attempts + 1, 'explicit unload allows a new parallel attempt');
+    assert.strictEqual(state.unsafeDisposals, 0);
+    await api.unloadModel();
+  }
+  // The one-sequence context after a failed parallel one fails too: the first context's fallbacks run again (the
+  // same GPU when the VRAM came back, else the CPU), instead of failing the job.
+  for (const [vramTaken, loads] of [
+    [1, ['gpu']],
+    [3, ['gpu', 'cpu']],
+  ]) {
+    const { api, state } = fixture({ allocationFailure: true, vramTaken });
+    const results = await collect(api, texts);
+    assert.deepStrictEqual(
+      results.map((r) => r.translation),
+      texts.map(translated)
+    );
+    assert.strictEqual(state.vramTaken, vramTaken);
+    assert.strictEqual(state.unsafeRetries, vramTaken > 1 ? 1 : 0);
+    assert.deepStrictEqual(state.loads, loads);
+    assert.strictEqual(state.workers, 1);
     assert.strictEqual(state.unsafeDisposals, 0);
     await api.unloadModel();
   }

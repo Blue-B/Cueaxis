@@ -1522,8 +1522,9 @@ async function prepareLocal(device, modelId, signal, concurrency) {
   _maybeCleanupLegacy();
   await downloadMissingModel(modelId, signal);
 
-  try {
-    await withTimeout(
+  // Loads the model and its first context, with the memory retry and the CPU fallback.
+  const openFirstContext = () =>
+    withTimeout(
       async (operationSignal) => {
         await loadModelUnlocked(device, modelId, operationSignal);
         if (!_context) {
@@ -1558,6 +1559,8 @@ async function prepareLocal(device, modelId, signal, concurrency) {
       LOCAL_LOAD_TIMEOUT_MS,
       signal
     );
+  try {
+    await openFirstContext();
     const { LlamaChatSession } = await import('node-llama-cpp');
     const addSessions = () => {
       while (_sessions.length < _context.totalSequences) {
@@ -1592,7 +1595,15 @@ async function prepareLocal(device, modelId, signal, concurrency) {
         console.warn(`[Local] Parallel context failed; keeping one sequence: ${error.message}`);
         _parallelUnavailableModels.add(modelId);
         reportParallelFallback(error, modelId, 'context-creation', limit);
-        _context = await createContext(1);
+        try {
+          _context = await createContext(1);
+        } catch (singleError) {
+          // The memory the old context freed can be taken in between: fall back the way the first context does.
+          if (signal.aborted) throw singleError;
+          console.warn(`[Local] One-sequence context failed; opening the first context again: ${singleError.message}`);
+          _context = null;
+          await openFirstContext();
+        }
       }
       addSessions();
     }
