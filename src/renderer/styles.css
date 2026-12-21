@@ -1653,6 +1653,11 @@ textarea:focus-visible {
   font-size: calc(14px * var(--text-scale));
   line-height: 1.6;
 }
+/* Korean wraps at spaces only, not inside a word. */
+.doc-error-title:lang(ko),
+.doc-error-text:lang(ko) {
+  word-break: keep-all;
+}
 /* A command stays on one line: monospace, in a small box with its copy button. */
 .doc-error-cmd {
   display: inline-flex;
