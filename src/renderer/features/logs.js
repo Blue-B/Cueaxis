@@ -116,13 +116,20 @@ function showToast(message, options = {}) {
   leaveAfter(toastDuration(message, options.tone));
 }
 
-// The toast sits above an open Activity log instead of over its last lines; with no room above it, at the top.
+// The toast sits above an open Activity log instead of over its last lines, and above a failed file's error card when
+// it would cover it (the smallest window); with no room above them, at the top.
 function _placeToast(toast) {
   toast.style.top = '';
   toast.style.bottom = '';
+  if (!toast.isConnected) return;
   const panel = document.getElementById('activityPanel');
-  if (!toast.isConnected || !panel?.open || !panel.getClientRects().length) return;
-  const top = panel.getBoundingClientRect().top;
+  let top = panel?.open && panel.getClientRects().length ? panel.getBoundingClientRect().top : window.innerHeight;
+  const card = document.querySelector('.doc-error')?.getBoundingClientRect();
+  const list = document.getElementById('docScroll')?.getBoundingClientRect();
+  if (card?.height && list && card.bottom > list.top && card.top < list.bottom) {
+    const toastBottom = Math.min(top - 12, toast.getBoundingClientRect().bottom);
+    if (toastBottom > card.top && toastBottom - toast.offsetHeight < card.bottom) top = Math.max(card.top, list.top);
+  }
   if (top >= window.innerHeight) return;
   const bottom = window.innerHeight - top + 12;
   if (window.innerHeight - bottom - toast.offsetHeight < 80) {
