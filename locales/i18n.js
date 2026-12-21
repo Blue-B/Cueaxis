@@ -79,6 +79,8 @@ const I18N = {
     errorWhisperFailed: 'Whisper 처리 실패 (파일 포맷 또는 오디오 문제)',
     errorWhisperMissing: 'whisper-cli 파일이 없어요. 백신의 격리 목록을 확인해 되돌리거나 앱을 다시 설치하세요.',
     errorWhisperBlocked: 'whisper-cli를 실행할 수 없어요. 필요한 파일이 차단됐거나 없어요 (백신을 확인하세요).',
+    errorLibgompMissing:
+      'whisper-cli를 시작할 수 없어요. 시스템 라이브러리 libgomp1이 없어요. Debian/Ubuntu에서는 이 명령으로 설치하세요: sudo apt install libgomp1 (다른 배포판은 GCC OpenMP 런타임 패키지를 설치하세요).',
     errorDllEntryPointNotFound:
       'DLL 진입점을 찾을 수 없어요 (0xC0000139). CUDA DLL이 GPU 드라이버와 맞지 않아요. GitHub에서 whisper-bin-x64.zip을 받아 whisper-cpp/cpu/ 폴더에 넣어 주세요.',
     errorDllCpuAvailable:
@@ -881,6 +883,8 @@ const I18N = {
     errorWhisperFailed: 'Whisper processing failed (file format or audio issue)',
     errorWhisperMissing: 'whisper-cli is missing. Restore it from antivirus quarantine or reinstall the app.',
     errorWhisperBlocked: 'whisper-cli could not run. A required file is blocked or missing (check antivirus).',
+    errorLibgompMissing:
+      'whisper-cli could not start. The system library libgomp1 is missing. On Debian/Ubuntu, install it with: sudo apt install libgomp1 (on other distributions, install the GCC OpenMP runtime package).',
     errorDllEntryPointNotFound:
       'DLL entry point not found (0xC0000139). CUDA DLLs are incompatible with your GPU driver. Download whisper-bin-x64.zip from GitHub and place it in the whisper-cpp/cpu/ folder.',
     errorDllCpuAvailable:
@@ -1698,6 +1702,8 @@ const I18N = {
       'whisper-cliファイルがありません。ウイルス対策の隔離から復元するか、アプリを再インストールしてください。',
     errorWhisperBlocked:
       'whisper-cliを実行できません。必要なファイルがブロックされているか存在しません(ウイルス対策を確認)。',
+    errorLibgompMissing:
+      'whisper-cliを起動できません。システムライブラリlibgomp1がありません。Debian/Ubuntuでは次のコマンドでインストールしてください: sudo apt install libgomp1(他のディストリビューションではGCCのOpenMPランタイムパッケージをインストール)。',
     errorDllEntryPointNotFound:
       'DLLエントリポイントが見つかりません (0xC0000139)。CUDA DLLがGPUドライバーと互換性がありません。GitHubからwhisper-bin-x64.zipをダウンロードし、whisper-cpp/cpu/フォルダーに配置してください。',
     errorDllCpuAvailable:
@@ -2500,6 +2506,8 @@ const I18N = {
     errorWhisperFailed: 'Whisper 处理失败（文件格式或音频问题）',
     errorWhisperMissing: '缺少 whisper-cli 文件。请从杀毒软件隔离区恢复，或重新安装应用。',
     errorWhisperBlocked: '无法运行 whisper-cli。所需文件被拦截或缺失(请检查杀毒软件)。',
+    errorLibgompMissing:
+      '无法启动 whisper-cli。缺少系统库 libgomp1。Debian/Ubuntu 请用以下命令安装: sudo apt install libgomp1(其他发行版请安装 GCC 的 OpenMP 运行库软件包)。',
     errorDllEntryPointNotFound:
       '未找到DLL入口点 (0xC0000139)。CUDA DLL与GPU驱动不兼容。请从GitHub下载whisper-bin-x64.zip，放入whisper-cpp/cpu/文件夹。',
     errorDllCpuAvailable:
@@ -3289,6 +3297,8 @@ const I18N = {
       'Brak pliku whisper-cli. Przywróć go z kwarantanny antywirusa lub zainstaluj aplikację ponownie.',
     errorWhisperBlocked:
       'Nie można uruchomić whisper-cli. Wymagany plik jest zablokowany lub go brakuje (sprawdź antywirusa).',
+    errorLibgompMissing:
+      'Nie można uruchomić whisper-cli. Brakuje biblioteki systemowej libgomp1. W Debianie/Ubuntu zainstaluj ją poleceniem: sudo apt install libgomp1 (w innych dystrybucjach zainstaluj pakiet środowiska uruchomieniowego GCC OpenMP).',
     errorDllEntryPointNotFound:
       'Nie znaleziono punktu wejścia DLL (0xC0000139). Biblioteki CUDA DLL są niezgodne ze sterownikiem GPU. Pobierz whisper-bin-x64.zip z GitHub i umieść w folderze whisper-cpp/cpu/.',
     errorDllCpuAvailable:

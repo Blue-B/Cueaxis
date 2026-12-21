@@ -9,6 +9,7 @@ const { PassThrough } = require('stream');
 const readline = require('readline');
 
 async function runLateChildProcessTests() {
+  let libgompError = '';
   const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
   const capture = source.indexOf('const spawnedProcess = currentProcess;');
   const captureEnd = source.indexOf('// Process timeout handling', capture);
@@ -19,17 +20,24 @@ async function runLateChildProcessTests() {
   // The stderr filter is real code too: only error lines of whisper's stderr reach the log.
   const visible = source.indexOf('function userVisibleWhisperStderr(');
   const visibleEnd = source.indexOf('\n}\n', visible) + 3;
+  // The libgomp check is real code: the loader's own line decides it.
+  const libgomp = source.indexOf('// The Linux loader');
+  const libgompEnd = source.indexOf('// macOS dyld output', libgomp);
   assert.ok(capture >= 0 && captureEnd > capture && output > captureEnd && outputEnd > output);
-  assert.ok(helper >= 0 && helperEnd > helper);
+  assert.ok(helper >= 0 && helperEnd > helper && libgomp >= 0 && libgompEnd > libgomp);
+  // What Ubuntu 24.04 without the libgomp1 package prints for whisper-cli (exit code 127).
+  const noLibgomp =
+    './whisper-cli: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory\n';
 
   // Execute the production PID listeners, output callbacks and async close callback.
   // Native processes and file IO are replaced, not the callback implementations.
   for (const state of ['live', 'missing', 'destroyed-window', 'destroyed-contents', 'send-throws']) {
-    for (const [exitCode, existingSrt, timedOut] of [
+    for (const [exitCode, existingSrt, timedOut, stderr = 'error in native output\n'] of [
       [0, false, false],
       [0, true, false],
       [1, true, false],
       [127, true, false],
+      [127, true, false, noLibgomp],
       [0, true, true],
     ]) {
       const child = Object.assign(new EventEmitter(), {
@@ -102,6 +110,7 @@ async function runLateChildProcessTests() {
       });
       vm.runInContext(
         source.slice(helper, helperEnd) +
+          source.slice(libgomp, libgompEnd) +
           source.slice(visible, visibleEnd) +
           source.slice(capture, captureEnd) +
           source.slice(output, outputEnd),
@@ -114,7 +123,7 @@ async function runLateChildProcessTests() {
       assert.strictEqual(sent.length, 0, 'partial subtitle line must not reach localization');
       child.stdout.write(text.subarray(7));
       if (state === 'live') assert.strictEqual(sent[0][1], 'late 출력\n');
-      child.stderr.emit('data', Buffer.from('error in native output\n'));
+      child.stderr.emit('data', Buffer.from(stderr));
       // EventEmitter does not await async listeners; await each one to catch rejected callbacks.
       for (const listener of child.listeners('close')) await listener(exitCode);
       assert.strictEqual(context.childProcessIds.size, 0, state);
@@ -124,9 +133,16 @@ async function runLateChildProcessTests() {
       } else {
         assert.match(
           result.error,
-          timedOut ? /Error code: 0/ : exitCode === 127 ? /failed to execute \(code 127\)/ : /Whisper processing failed/
+          timedOut
+            ? /Error code: 0/
+            : stderr === noLibgomp
+              ? /libgomp\.so\.1 .*sudo apt install libgomp1/
+              : exitCode === 127
+                ? /failed to execute \(code 127\)/
+                : /Whisper processing failed/
         );
         if (timedOut) assert.strictEqual(result.timedOut, true);
+        if (stderr === noLibgomp) libgompError = result.error;
       }
       assert.strictEqual(sent.length, state === 'live' ? (exitCode === 0 && !existingSrt ? 3 : 2) : 0, state);
       // Reopened window receives new output, never the destroyed old contents.
@@ -139,8 +155,22 @@ async function runLateChildProcessTests() {
       child.stdout.end();
     }
   }
+  // The renderer turns it into the interface language and keeps the command; any other 127 stays a blocked file.
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const logs = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/features/logs.js'), 'utf8'), logs);
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    logs.currentUiLang = lang;
+    assert.ok(I18N[lang].errorLibgompMissing?.includes('sudo apt install libgomp1'), `${lang}: errorLibgompMissing`);
+    assert.strictEqual(logs.getLocalizedError(libgompError), I18N[lang].errorLibgompMissing, lang);
+    assert.strictEqual(
+      logs.getLocalizedError('whisper-cli failed to execute (code 127). This usually means ...'),
+      I18N[lang].errorWhisperBlocked,
+      lang
+    );
+  }
   console.log(
-    '[LateChildProcess] production output/close handlers settle with live, absent and destroyed windows (ok)'
+    '[LateChildProcess] production output/close handlers settle with live, absent and destroyed windows; a missing libgomp.so.1 says to install libgomp1 (ok)'
   );
 }
 

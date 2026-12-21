@@ -65,6 +65,7 @@
   "errorWhisperFailed": "Whisper processing failed (file format or audio issue)",
   "errorWhisperMissing": "whisper-cli is missing. Restore it from antivirus quarantine or reinstall the app.",
   "errorWhisperBlocked": "whisper-cli could not run. A required file is blocked or missing (check antivirus).",
+  "errorLibgompMissing": "whisper-cli could not start. The system library libgomp1 is missing. On Debian/Ubuntu, install it with: sudo apt install libgomp1 (on other distributions, install the GCC OpenMP runtime package).",
   "errorDllEntryPointNotFound": "DLL entry point not found (0xC0000139). CUDA DLLs are incompatible with your GPU driver. Download whisper-bin-x64.zip from GitHub and place it in the whisper-cpp/cpu/ folder.",
   "errorDllCpuAvailable": "DLL entry point not found (0xC0000139). CUDA DLLs are incompatible with your GPU driver. CPU build is already installed - please change device to CPU in settings.",
   "errorDllNotFound": "Required DLL not found (0xC0000135). Install Visual C++ Redistributable 2015-2022 or use CPU-only build.",

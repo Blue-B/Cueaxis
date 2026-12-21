@@ -65,6 +65,7 @@
   "errorWhisperFailed": "Whisper処理に失敗しました（ファイル形式またはオーディオの問題）",
   "errorWhisperMissing": "whisper-cliファイルがありません。ウイルス対策の隔離から復元するか、アプリを再インストールしてください。",
   "errorWhisperBlocked": "whisper-cliを実行できません。必要なファイルがブロックされているか存在しません(ウイルス対策を確認)。",
+  "errorLibgompMissing": "whisper-cliを起動できません。システムライブラリlibgomp1がありません。Debian/Ubuntuでは次のコマンドでインストールしてください: sudo apt install libgomp1(他のディストリビューションではGCCのOpenMPランタイムパッケージをインストール)。",
   "errorDllEntryPointNotFound": "DLLエントリポイントが見つかりません (0xC0000139)。CUDA DLLがGPUドライバーと互換性がありません。GitHubからwhisper-bin-x64.zipをダウンロードし、whisper-cpp/cpu/フォルダーに配置してください。",
   "errorDllCpuAvailable": "DLLエントリポイントが見つかりません (0xC0000139)。CUDA DLLがGPUドライバーと互換性がありません。CPUビルドがインストール済みです。設定でデバイスをCPUに変更してください。",
   "errorDllNotFound": "必要なDLLが見つかりません (0xC0000135)。Visual C++ Redistributable 2015-2022をインストールするか、CPU専用ビルドを使用してください。",

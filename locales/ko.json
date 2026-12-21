@@ -65,6 +65,7 @@
   "errorWhisperFailed": "Whisper 처리 실패 (파일 포맷 또는 오디오 문제)",
   "errorWhisperMissing": "whisper-cli 파일이 없어요. 백신의 격리 목록을 확인해 되돌리거나 앱을 다시 설치하세요.",
   "errorWhisperBlocked": "whisper-cli를 실행할 수 없어요. 필요한 파일이 차단됐거나 없어요 (백신을 확인하세요).",
+  "errorLibgompMissing": "whisper-cli를 시작할 수 없어요. 시스템 라이브러리 libgomp1이 없어요. Debian/Ubuntu에서는 이 명령으로 설치하세요: sudo apt install libgomp1 (다른 배포판은 GCC OpenMP 런타임 패키지를 설치하세요).",
   "errorDllEntryPointNotFound": "DLL 진입점을 찾을 수 없어요 (0xC0000139). CUDA DLL이 GPU 드라이버와 맞지 않아요. GitHub에서 whisper-bin-x64.zip을 받아 whisper-cpp/cpu/ 폴더에 넣어 주세요.",
   "errorDllCpuAvailable": "DLL 진입점을 찾을 수 없어요 (0xC0000139). CUDA DLL이 GPU 드라이버와 맞지 않아요. CPU용 파일은 설치되어 있으니 설정에서 장치를 CPU로 바꿔 주세요.",
   "errorDllNotFound": "필요한 DLL을 찾을 수 없음 (0xC0000135). Visual C++ Redistributable 2015-2022를 설치하거나 CPU 전용 빌드를 사용하세요.",

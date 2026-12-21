@@ -3761,6 +3761,12 @@ const STDERR_TAIL_CHARS = 8192;
 const MAC_MISSING_DYLIB_HINT =
   'could not start on macOS: a shared library it needs is missing. Run npm install again to restore whisper-cpp, ' +
   'or rebuild whisper.cpp so that libwhisper*.dylib and libggml*.dylib end up in whisper-cpp/.';
+// The Linux loader's line when whisper.cpp's OpenMP runtime is not installed. The .deb depends on libgomp1; the
+// AppImage and a source checkout cannot, and the app does not install it.
+const LINUX_LIBGOMP_MISSING = /error while loading shared libraries: libgomp\.so\.1: cannot open shared object file/;
+const LINUX_LIBGOMP_HINT =
+  'could not start: the system library libgomp.so.1 is missing. Install it with: sudo apt install libgomp1 ' +
+  '(Debian/Ubuntu; other distributions: the GCC OpenMP runtime package).';
 // macOS dyld output when whisper-cli was started without one of its .dylib files.
 function reportsMissingDylib(stderrText) {
   const text = stderrText.toLowerCase();
@@ -4358,6 +4364,8 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             errorMessage = 'GPU memory shortage or driver issue';
           } else if (process.platform === 'darwin' && reportsMissingDylib(stderrTail)) {
             errorMessage = `${WHISPER_CLI_NAME} ${MAC_MISSING_DYLIB_HINT}`;
+          } else if (code === 127 && process.platform === 'linux' && LINUX_LIBGOMP_MISSING.test(stderrTail)) {
+            errorMessage = `${WHISPER_CLI_NAME} ${LINUX_LIBGOMP_HINT}`;
           } else if (code === null || code === undefined) {
             errorMessage = 'Process terminated abnormally (possible memory shortage)';
           } else if (code === 1) {
