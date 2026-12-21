@@ -35,7 +35,8 @@ function reportParallelFallback(error, modelId, stage, attemptedWorkers = _sessi
   const message = isMemoryError(error)
     ? '로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도합니다'
     : '로컬 번역: 병렬 실행 준비에 실패해 같은 GPU에서 하나씩 번역으로 다시 시도합니다';
-  const details = `stage=${stage}, model=${modelId}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}, workersBefore=${_sessions.length}, attemptedWorkers=${attemptedWorkers}, retryWorkers=1`;
+  // The model can already be gone (a CPU fallback that failed on memory disposed it): report what is known.
+  const details = `stage=${stage}, model=${modelId}, backend=${_llama?.gpu || 'cpu'}, gpuLayers=${_model?.gpuLayers ?? 'n/a'}, workersBefore=${_sessions.length}, attemptedWorkers=${attemptedWorkers}, retryWorkers=1`;
   require('./error-logger').logError('local:parallel-fallback', `${message} (${details})`, error);
   notifyUser(message);
 }
