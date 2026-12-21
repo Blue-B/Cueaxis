@@ -783,9 +783,8 @@ function ensureLlamaBinaries() {
     '@node-llama-cpp/mac-x64',
   ];
   const root = path.join(__dirname, '..');
-  const missing = required.filter((pkg) => {
-    return !fs.existsSync(path.join(root, 'node_modules', pkg, 'package.json'));
-  });
+  const isMissing = (pkg) => !fs.existsSync(path.join(root, 'node_modules', pkg, 'package.json'));
+  const missing = required.filter(isMissing);
   if (missing.length === 0) {
     console.log('  [llama] All cross-platform binaries already installed.');
     return [];
@@ -826,16 +825,15 @@ function ensureLlamaBinaries() {
       console.log(`  [llama] Failed to install ${pkg}: ${err.message}`);
     }
   }
-  const stillFailed = [];
   for (const pkg of failed) {
     try {
       installOne(pkg);
     } catch (err) {
-      stillFailed.push(pkg);
       console.log(`  [llama] Retry failed for ${pkg}: ${err.message}`);
     }
   }
-  return stillFailed;
+  // npm 11 and later remove the other platforms' packages on each --os/--cpu install: report every one that is gone.
+  return required.filter(isMissing);
 }
 
 /**

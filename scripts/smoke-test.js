@@ -810,6 +810,49 @@ async function runPostinstallDigestGuards() {
   }
 }
 
+// npm 11 and later keep only the platform of the last --os/--cpu install: postinstall reports the packages that went,
+// instead of saying all are installed while the Linux build lacks @node-llama-cpp/linux-x64. npm 10 keeps them all.
+function runLlamaBinariesReportRemoved() {
+  const source = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
+  const fn = source.match(/\nfunction ensureLlamaBinaries\(\) \{[^]*?\n\}/)[0];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-llama-binaries-'));
+  const scope = path.join(root, 'node_modules', '@node-llama-cpp');
+  const place = (name) => {
+    fs.mkdirSync(path.join(scope, name), { recursive: true });
+    fs.writeFileSync(path.join(scope, name, 'package.json'), '{}');
+  };
+  const run = (prunes) => {
+    fs.rmSync(scope, { recursive: true, force: true });
+    for (const name of ['linux-x64', 'linux-x64-cuda', 'linux-x64-cuda-ext', 'linux-x64-vulkan']) place(name);
+    const execFileSync = (cmd) => {
+      const platform = cmd.match(/--os=(\w+)/)[1];
+      const prefix = { win32: 'win-', darwin: 'mac-', linux: 'linux-' }[platform];
+      if (prunes)
+        for (const name of fs.readdirSync(scope))
+          if (!name.startsWith(prefix)) fs.rmSync(path.join(scope, name), { recursive: true });
+      place(cmd.match(/@node-llama-cpp\/([\w-]+)@/)[1]);
+    };
+    const context = vm.createContext({
+      require,
+      path,
+      fs,
+      execFileSync,
+      __dirname: path.join(root, 'scripts'),
+      console: { log() {} },
+    });
+    return [...vm.runInContext(`${fn}\nensureLlamaBinaries()`, context)];
+  };
+  try {
+    assert.deepStrictEqual(run(false), [], 'npm 10: every platform package stays');
+    const removed = run(true);
+    assert.ok(removed.includes('@node-llama-cpp/linux-x64'), 'the removed Linux package is reported');
+    assert.ok(!removed.includes('@node-llama-cpp/mac-x64'), 'the last one installed is not');
+    console.log('[LlamaBinaries] packages a newer npm removed are reported, not called installed (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 function runVulkanBundleManifest() {
   const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'postinstall.js'), 'utf8');
   assert.match(source, /WHISPER_VULKAN_ARCHIVE/);
@@ -6685,6 +6728,7 @@ async function run() {
   runRendererSourceLangPayload();
   runWhisperDeviceRouting();
   runVulkanBundleManifest();
+  runLlamaBinariesReportRemoved();
   runMediaDurationFromFfmpeg();
   await runVerifiedDownloader();
   runSyncPreflightOrdering();
