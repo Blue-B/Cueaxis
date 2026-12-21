@@ -111,10 +111,11 @@ const LONG_GAP_CLIP_TIMEOUT_MS = 2 * 60 * 1000; // 멈춘 클립 하나가 남�
 const LONG_GAP_CLIP_PAD_SEC = 0.3;
 
 // 파일 하나의 긴 무음 확인기. (wavPath, cues, language) → Map(세그먼트 위치 → 시작 ms).
-// 큐마다 말 묶음을 wavPath에서 잘라 transcribeClip(clipPath, timeoutMs, language → SRT 문자열)으로 받아쓰고, 큐 글과 더 맞는 묶음에서 시작한다.
-// timeoutMs: 남은 확인 시간과 2분 중 짧은 쪽.
+// 큐마다 말 묶음을 wavPath에서 잘라 transcribeClips(clipPaths, clipTimeoutMs, totalMs, language → 클립마다 SRT 문자열,
+// 받아쓰지 못한 클립은 undefined)로 한 번에 받아쓰고, 큐 글과 더 맞는 묶음에서 시작한다.
+// clipTimeoutMs: 클립 하나에 2분. totalMs: 남은 확인 시간.
 // 상한을 넘거나 실패·중지하면 남은 큐는 옮기지 않는다. 클립은 끝나면 지운다.
-function longGapChecker(transcribeClip) {
+function longGapChecker(transcribeClips) {
   let clipsLeft = LONG_GAP_CHECK_MAX_CLIPS;
   let msLeft = LONG_GAP_CHECK_MAX_MS; // 확인에 쓴 시간만 센다(본 받아쓰기 시간 제외)
   return async (wavPath, cues, language = null) => {
@@ -123,34 +124,47 @@ function longGapChecker(transcribeClip) {
     let checked = 0;
     sendToRenderer('output-update', `긴 무음을 건너는 ${cues.length}줄 확인 중…\n`);
     const dir = fs.mkdtempSync(path.join(getSafeTempDir(), 'gapcheck_'));
+    const chosen = [];
     try {
       for (const cue of cues) {
-        if (isUserStopped) break;
-        if (clipsLeft < cue.groups.length || Date.now() - started > msLeft) {
+        if (clipsLeft < cue.groups.length || msLeft <= 0) {
           console.log('[Timing] long-silence check limit reached; remaining cues keep their start');
           break;
         }
         clipsLeft -= cue.groups.length;
-        const clips = cue.groups.map((_, k) => path.join(dir, `${cue.index}_${k}.wav`));
-        await cutWavClips(wavPath, cue.groups, clips);
-        const heard = [];
-        for (const clip of clips)
-          heard.push(
-            parseSrtEntries(
-              await transcribeClip(clip, Math.min(msLeft - (Date.now() - started), LONG_GAP_CLIP_TIMEOUT_MS), language)
+        chosen.push(cue);
+      }
+      const groups = chosen.flatMap((cue) => cue.groups);
+      const clips = chosen.flatMap((cue) => cue.groups.map((_, k) => path.join(dir, `${cue.index}_${k}.wav`)));
+      if (clips.length && !isUserStopped) {
+        await cutWavClips(wavPath, groups, clips);
+        const srts = await transcribeClips(clips, LONG_GAP_CLIP_TIMEOUT_MS, msLeft - (Date.now() - started), language);
+        let at = 0;
+        for (const cue of chosen) {
+          const heard = srts.slice(at, (at += cue.groups.length));
+          if (isUserStopped || heard.length < cue.groups.length || heard.includes(undefined)) {
+            console.log('[Timing] long-silence check ended early; remaining cues keep their start');
+            break;
+          }
+          const k = pickLongGapGroup(
+            cue.text,
+            heard.map((srt) =>
+              parseSrtEntries(srt)
+                .map((e) => e.text)
+                .join(' ')
             )
-              .map((e) => e.text)
-              .join(' ')
           );
-        const k = pickLongGapGroup(cue.text, heard);
-        if (k > 0) starts.set(cue.index, cue.groups[k].start);
-        checked++;
+          if (k > 0) starts.set(cue.index, cue.groups[k].start);
+          checked++;
+        }
       }
     } catch (e) {
       console.warn(`[Timing] long-silence check failed; cues keep their start: ${e.message}`);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
       msLeft -= Date.now() - started;
+      // Cues that were not checked give their clips back to the file's limit.
+      for (const cue of chosen.slice(checked)) clipsLeft += cue.groups.length;
     }
     if (!isUserStopped)
       sendToRenderer(
@@ -167,9 +181,10 @@ const SKIPPED_SPEECH_MAX_MS = 10 * 60 * 1000;
 const SKIPPED_SPEECH_CLIP_TIMEOUT_MS = 5 * 60 * 1000;
 
 // 파일 하나의 건너뛴 말 확인기. (wavPath, gaps, language) → 되찾은 큐 [{startMs, endMs, text}] (wavPath 시각).
-// gaps(skippedSpeech 결과)마다 그 구간을 wavPath에서 잘라 transcribeClip(clipPath, timeoutMs, language → SRT 문자열)으로 다시 받아쓰고,
-// 구간에 걸친 큐만 구간 안으로 잘라 돌려준다. 상한을 넘거나 실패·중지하면 남은 구간은 그대로 둔다. 클립은 끝나면 지운다.
-function skippedSpeechChecker(transcribeClip) {
+// gaps(skippedSpeech 결과)마다 그 구간을 wavPath에서 잘라 transcribeClips(longGapChecker와 같은 형식, 클립 하나에 5분)로
+// 한 번에 다시 받아쓰고, 구간에 걸친 큐만 구간 안으로 잘라 돌려준다. 상한을 넘거나 실패·중지하면 남은 구간은 그대로 둔다.
+// 클립은 끝나면 지운다.
+function skippedSpeechChecker(transcribeClips) {
   let clipsLeft = SKIPPED_SPEECH_MAX_CLIPS;
   let msLeft = SKIPPED_SPEECH_MAX_MS; // 다시 받아쓰는 데 쓴 시간만 센다(본 받아쓰기 시간 제외)
   return async (wavPath, gaps, language = null) => {
@@ -178,36 +193,43 @@ function skippedSpeechChecker(transcribeClip) {
     let checked = 0;
     sendToRenderer('output-update', `받아쓰기에서 빠진 말 ${gaps.length}곳 다시 받아쓰는 중…\n`);
     const dir = fs.mkdtempSync(path.join(getSafeTempDir(), 'gapcheck_'));
+    const chosen = msLeft > 0 ? gaps.slice(0, clipsLeft) : [];
+    if (chosen.length < gaps.length)
+      console.log('[Timing] skipped-speech check limit reached; remaining stretches stay as they are');
+    clipsLeft -= chosen.length;
     try {
-      for (const [k, gap] of gaps.entries()) {
-        if (isUserStopped) break;
-        if (!clipsLeft || Date.now() - started > msLeft) {
-          console.log('[Timing] skipped-speech check limit reached; remaining stretches stay as they are');
-          break;
-        }
-        clipsLeft--;
-        const clip = path.join(dir, `skipped_${k}.wav`);
-        await cutWavClips(wavPath, [gap], [clip]);
-        const clipStartSec = Math.max(0, gap.start / 1000 - LONG_GAP_CLIP_PAD_SEC);
-        const srt = await transcribeClip(
-          clip,
-          Math.min(msLeft - (Date.now() - started), SKIPPED_SPEECH_CLIP_TIMEOUT_MS),
+      const clips = chosen.map((_, k) => path.join(dir, `skipped_${k}.wav`));
+      if (clips.length && !isUserStopped) {
+        await cutWavClips(wavPath, chosen, clips);
+        const srts = await transcribeClips(
+          clips,
+          SKIPPED_SPEECH_CLIP_TIMEOUT_MS,
+          msLeft - (Date.now() - started),
           language
         );
-        for (const cue of parseSrtEntries(adjustSrtTimestamps(srt, clipStartSec)))
-          if (cue.text.trim() && cue.startMs < gap.end && cue.endMs > gap.start)
-            recovered.push({
-              startMs: Math.max(cue.startMs, gap.start),
-              endMs: Math.min(cue.endMs, gap.end),
-              text: cue.text,
-            });
-        checked++;
+        for (const [k, gap] of chosen.entries()) {
+          const srt = srts[k];
+          if (isUserStopped || srt === undefined) {
+            console.log('[Timing] skipped-speech check ended early; remaining stretches stay as they are');
+            break;
+          }
+          const clipStartSec = Math.max(0, gap.start / 1000 - LONG_GAP_CLIP_PAD_SEC);
+          for (const cue of parseSrtEntries(adjustSrtTimestamps(srt, clipStartSec)))
+            if (cue.text.trim() && cue.startMs < gap.end && cue.endMs > gap.start)
+              recovered.push({
+                startMs: Math.max(cue.startMs, gap.start),
+                endMs: Math.min(cue.endMs, gap.end),
+                text: cue.text,
+              });
+          checked++;
+        }
       }
     } catch (e) {
       console.warn(`[Timing] skipped-speech check failed; remaining stretches stay as they are: ${e.message}`);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
       msLeft -= Date.now() - started;
+      clipsLeft += chosen.length - checked; // stretches not checked give their clips back to the file's limit
     }
     if (!isUserStopped)
       sendToRenderer(
@@ -2129,6 +2151,123 @@ function processSegment(
   });
 }
 
+// 확인 클립 여러 개를 whisper-cli 하나로 받아쓴다(-f와 -of를 클립마다): 클립마다 모델을 다시 올리지 않는다(GPU turbo에서 클립당
+// 약 1.7~2초). 인자와 클립마다의 처리(applyTokenTightTiming)는 processSegment의 클립 받아쓰기와 같다.
+// clipTimeoutMs: 클립 하나(whisper가 그 클립을 시작했다고 쓴 때부터), totalMs: 전체. 넘으면 프로세스를 끝낸다.
+// @returns {Promise<(string|undefined)[]>} 클립마다 SRT 문자열, 받아쓰지 못한 클립은 undefined. .timedOut: 시간 제한으로 끝냈는지.
+function processClips(clipPaths, modelPath, device, language, whisperDir, exePath, { clipTimeoutMs, totalMs }) {
+  return new Promise((resolve, reject) => {
+    const outputBases = clipPaths.map((clip) => withoutExt(clip) + '_out');
+    const args = ['-m', modelPath];
+    for (const clip of clipPaths) args.push('-f', clip);
+    args.push('-osrt', '-ojf');
+    for (const base of outputBases) args.push('-of', base);
+    args.push(...getWhisperCppSettings(device), ...getWhisperVadArgs(whisperDir));
+    args.push('-l', language && language !== 'auto' ? language : 'auto');
+
+    const started = Date.now();
+    const spawnEnv = getWhisperSpawnEnv(device, whisperDir);
+    // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- caller supplies bundled CLI path
+    const proc = spawn(exePath, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      cwd: whisperDir,
+      ...(spawnEnv ? { env: spawnEnv } : {}),
+    });
+    currentProcess = proc;
+    if (proc?.pid) childProcessIds.add(proc.pid);
+    proc.once('close', () => childProcessIds.delete(proc.pid));
+    proc.once('error', () => childProcessIds.delete(proc.pid));
+
+    let timedOut = false;
+    const kill = (why) => {
+      if (proc.killed) return;
+      console.log(`[Clips TIMEOUT] ${why}`);
+      timedOut = true;
+      proc.kill('SIGKILL');
+    };
+    const totalTimer = setTimeout(
+      () => kill(`${clipPaths.length} clips exceeded ${Math.round(totalMs / 1000)} s`),
+      totalMs
+    );
+    let clipTimer = null;
+    const startClipTimer = () => {
+      clearTimeout(clipTimer);
+      clipTimer = setTimeout(() => kill(`a clip exceeded ${Math.round(clipTimeoutMs / 1000)} s`), clipTimeoutMs);
+    };
+    startClipTimer(); // the first clip's time includes loading the model, as one process per clip did
+    let stderr = '';
+    let clipsStarted = 0;
+    proc.stderr.on('data', (data) => {
+      stderr += data.toString('utf8');
+      const count = stderr.split("main: processing '").length - 1;
+      if (count > clipsStarted) {
+        if (clipsStarted) startClipTimer();
+        clipsStarted = count;
+      }
+    });
+
+    proc.on('close', async (code) => {
+      clearTimeout(totalTimer);
+      clearTimeout(clipTimer);
+      if (currentProcess === proc) currentProcess = null;
+      if (isUserStopped) return reject(new Error('Stopped by user'));
+      const srts = [];
+      const clipStarts = [...stderr.matchAll(/main: processing '/g)].map((m) => m.index);
+      for (const [k, clip] of clipPaths.entries()) {
+        // This clip's part of the log (its VAD lines). whisper-cli drops an input it cannot find and gives the next
+        // input that -of, so only an output this clip's own log part says it saved counts.
+        const from = stderr.indexOf(`main: processing '${clip}'`);
+        const clipLog =
+          from < 0
+            ? ''
+            : stderr.slice(
+                from,
+                clipStarts.find((at) => at > from)
+              );
+        const saved = clipLog.includes(`saving output to '${outputBases[k]}.srt'`);
+        srts.push(await readClipOutput(outputBases[k], saved ? clipLog : null));
+      }
+      console.log(
+        `[Clips] ${clipPaths.length} clips in one ${path.basename(exePath)} run: exit ${code}, ` +
+          `${srts.filter((c) => c !== undefined).length} transcribed, ${((Date.now() - started) / 1000).toFixed(2)} s`
+      );
+      if (code !== 0)
+        errLogger.logError(
+          'whisper:clips',
+          `${clipPaths.length} clips exit=${code}\nwhisper stderr (end):\n${stripProgressLines(stderr).slice(-8192)}`
+        );
+      srts.timedOut = timedOut;
+      resolve(srts);
+    });
+
+    proc.on('error', (err) => {
+      clearTimeout(totalTimer);
+      clearTimeout(clipTimer);
+      if (currentProcess === proc) currentProcess = null;
+      reject(err);
+    });
+  });
+}
+
+// processClips의 클립 하나 결과: whisper가 이 클립의 출력을 저장했다고 쓴 경우(clipLog)에만, 완전한 SRT나 빈 SRT(무음)를
+// processSegment처럼 다듬어 돌려준다. 아니면 undefined. 출력 파일은 지운다.
+async function readClipOutput(outputBase, clipLog) {
+  const srtPath = outputBase + '.srt';
+  let content;
+  try {
+    if (clipLog !== null && (isCompleteSrt(srtPath) || !fs.readFileSync(srtPath, 'utf-8').trim())) {
+      await applyTokenTightTiming(outputBase, srtPath, clipLog);
+      content = fs.readFileSync(srtPath, 'utf-8');
+    }
+  } catch (err) {
+    console.warn(`[Clips] could not read ${path.basename(srtPath)}: ${err.message}`);
+  }
+  fs.rmSync(srtPath, { force: true });
+  fs.rmSync(outputBase + '.json', { force: true });
+  return content;
+}
+
 // ===== Audio Conversion Helper (오디오 변환 헬퍼) =====
 // 유니코드 경로 문제 해결: 안전한 temp 경로에 WAV 생성
 function convertToWav(inputPath) {
@@ -4033,26 +4172,33 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
 
       // 긴 무음을 건너는 큐 확인: 클립도 같은 모델·장치로 받아쓴다(파일 하나에 상한 하나).
       // 언어는 사용자 선택 그대로, 자동 감지면 본 받아쓰기가 감지한 언어(짧은 클립이 다른 언어로 감지되지 않게).
-      // 클립 결과(segment_out_*)도 클립 폴더(gapcheck_)에 써서 실패해도 확인기가 폴더째 지운다.
-      const transcribeClip = (clip, timeoutMs, detectedLanguage) =>
-        processSegment(
-          clip,
-          modelPath,
-          chosenDevice,
-          clipLanguage(language, detectedLanguage),
-          exeCwd,
-          exePath,
-          null,
-          null,
-          {
+      // 클립 결과도 클립 폴더(gapcheck_)에 써서 실패해도 확인기가 폴더째 지운다.
+      // 확인기 한 번의 클립은 whisper-cli 하나로(processClips). 그것이 시간 제한 없이 일찍 끝나면(충돌 등) 받아쓰지 못한
+      // 클립은 예전처럼 클립마다 따로 받아쓴다. 하나라도 실패하면 거기서 멈춘다(확인기가 남은 큐는 그대로 둔다).
+      const transcribeClips = async (clips, clipTimeoutMs, totalMs, detectedLanguage) => {
+        const started = Date.now();
+        const clipLang = clipLanguage(language, detectedLanguage);
+        const srts = await processClips(clips, modelPath, chosenDevice, clipLang, exeCwd, exePath, {
+          clipTimeoutMs,
+          totalMs,
+        });
+        if (srts.timedOut) return srts;
+        for (let k = srts.indexOf(undefined); k >= 0 && k < clips.length && !isUserStopped; k++) {
+          const left = totalMs - (Date.now() - started);
+          if (srts[k] !== undefined) continue;
+          if (left <= 0) break;
+          srts[k] = await processSegment(clips[k], modelPath, chosenDevice, clipLang, exeCwd, exePath, null, null, {
             quiet: true,
-            timeoutMs,
-            outputDir: path.dirname(clip),
-          }
-        );
-      const checkLongGaps = longGapChecker(transcribeClip);
+            timeoutMs: Math.min(left, clipTimeoutMs),
+            outputDir: path.dirname(clips[k]),
+          }).catch((e) => console.warn(`[Clips] clip ${k + 1}/${clips.length} failed: ${e.message}`));
+          if (srts[k] === undefined) break;
+        }
+        return srts;
+      };
+      const checkLongGaps = longGapChecker(transcribeClips);
       // whisper가 건너뛴 말 구간도 같은 방법으로 다시 받아쓴다(파일 하나에 상한 하나).
-      const recoverSkipped = skippedSpeechChecker(transcribeClip);
+      const recoverSkipped = skippedSpeechChecker(transcribeClips);
       // 본 VAD가 뺀 말: 그 구간과 앞뒤 소리만 이어 붙인 WAV를 같은 모델·장치로, VAD 없이 받아쓴다(파일 하나에 상한 하나).
       // 빠르게(quickDecode): 온도 올려 다시 받아쓰기(-nf로 끔)와 빔 5가 이 받아쓰기 시간의 대부분이었다.
       const recoverMissed = missedSpeechChecker((compact, timeoutMs, detectedLanguage) =>
@@ -5018,6 +5164,7 @@ module.exports = {
   isStopped,
   longGapChecker,
   skippedSpeechChecker,
+  processClips,
   missedSpeechChecker,
   startSecondVadDuring,
   writeCompactWav,

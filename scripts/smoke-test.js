@@ -2696,6 +2696,18 @@ function runTrailingPeriods() {
   console.log('[TrailingPeriods] ko/ja/zh cues lose one trailing period; ellipses, ?, !, other languages kept (ok)');
 }
 
+// The checkers take one batch transcriber (transcribeClips: one whisper-cli for all clips). This runs a per-clip fake as
+// one: clips in order, each with the time left (at most clipTimeoutMs), stopping once the total time is used up.
+const perClip = (transcribeClip) => async (clips, clipTimeoutMs, totalMs, language) => {
+  const started = Date.now();
+  const srts = [];
+  for (const clip of clips) {
+    if (Date.now() - started > totalMs) break;
+    srts.push(await transcribeClip(clip, Math.min(totalMs - (Date.now() - started), clipTimeoutMs), language));
+  }
+  return srts;
+};
+
 async function runLongGapCheck() {
   // 긴 무음 확인은 그런 큐가 있을 때만 whisper를 더 돌리고, 실패·중지·상한이면 옮기지 않으며 클립을 남기지 않는다.
   const electronPath = require.resolve('electron');
@@ -2707,13 +2719,15 @@ async function runLongGapCheck() {
     delete require.cache[servicePath];
     const {
       applyTokenTightTiming,
-      longGapChecker,
+      longGapChecker: batchLongGapChecker,
       clipLanguage,
       processSegment,
+      processClips,
       setMainWindow,
       stop,
       resetStop,
     } = require(servicePath);
+    const longGapChecker = (transcribeClip) => batchLongGapChecker(perClip(transcribeClip));
     const sent = [];
     setMainWindow({
       isDestroyed: () => false,
@@ -2866,6 +2880,14 @@ async function runLongGapCheck() {
       assert.strictEqual(clipCalls, 60);
       assert.strictEqual(starts.size, 30);
       assert.strictEqual((await capped(wav, [cue])).size, 0);
+      // One check sends all its clips to one batch; a batch that ends early leaves the cues it did not finish as they are.
+      const batches = [];
+      starts = await batchLongGapChecker(async (clips) => {
+        batches.push(clips.length);
+        return [srtOf('えっと'), srtOf('こんにちは'), srtOf('えっと')];
+      })(wav, [cue, { ...cue, index: 4 }]);
+      assert.deepStrictEqual(batches, [4]);
+      assert.deepStrictEqual([...starts], [[3, 13000]]);
       // 확인에 쓴 시간이 파일 하나에 10분을 넘으면 남은 큐는 확인하지 않는다(본 받아쓰기 시간은 세지 않는다).
       const realNow = Date.now;
       let clock = realNow();
@@ -2938,6 +2960,49 @@ async function runLongGapCheck() {
       const before = Date.now();
       await assert.rejects(segment({ quiet: true, timeoutMs: 200, outputDir: clipDir }), /Segment processing failed/);
       assert.ok(Date.now() - before < 10000);
+      // Several clips in one whisper-cli (processClips): one -f and one -of per clip, results in clip order. A clip that
+      // runs past clipTimeoutMs (counted from its own start) ends the run: the clips before it keep their result.
+      fs.writeFileSync(
+        exe,
+        [
+          '#!/bin/sh',
+          'fs=""; ofs=""',
+          // like whisper-cli, an input that is not there is dropped and the next one gets its -of
+          'while [ $# -gt 0 ]; do case "$1" in -f) case "$2" in *missing*) ;; *) fs="$fs $2";; esac; shift;;',
+          '  -of) ofs="$ofs $2"; shift;; esac; shift; done',
+          'set -- $ofs',
+          'for f in $fs; do',
+          '  echo "main: processing \'$f\' (16000 samples)" >&2',
+          '  case "$f" in *slow*) exec sleep 30;; esac',
+          '  printf "1\\n00:00:00,000 --> 00:00:01,000\\n%s\\n" "$(basename "$f")" > "$1.srt"',
+          '  echo "output_srt: saving output to \'$1.srt\'" >&2',
+          '  shift',
+          'done',
+        ].join('\n'),
+        { mode: 0o755 }
+      );
+      const clipsIn = (...names) => names.map((name) => path.join(clipDir, name));
+      const timing = { clipTimeoutMs: 1000, totalMs: 10000 };
+      let srts = await processClips(clipsIn('a.wav', 'b.wav'), '/model.bin', 'cpu', 'ja', root, exe, timing);
+      assert.deepStrictEqual(
+        [...srts],
+        ['1\n00:00:00,000 --> 00:00:01,000\na.wav\n', '1\n00:00:00,000 --> 00:00:01,000\nb.wav\n']
+      );
+      assert.strictEqual(srts.timedOut, false);
+      const started = Date.now();
+      srts = await processClips(clipsIn('a.wav', 'slow.wav', 'c.wav'), '/model.bin', 'cpu', 'ja', root, exe, timing);
+      assert.deepStrictEqual([...srts], ['1\n00:00:00,000 --> 00:00:01,000\na.wav\n', undefined, undefined]);
+      assert.strictEqual(srts.timedOut, true);
+      assert.ok(Date.now() - started < 10000);
+      // An input whisper-cli dropped shifts the outputs after it: only an output a clip's own log names counts.
+      srts = await processClips(clipsIn('a.wav', 'missing.wav', 'c.wav'), '/model.bin', 'cpu', 'ja', root, exe, timing);
+      assert.deepStrictEqual([...srts], ['1\n00:00:00,000 --> 00:00:01,000\na.wav\n', undefined, undefined]);
+      assert.strictEqual(srts.timedOut, false);
+      assert.deepStrictEqual(
+        fs.readdirSync(clipDir).filter((n) => /_out\.(srt|json)$/.test(n)),
+        [],
+        'clip outputs are removed'
+      );
     }
     // 클립 임시 폴더는 남지 않는다.
     assert.deepStrictEqual(
@@ -3172,7 +3237,14 @@ async function runSkippedSpeechCheck() {
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
     delete require.cache[servicePath];
-    const { applyTokenTightTiming, skippedSpeechChecker, setMainWindow, stop, resetStop } = require(servicePath);
+    const {
+      applyTokenTightTiming,
+      skippedSpeechChecker: batchSkippedSpeechChecker,
+      setMainWindow,
+      stop,
+      resetStop,
+    } = require(servicePath);
+    const skippedSpeechChecker = (transcribeClip) => batchSkippedSpeechChecker(perClip(transcribeClip));
     const sent = [];
     setMainWindow({
       isDestroyed: () => false,
