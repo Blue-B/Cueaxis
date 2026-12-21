@@ -15,7 +15,9 @@ const RAISE_ABOVE = 1.25;
 // clip), 0.22 (base, CPU, the same clip), 0.49 (large-v3-turbo, CUDA, 35 min in two parts). It varies that much with
 // the content, so once a Whisper run is at 100 % no time is shown until the next part's progress or the end.
 const AFTER_STEPS_SHARE = 0.22;
-const WHISPER_BASIS_MS = 10000; // decoding measured before a first estimate
+// Decoding measured before a first estimate: 10 s and two progress steps after the first line. Whisper reports in
+// steps of about 12 % on a 5.5-minute clip, and on the CPU the first step took twice the average time.
+const WHISPER_BASIS = { ms: 10000, steps: 2 };
 
 // Ready rules of progress(): 10 % and 20 s (the sync engine), translation after 2 more batches and 10 s.
 const BASIS = {
@@ -44,7 +46,8 @@ class TimeLeft {
     this.revisedAt = 0;
     this.first = null; // { ms, at } of the first shown estimate
     this.whisperRun = null; // { from, to, firstPercent, firstAt } of the Whisper run being decoded
-    this.decoded = { share: 0, ms: 0 }; // the file share decoded by the finished Whisper runs, and the time it took
+    // The file share decoded by the finished Whisper runs and the time it took; the progress steps of all runs.
+    this.decoded = { share: 0, ms: 0, steps: 0 };
   }
 
   // Whisper's own progress: `percent` (0..100) of the part [from, to] (shares of the file's audio; a file longer than
@@ -58,11 +61,12 @@ class TimeLeft {
         this.decoded.ms += run.at - run.firstAt;
       } else {
         // The first line, or Whisper started over (a retry on another device): measure again from here.
-        this.decoded = { share: 0, ms: 0 };
+        this.decoded = { share: 0, ms: 0, steps: 0 };
       }
       this.whisperRun = { from, to, firstPercent: percent, firstAt: now, percent, at: now };
       return this.shown(now);
     }
+    if (percent > run.percent) this.decoded.steps++;
     Object.assign(run, { percent, at: now });
     if (percent >= 100) {
       this.endsAt = null;
@@ -70,7 +74,7 @@ class TimeLeft {
     }
     const share = this.decoded.share + ((percent - run.firstPercent) / 100) * (to - from);
     const ms = this.decoded.ms + now - run.firstAt;
-    if (!(share > 0) || ms < WHISPER_BASIS_MS) return this.shown(now);
+    if (!(share > 0) || ms < WHISPER_BASIS.ms || this.decoded.steps < WHISPER_BASIS.steps) return this.shown(now);
     const decodeLeft = (1 - percent / 100) * (to - from) + (1 - to);
     // The after-steps of this part and of the parts still to come.
     return this.offer(((decodeLeft + AFTER_STEPS_SHARE * (1 - from)) * ms) / share, now);

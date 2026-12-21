@@ -50,16 +50,23 @@ function run() {
   assert.strictEqual(t.shown(25 * s), before - 5 * s, 'the shown time keeps counting down meanwhile');
 
   // Whisper: its own progress from its first line (the model load before it does not count), the after-steps as a
-  // share of the decoding time, nothing before 10 s of decoding.
+  // share of the decoding time, nothing before 10 s of decoding and two progress steps.
   const after = 1 + AFTER_STEPS_SHARE;
   t = new TimeLeft('transcription');
   assert.strictEqual(t.whisper(5, 0, 1, 30 * s), null, 'first line after 30 s of conversion and model load');
   assert.strictEqual(t.whisper(10, 0, 1, 39 * s), null, '9 s of decoding: no basis');
+  t = new TimeLeft('transcription');
+  t.whisper(5, 0, 1, 30 * s);
+  assert.strictEqual(t.whisper(17, 0, 1, 42 * s), null, 'one step: no basis');
+  t = new TimeLeft('transcription');
+  t.whisper(5, 0, 1, 30 * s);
+  t.whisper(10, 0, 1, 35 * s);
   // 1 % per s from 5 % at 30 s: at 40 s, 85 s of decoding and the after-steps of 100 s of decoding are left.
   assert.strictEqual(t.whisper(15, 0, 1, 40 * s), Math.round(85 * s + (after - 1) * 100 * s));
   // At 100 % only the after-steps are left, which cannot be told well: nothing is shown (also not the old countdown).
   t = new TimeLeft('transcription');
   t.whisper(0, 0, 1, 0);
+  t.whisper(45, 0, 1, 45 * s);
   assert.ok(t.whisper(90, 0, 1, 90 * s) > 0);
   assert.strictEqual(t.whisper(100, 0, 1, 100 * s), null);
   assert.strictEqual(t.shown(101 * s), null);
@@ -67,13 +74,14 @@ function run() {
   // part's speed and adds no after-steps for the finished part.
   t = new TimeLeft('transcription');
   t.whisper(0, 0, 0.8, 0);
+  t.whisper(25, 0, 0.8, 20 * s);
   assert.strictEqual(t.whisper(50, 0, 0.8, 40 * s), Math.round(40 * s + 20 * s + (after - 1) * 100 * s));
   assert.strictEqual(t.whisper(100, 0, 0.8, 80 * s), null);
   assert.strictEqual(t.whisper(0, 0.8, 1, 120 * s), null, '40 s of after-steps and the model load: not decoding time');
   assert.strictEqual(t.whisper(50, 0.8, 1, 130 * s), Math.round(10 * s + (after - 1) * 20 * s));
   // Whisper starts over on another device: measured again.
   t.whisper(10, 0, 1, 140 * s);
-  assert.deepStrictEqual(t.decoded, { share: 0, ms: 0 });
+  assert.deepStrictEqual(t.decoded, { share: 0, ms: 0, steps: 0 });
 
   // Translation: from the first batch done (the first request also opens the connection), after 2 more and 10 s.
   t = new TimeLeft('translation');
