@@ -2969,7 +2969,8 @@ textarea:focus-visible {
   border: 1px solid var(--card-border);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-card);
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* The title and the steps keep room for a short file name in one piece; wider buttons (English) wrap instead. */
+  grid-template-columns: minmax(min(270px, 50%), 1fr) auto;
   gap: 8px 16px;
 }
 .run-title-row {
