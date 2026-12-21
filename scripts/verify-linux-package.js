@@ -138,7 +138,8 @@ function verifyDeb(deb) {
   check(values.Package === 'cueaxis', `deb Package is ${values.Package || '(missing)'}`);
   check(values.Version === VERSION, `deb Version is ${values.Version || '(missing)'}`);
   check(values.Architecture === 'amd64', `deb Architecture is ${values.Architecture || '(missing)'}`);
-  for (const dependency of ['libgtk-3-0', 'libnss3', 'libsecret-1-0', 'libgbm1', 'libasound2']) {
+  // libgomp1: whisper.cpp's libggml (OpenMP) cannot load without it.
+  for (const dependency of ['libgtk-3-0', 'libnss3', 'libsecret-1-0', 'libgbm1', 'libasound2', 'libgomp1']) {
     check(
       (values.Depends || '').split(',').some((item) => item.trim().split(/\s/)[0] === dependency),
       `deb Depends is missing ${dependency}`
