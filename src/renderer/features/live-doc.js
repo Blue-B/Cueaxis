@@ -434,6 +434,82 @@ function initLiveDocHeader() {
   scroller.addEventListener('scroll', closeLogMenu);
 }
 
+// A command in an error line is marked with backticks in the locale strings (`sudo apt install libgomp1`). The text
+// before, between and after alternates with the commands; an odd count of backticks marks nothing.
+function errorTextParts(text) {
+  const parts = String(text).split('`');
+  if (parts.length % 2 === 0) return [{ text: String(text), command: false }];
+  return parts.map((part, i) => ({ text: part, command: i % 2 === 1 })).filter((part) => part.text);
+}
+
+// The error line as text nodes, each command a code block with its own copy button (never HTML from the message).
+function _errorLine(text) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const line = document.createElement('p');
+  line.className = 'doc-error-text';
+  errorTextParts(text).forEach((part, i) => {
+    if (!part.command) return line.append(part.text);
+    const command = document.createElement('span');
+    command.className = 'doc-error-cmd';
+    const code = document.createElement('code');
+    code.textContent = part.text;
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'doc-error-copy';
+    copy.title = d.errorCopyCommand;
+    copy.setAttribute('aria-label', `${d.errorCopyCommand}: ${part.text}`);
+    copy.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg>';
+    const note = document.createElement('span');
+    note.className = 'log-copied';
+    note.id = `docErrorCopied${i}`;
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(part.text);
+      } catch (_e) {
+        return;
+      }
+      showCopiedNote(note.id);
+    });
+    command.append(code, copy);
+    line.append(command, note);
+  });
+  return line;
+}
+
+// A failed file's card: an alert icon and a short title of what failed, the reason in the body text, and the raw
+// message folded under Details (a fold like the Activity log's).
+function _errorCard(lastError) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const { title, withCommands, detail } = describeError(lastError);
+  const card = document.createElement('li');
+  card.className = 'doc-error';
+  card.setAttribute('role', 'group');
+  card.setAttribute('aria-labelledby', 'docErrorTitle');
+  card.innerHTML = '<svg class="icon doc-error-icon" aria-hidden="true"><use href="#i-circle-alert" /></svg>';
+  const body = document.createElement('div');
+  body.className = 'doc-error-body';
+  const heading = document.createElement('p');
+  heading.className = 'doc-error-title';
+  heading.id = 'docErrorTitle';
+  heading.textContent = title;
+  body.append(heading, _errorLine(withCommands));
+  if (detail) {
+    const more = document.createElement('details');
+    more.className = 'doc-error-details';
+    const summary = document.createElement('summary');
+    summary.innerHTML = '<svg class="icon chev" aria-hidden="true"><use href="#i-chevron-right" /></svg>';
+    summary.append(d.errorDetails);
+    const pre = document.createElement('pre');
+    pre.textContent = detail;
+    more.append(summary, pre);
+    body.appendChild(more);
+  }
+  card.appendChild(body);
+  return card;
+}
+
 // Draws the selected file's cues. While the file is still being transcribed rows are appended; any other change
 // (switching file, final .srt, translations) redraws the list.
 function renderLiveDoc() {
@@ -488,31 +564,16 @@ function renderLiveDoc() {
   const currentIndex = file.status === 'processing' ? live.cues.length - 1 : translating ? live.trIndex : -1;
   if (currentIndex >= 0) doc.querySelector(`.cue[data-index="${currentIndex}"]`)?.classList.add('is-current');
   _pendingRows(file, live, shown.length).forEach((row) => doc.appendChild(row));
-  if (file.status === 'error' && file.lastError) {
-    const err = document.createElement('li');
-    err.className = 'doc-error';
-    const { text, detail } = describeError(file.lastError);
-    const line = document.createElement('p');
-    line.textContent = text;
-    err.appendChild(line);
-    if (detail) {
-      const more = document.createElement('details');
-      more.className = 'doc-error-details';
-      const summary = document.createElement('summary');
-      summary.textContent = (I18N[currentUiLang] || I18N.ko).errorDetails;
-      const pre = document.createElement('pre');
-      pre.textContent = detail;
-      more.append(summary, pre);
-      err.appendChild(more);
-    }
-    doc.appendChild(err);
-  }
+  const card = file.status === 'error' && file.lastError ? doc.appendChild(_errorCard(file.lastError)) : null;
   const reveal = _liveDocReveal >= 0 ? doc.querySelector(`.cue[data-index="${_liveDocReveal}"]`) : null;
   _liveDocReveal = -1;
   if (reveal) {
     reveal.scrollIntoView({ block: 'center' });
   } else if (follow) {
     scroller.scrollTop = scroller.scrollHeight;
+    // A short list (the smallest window) shows the error card from its title, not only its last lines.
+    const above = card ? card.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4 : 0;
+    if (above < 0) scroller.scrollTop += above;
   } else if (translating) {
     doc.querySelector('.cue.is-current')?.scrollIntoView({ block: 'center' });
   }

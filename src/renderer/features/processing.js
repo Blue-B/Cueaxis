@@ -105,15 +105,16 @@ function endWithNothingToAdd(file) {
   setTimeout(() => continueProcessing(), 100);
 }
 
-// Every file of the batch failed: one failed file says its own reason; failures in translation say what to check for the
-// translation engine; otherwise a plain "none of the files could be made".
+// Every file of the batch failed: one failed file says what failed in a short title (its error card on screen holds the
+// reason); failures in translation say what to check for the translation engine; otherwise a plain "none of the files
+// could be made".
 function allFailedMessage() {
   const d = I18N[currentUiLang] || I18N.ko;
   const failed = fileQueue.filter((f) => f.status === 'error');
   const inTranslation = failed.length > 0 && failed.every((f) => f.translationInput);
   if (failed.length === 1 && failed[0].lastError) {
-    const text = describeError(failed[0].lastError).text;
-    if (!(inTranslation && text === d.errorGenericFriendly)) return text;
+    const { title, text } = describeError(failed[0].lastError);
+    if (!(inTranslation && text === d.errorGenericFriendly)) return title;
   }
   if (inTranslation) return getAllFailedMsg();
   return d.allFilesFailed || getAllFailedMsg();

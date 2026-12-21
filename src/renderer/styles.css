@@ -1614,11 +1614,105 @@ textarea:focus-visible {
     opacity: 0.55;
   }
 }
-.doc-error-details summary {
-  cursor: pointer;
-  margin-top: 8px;
-  font-size: calc(13.5px * var(--text-scale));
+/* A failed file: red only in the alert icon and the thin bar at the left (like the current line's), the title in the
+   body text colour and the reason in the secondary one. */
+.doc-error {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  margin: 12px 0;
+  padding: 12px 14px 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+}
+.doc-error::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--error);
+}
+.doc-error-icon {
+  margin-top: 2px;
+  color: var(--error);
+}
+.doc-error-title {
+  margin: 0;
+  font-size: calc(15px * var(--text-scale));
   font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+.doc-error-text {
+  margin: 4px 0 0;
+  font-size: calc(14px * var(--text-scale));
+  line-height: 1.6;
+}
+/* A command stays on one line: monospace, in a small box with its copy button. */
+.doc-error-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--separator);
+  border-radius: var(--r-sm);
+  background: var(--bg-window);
+  vertical-align: middle;
+}
+.doc-error-cmd code {
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: calc(13px * var(--text-scale));
+  color: var(--text);
+}
+.doc-error-copy {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+}
+.doc-error-copy:hover,
+.doc-error-copy:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.doc-error-copy .icon {
+  width: 14px;
+  height: 14px;
+}
+.doc-error-text .log-copied {
+  margin-left: 6px;
+}
+/* Details folds like the Activity log: a chevron and the label, no browser marker. */
+.doc-error-details summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-size: calc(13.5px * var(--text-scale));
+  font-weight: 500;
+  color: var(--text-2);
+}
+.doc-error-details summary::-webkit-details-marker {
+  display: none;
+}
+.doc-error-details summary:hover {
+  color: var(--text);
+}
+.doc-error-details[open] summary .chev {
+  transform: rotate(90deg);
 }
 .doc-error-details pre {
   margin: 6px 0 0;
@@ -1627,13 +1721,6 @@ textarea:focus-visible {
   font-family: var(--font-mono);
   font-size: calc(13px * var(--text-scale));
   color: var(--text-2);
-}
-.doc-error {
-  margin: 12px 0;
-  padding: 12px 14px;
-  border-radius: var(--r-md);
-  background: var(--error-tint);
-  color: var(--error-text);
 }
 
 .activity {
@@ -5149,9 +5236,10 @@ button.wiz-row:hover {
   position: relative;
   display: inline-flex;
 }
+/* Above the button, over the mascot: below it the buttons wrap onto a second row at 1280x820. */
 .coach-hint {
   position: absolute;
-  top: calc(100% + 10px);
+  bottom: calc(100% + 10px);
   right: 0;
   z-index: 55;
   display: flex;
@@ -5172,13 +5260,13 @@ button.wiz-row:hover {
 .coach-hint::before {
   content: '';
   position: absolute;
-  top: -6px;
+  bottom: -6px;
   right: 24px;
   width: 10px;
   height: 10px;
   background: var(--bg-window);
-  border-left: 1px solid var(--separator);
-  border-top: 1px solid var(--separator);
+  border-right: 1px solid var(--separator);
+  border-bottom: 1px solid var(--separator);
   transform: rotate(45deg);
 }
 .coach-text {

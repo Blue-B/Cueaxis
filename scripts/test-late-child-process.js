@@ -162,7 +162,9 @@ async function runLateChildProcessTests() {
   for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
     logs.currentUiLang = lang;
     assert.ok(I18N[lang].errorLibgompMissing?.includes('sudo apt install libgomp1'), `${lang}: errorLibgompMissing`);
-    assert.strictEqual(logs.getLocalizedError(libgompError), I18N[lang].errorLibgompMissing, lang);
+    // The locale marks the command for the error card; the log and every other place get the plain line.
+    assert.ok(I18N[lang].errorLibgompMissing.includes('`sudo apt install libgomp1`'), `${lang}: command marked`);
+    assert.strictEqual(logs.getLocalizedError(libgompError), I18N[lang].errorLibgompMissing.replaceAll('`', ''), lang);
     assert.strictEqual(
       logs.getLocalizedError('whisper-cli failed to execute (code 127). This usually means ...'),
       I18N[lang].errorWhisperBlocked,

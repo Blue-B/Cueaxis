@@ -992,8 +992,15 @@ function getAllFailedMsg() {
   return d.allFailed || 'All tasks failed';
 }
 
-// Shared classic-script API used by progress.js, processing.js and models.js.
+// Shared classic-script API used by progress.js, processing.js and models.js. A command in a locale line is marked with
+// backticks (`sudo apt install libgomp1`): the error card shows it as a command (getLocalizedErrorWithCommands), every
+// other place gets the plain line.
 function getLocalizedError(errorMessage) {
+  const text = getLocalizedErrorWithCommands(errorMessage);
+  return text === errorMessage ? text : text.replaceAll('`', '');
+}
+
+function getLocalizedErrorWithCommands(errorMessage) {
   if (!errorMessage) return I18N[currentUiLang].errorUnknown;
 
   const lang = I18N[currentUiLang];
@@ -1110,14 +1117,16 @@ function getLocalizedError(errorMessage) {
   return errorMessage;
 }
 
-// The friendly line for a failed file, plus the raw detail when it differs (unknown errors get a generic line).
+// A failed file: the short title (what failed), the friendly line (plain, and with its commands marked for the error
+// card) and the raw detail when it differs (unknown errors get a generic line).
 function describeError(errorMessage) {
   const lang = I18N[currentUiLang] || I18N.ko;
   const raw = String(errorMessage || '').trim();
-  const text = getLocalizedError(raw);
-  if (!raw) return { text, detail: '' };
-  if (text === raw) return { text: lang.errorGenericFriendly || raw, detail: raw };
-  return { text, detail: raw };
+  const title = errorTitle(raw);
+  let withCommands = getLocalizedErrorWithCommands(raw);
+  if (raw && withCommands === raw) withCommands = lang.errorGenericFriendly || raw;
+  const text = withCommands === raw ? raw : withCommands.replaceAll('`', '');
+  return { title, text, withCommands, detail: raw };
 }
 
 // The short code a failed file is counted under in the anonymous statistics (usage-stats.js keeps only these shapes).
@@ -1189,6 +1198,67 @@ function jobFailureCode(errorMessage) {
     if (match) return code || match[1] || match[0];
   }
   return 'unknown';
+}
+
+// The short title of a failed file (the error card's first line and the batch-end toast), by its failure code; any
+// other code gets errorTitleGeneric.
+const ERROR_TITLE_KEYS = {
+  LIBGOMP_MISSING: 'errorTitleEngineStart',
+  WHISPER_MISSING: 'errorTitleEngineStart',
+  WHISPER_BLOCKED: 'errorTitleEngineStart',
+  DLL_CPU_FALLBACK: 'errorTitleEngineStart',
+  DLL_ENTRY_POINT: 'errorTitleEngineStart',
+  DLL_MISSING: 'errorTitleEngineStart',
+  ENGINE_EXTRACT: 'errorTitleEngineStart',
+  WINDOWS_ONLY: 'errorTitleEngineStart',
+  WHISPER_FAILED: 'errorTitleTranscription',
+  WHISPER_EXIT: 'errorTitleTranscription',
+  PROCESS_CRASH: 'errorTitleTranscription',
+  COHERE_FAILED: 'errorTitleTranscription',
+  COHERE_LANGUAGE: 'errorTitleTranscription',
+  FWXXL_FAILED: 'errorTitleTranscription',
+  SRT_TRUNCATED: 'errorTitleTranscription',
+  SPEECH_MISSING: 'errorTitleNoSpeech',
+  DIALOGUE_MISSING: 'errorTitleNoSpeech',
+  FFMPEG_MISSING: 'errorTitleAudio',
+  FFMPEG_FAILED: 'errorTitleAudio',
+  AUDIO_SPLIT: 'errorTitleAudio',
+  FORMAT_UNSUPPORTED: 'errorTitleAudio',
+  WORKDIR_BLOCKED: 'errorTitleOutputFolder',
+  OUTPUT_INVALID: 'errorTitleOutputFolder',
+  DISK_SPACE: 'errorTitleDiskSpace',
+  GPU_MEMORY: 'errorTitleMemory',
+  OUT_OF_MEMORY: 'errorTitleMemory',
+  MODEL_INTEGRITY: 'errorTitleModel',
+  LOCAL_MODEL_LOAD: 'errorTitleModel',
+  MODEL_LOAD: 'errorTitleModel',
+  MODEL_MISSING: 'errorTitleModel',
+  MODEL_UNKNOWN: 'errorTitleModel',
+  LOCAL_MODEL_CRASH: 'errorTitleLocalModelCrash',
+  LOCAL_LANGUAGE: 'errorTitleTranslation',
+  LOCAL_TIMEOUT: 'errorTitleTranslation',
+  LOCAL_TEXT_TOO_LONG: 'errorTitleTranslation',
+  LOCAL_UNTRANSLATED: 'errorTitleTranslation',
+  AUTH_FAILED: 'errorTitleTranslation',
+  ENGINE_REJECTED: 'errorTitleTranslation',
+  NETWORK_OFFLINE: 'errorTitleTranslation',
+  MYMEMORY_QUOTA: 'errorTitleTranslation',
+  QUOTA_EXCEEDED: 'errorTitleTranslation',
+  PASS_THROUGH: 'errorTitleTranslation',
+  EMPTY_TRANSLATION: 'errorTitleTranslation',
+  ENGINE_CONFIG: 'errorTitleTranslation',
+  TARGET_LANGUAGE: 'errorTitleTranslation',
+  BAD_RESPONSE: 'errorTitleTranslation',
+  MYMEMORY_ERROR: 'errorTitleTranslation',
+  NETWORK_TIMEOUT: 'errorTitleTranslation',
+  FILE_MISSING: 'errorTitleFileMissing',
+  ENOENT: 'errorTitleFileMissing',
+  SRT_PATH_MISSING: 'errorTitleFileMissing',
+};
+
+function errorTitle(errorMessage) {
+  const lang = I18N[currentUiLang] || I18N.ko;
+  return lang[ERROR_TITLE_KEYS[jobFailureCode(errorMessage)]] || lang.errorTitleGeneric;
 }
 
 function localizeLog(text) {

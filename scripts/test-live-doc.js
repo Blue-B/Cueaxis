@@ -27,6 +27,9 @@ function fakeElement(tag) {
     appendChild(node) {
       this.children.push(node);
     },
+    addEventListener(type, handler) {
+      this[`on${type}`] = handler;
+    },
   };
 }
 
@@ -63,6 +66,7 @@ async function run() {
     source +
       '\nthis.__api = { parseTranscriptLine, parseSrtCues, formatCueTime, liveDocPushTranscript, liveDocExtractionDone,' +
       ' liveDocSetQuery, resetLiveDocSearch, liveDocText, copyLiveDoc, _matchingIndexes, _pendingRows, _cueRow,' +
+      ' errorTextParts, _errorLine,' +
       ' select: (index) => (selectedRunIndex = index) };',
     context
   );
@@ -118,6 +122,40 @@ async function run() {
     }
   }
   context.I18N.ko = locales.ko;
+
+  // A command marked with backticks in an error line becomes a code block with a copy button: its text only ever goes
+  // into textContent and the clipboard, so markup in it stays text.
+  const { errorTextParts, _errorLine } = context.__api;
+  assert.strictEqual(
+    JSON.stringify(errorTextParts('Install it with: `sudo apt install libgomp1` (Debian)')),
+    JSON.stringify([
+      { text: 'Install it with: ', command: false },
+      { text: 'sudo apt install libgomp1', command: true },
+      { text: ' (Debian)', command: false },
+    ])
+  );
+  assert.strictEqual(
+    JSON.stringify(errorTextParts('one ` mark')),
+    JSON.stringify([{ text: 'one ` mark', command: false }])
+  );
+  const injected = '<img src=x onerror="alert(1)">';
+  const line = _errorLine(`<b>bold</b> run \`${injected}\` now`);
+  assert.strictEqual(line.children[0], '<b>bold</b> run ', 'plain text is a text node');
+  const [, command, note] = line.children;
+  assert.strictEqual(command.className, 'doc-error-cmd');
+  const [code, copy] = command.children;
+  assert.strictEqual(code.tag, 'code');
+  assert.strictEqual(code.textContent, injected);
+  assert.strictEqual(copy.type, 'button');
+  assert.strictEqual(copy.attributes['aria-label'], `${locales.ko.errorCopyCommand}: ${injected}`);
+  assert.strictEqual(note.attributes.role, 'status');
+  const markup = (node) =>
+    typeof node === 'string' ? '' : `${node.innerHTML || ''}${(node.children || []).map(markup).join('')}`;
+  assert.ok(!markup(line).includes('<img') && !markup(line).includes('<b>'), 'no HTML from the message');
+  copied.length = 0;
+  await copy.onclick();
+  assert.deepStrictEqual([...copied], [injected, note.id]);
+  console.log('[LiveDoc] commands in an error line are code blocks with a copy button, never HTML (ok)');
 
   // A file being transcribed in the list. Each test starts one; the lines arrive like the output stream sends them.
   const finalSrt = {};

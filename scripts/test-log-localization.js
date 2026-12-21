@@ -332,6 +332,47 @@ function runLogLocalizationTests() {
   console.log(
     '[LogLocalization] actual function: mixed chunks, subtitles, filenames, raw reasons and five locales; Copy all lines (ok)'
   );
+
+  // A failed file's short title (the error card and the batch-end toast) comes from its failure code, with one generic
+  // title for the rest; the reason keeps its marked command for the card and is plain everywhere else.
+  const errors = vm.createContext({ currentUiLang: 'ko', I18N });
+  vm.runInContext(source, errors);
+  const titleKeys = new Set(Object.values(vm.runInContext('ERROR_TITLE_KEYS', errors)));
+  const failures = {
+    errorTitleEngineStart:
+      'whisper-cli could not start: the system library libgomp.so.1 is missing. Install it with: sudo apt install libgomp1 (Debian/Ubuntu; other distributions: the GCC OpenMP runtime package).',
+    errorTitleOutputFolder: "EPERM: operation not permitted, mkdtemp 'D:\\Videos\\.wst-extract-a1b2c3'",
+    errorTitleLocalModelCrash:
+      'All target languages failed: en (en: LOCAL_MODEL_CRASH: the local translation process stopped while translating (exit code 3221226505))',
+    errorTitleGeneric: 'Unexpected end of JSON input',
+  };
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    errors.currentUiLang = lang;
+    for (const key of [...titleKeys, 'errorTitleGeneric', 'errorCopyCommand']) {
+      assert.ok(typeof I18N[lang][key] === 'string' && I18N[lang][key].trim(), `${lang}: ${key}`);
+      assert.ok(!I18N[lang][key].includes('`'), `${lang}: ${key} is plain`);
+    }
+    for (const [key, raw] of Object.entries(failures)) {
+      assert.strictEqual(errors.describeError(raw).title, I18N[lang][key], `${lang}: ${key}`);
+      assert.strictEqual(errors.errorTitle(raw), I18N[lang][key], `${lang}: ${key}`);
+    }
+    const libgomp = errors.describeError(failures.errorTitleEngineStart);
+    assert.ok(
+      libgomp.withCommands.includes('`sudo apt install libgomp1`'),
+      `${lang}: the card gets the marked command`
+    );
+    assert.ok(!libgomp.text.includes('`') && libgomp.text.includes('sudo apt install libgomp1'), `${lang}: plain text`);
+    assert.strictEqual(errors.getLocalizedError(failures.errorTitleEngineStart), libgomp.text);
+    const unknown = errors.describeError(failures.errorTitleGeneric);
+    assert.strictEqual(unknown.withCommands, I18N[lang].errorGenericFriendly);
+    assert.strictEqual(unknown.detail, failures.errorTitleGeneric);
+    // A raw message the app has no words for is shown as it came, backticks and all.
+    assert.strictEqual(errors.getLocalizedError('weird `x` failure'), 'weird `x` failure');
+    assert.strictEqual(errors.describeError('').title, I18N[lang].errorTitleGeneric);
+  }
+  console.log(
+    '[LogLocalization] failed files get a short title by failure code and a plain reason, in five locales (ok)'
+  );
 }
 
 if (require.main === module) runLogLocalizationTests();

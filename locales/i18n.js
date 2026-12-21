@@ -80,7 +80,7 @@ const I18N = {
     errorWhisperMissing: 'whisper-cli 파일이 없어요. 백신의 격리 목록을 확인해 되돌리거나 앱을 다시 설치하세요.',
     errorWhisperBlocked: 'whisper-cli를 실행할 수 없어요. 필요한 파일이 차단됐거나 없어요 (백신을 확인하세요).',
     errorLibgompMissing:
-      'whisper-cli를 시작할 수 없어요. 시스템 라이브러리 libgomp1이 없어요. Debian/Ubuntu에서는 이 명령으로 설치하세요: sudo apt install libgomp1 (다른 배포판은 GCC OpenMP 런타임 패키지를 설치하세요).',
+      'whisper-cli를 시작할 수 없어요. 시스템 라이브러리 libgomp1이 없어요. Debian/Ubuntu에서는 이 명령으로 설치하세요: `sudo apt install libgomp1` (다른 배포판은 GCC OpenMP 런타임 패키지를 설치하세요).',
     errorDllEntryPointNotFound:
       'DLL 진입점을 찾을 수 없어요 (0xC0000139). CUDA DLL이 GPU 드라이버와 맞지 않아요. GitHub에서 whisper-bin-x64.zip을 받아 whisper-cpp/cpu/ 폴더에 넣어 주세요.',
     errorDllCpuAvailable:
@@ -514,6 +514,19 @@ const I18N = {
     errorLocalModelCrash:
       "로컬 번역 모델이 이 PC에서 실행되다가 멈췄어요. 모델 파일은 문제가 없어서 다시 받아도 해결되지 않아요. '지금 쓰는 모델'에서 더 작은 모델을 고르거나, 장치를 GPU와 CPU 중 다른 쪽으로 바꿔 보세요.",
     errorDetails: '자세히 보기',
+    errorTitleEngineStart: '음성 인식을 시작하지 못했어요',
+    errorTitleTranscription: '음성 인식에 실패했어요',
+    errorTitleNoSpeech: '말소리를 찾지 못했어요',
+    errorTitleAudio: '오디오를 읽지 못했어요',
+    errorTitleOutputFolder: '저장 폴더를 쓸 수 없어요',
+    errorTitleDiskSpace: '디스크 공간이 부족해요',
+    errorTitleMemory: '메모리가 부족해요',
+    errorTitleModel: '모델을 불러오지 못했어요',
+    errorTitleLocalModelCrash: '번역 모델이 멈췄어요',
+    errorTitleTranslation: '번역에 실패했어요',
+    errorTitleFileMissing: '파일을 찾을 수 없어요',
+    errorTitleGeneric: '자막을 만들지 못했어요',
+    errorCopyCommand: '명령 복사',
     runRetry: '다시 시도',
     runRemove: '목록에서 제거',
     modelsTabSpeech: '음성 인식',
@@ -888,7 +901,7 @@ const I18N = {
     errorWhisperMissing: 'whisper-cli is missing. Restore it from antivirus quarantine or reinstall the app.',
     errorWhisperBlocked: 'whisper-cli could not run. A required file is blocked or missing (check antivirus).',
     errorLibgompMissing:
-      'whisper-cli could not start. The system library libgomp1 is missing. On Debian/Ubuntu, install it with: sudo apt install libgomp1 (on other distributions, install the GCC OpenMP runtime package).',
+      'whisper-cli could not start. The system library libgomp1 is missing. On Debian/Ubuntu, install it with: `sudo apt install libgomp1` (on other distributions, install the GCC OpenMP runtime package).',
     errorDllEntryPointNotFound:
       'DLL entry point not found (0xC0000139). CUDA DLLs are incompatible with your GPU driver. Download whisper-bin-x64.zip from GitHub and place it in the whisper-cpp/cpu/ folder.',
     errorDllCpuAvailable:
@@ -1326,6 +1339,19 @@ const I18N = {
     errorLocalModelCrash:
       "The local translation model stopped while it was running on this PC (the model file itself is fine, so downloading it again won't help). Choose a smaller model in Model in use, or switch Device between GPU and CPU.",
     errorDetails: 'Details',
+    errorTitleEngineStart: "Couldn't start transcription",
+    errorTitleTranscription: 'Transcription failed',
+    errorTitleNoSpeech: 'No speech found',
+    errorTitleAudio: "Couldn't read the audio",
+    errorTitleOutputFolder: "Couldn't use the output folder",
+    errorTitleDiskSpace: 'Not enough disk space',
+    errorTitleMemory: 'Not enough memory',
+    errorTitleModel: "Couldn't load the model",
+    errorTitleLocalModelCrash: 'The translation model stopped',
+    errorTitleTranslation: 'Translation failed',
+    errorTitleFileMissing: 'File not found',
+    errorTitleGeneric: "Couldn't make the subtitles",
+    errorCopyCommand: 'Copy command',
     runRetry: 'Retry',
     runRemove: 'Remove from list',
     modelsTabSpeech: 'Speech',
@@ -1711,7 +1737,7 @@ const I18N = {
     errorWhisperBlocked:
       'whisper-cliを実行できません。必要なファイルがブロックされているか存在しません(ウイルス対策を確認)。',
     errorLibgompMissing:
-      'whisper-cliを起動できません。システムライブラリlibgomp1がありません。Debian/Ubuntuでは次のコマンドでインストールしてください: sudo apt install libgomp1(他のディストリビューションではGCCのOpenMPランタイムパッケージをインストール)。',
+      'whisper-cliを起動できません。システムライブラリlibgomp1がありません。Debian/Ubuntuでは次のコマンドでインストールしてください: `sudo apt install libgomp1`(他のディストリビューションではGCCのOpenMPランタイムパッケージをインストール)。',
     errorDllEntryPointNotFound:
       'DLLエントリポイントが見つかりません (0xC0000139)。CUDA DLLがGPUドライバーと互換性がありません。GitHubからwhisper-bin-x64.zipをダウンロードし、whisper-cpp/cpu/フォルダーに配置してください。',
     errorDllCpuAvailable:
@@ -2148,6 +2174,19 @@ const I18N = {
     errorLocalModelCrash:
       'ローカル翻訳モデルがこの PC で実行中に停止しました。モデルファイル自体は問題ないため、ダウンロードし直しても直りません。「使用中のモデル」でより小さいモデルを選ぶか、デバイスを GPU と CPU のもう一方に切り替えてください。',
     errorDetails: '詳細',
+    errorTitleEngineStart: '音声認識を開始できませんでした',
+    errorTitleTranscription: '音声認識に失敗しました',
+    errorTitleNoSpeech: '話し声が見つかりませんでした',
+    errorTitleAudio: '音声を読み込めませんでした',
+    errorTitleOutputFolder: '保存先フォルダーを使えませんでした',
+    errorTitleDiskSpace: 'ディスクの空き容量が不足しています',
+    errorTitleMemory: 'メモリが足りません',
+    errorTitleModel: 'モデルを読み込めませんでした',
+    errorTitleLocalModelCrash: '翻訳モデルが停止しました',
+    errorTitleTranslation: '翻訳に失敗しました',
+    errorTitleFileMissing: 'ファイルが見つかりません',
+    errorTitleGeneric: '字幕を作成できませんでした',
+    errorCopyCommand: 'コマンドをコピー',
     runRetry: '再試行',
     runRemove: 'リストから削除',
     modelsTabSpeech: '音声認識',
@@ -2519,7 +2558,7 @@ const I18N = {
     errorWhisperMissing: '缺少 whisper-cli 文件。请从杀毒软件隔离区恢复，或重新安装应用。',
     errorWhisperBlocked: '无法运行 whisper-cli。所需文件被拦截或缺失(请检查杀毒软件)。',
     errorLibgompMissing:
-      '无法启动 whisper-cli。缺少系统库 libgomp1。Debian/Ubuntu 请用以下命令安装: sudo apt install libgomp1(其他发行版请安装 GCC 的 OpenMP 运行库软件包)。',
+      '无法启动 whisper-cli。缺少系统库 libgomp1。Debian/Ubuntu 请用以下命令安装: `sudo apt install libgomp1`(其他发行版请安装 GCC 的 OpenMP 运行库软件包)。',
     errorDllEntryPointNotFound:
       '未找到DLL入口点 (0xC0000139)。CUDA DLL与GPU驱动不兼容。请从GitHub下载whisper-bin-x64.zip，放入whisper-cpp/cpu/文件夹。',
     errorDllCpuAvailable:
@@ -2943,6 +2982,19 @@ const I18N = {
     errorLocalModelCrash:
       '本地翻译模型在此电脑上运行时停止了。模型文件本身没有问题，重新下载也无法解决。请在“当前模型”中选择更小的模型，或将设备在 GPU 和 CPU 之间切换。',
     errorDetails: '详情',
+    errorTitleEngineStart: '无法启动语音识别',
+    errorTitleTranscription: '语音识别失败',
+    errorTitleNoSpeech: '未找到语音',
+    errorTitleAudio: '无法读取音频',
+    errorTitleOutputFolder: '无法使用保存文件夹',
+    errorTitleDiskSpace: '磁盘空间不足',
+    errorTitleMemory: '内存不足',
+    errorTitleModel: '无法加载模型',
+    errorTitleLocalModelCrash: '翻译模型已停止',
+    errorTitleTranslation: '翻译失败',
+    errorTitleFileMissing: '找不到文件',
+    errorTitleGeneric: '无法生成字幕',
+    errorCopyCommand: '复制命令',
     runRetry: '重试',
     runRemove: '从列表移除',
     modelsTabSpeech: '语音识别',
@@ -3314,7 +3366,7 @@ const I18N = {
     errorWhisperBlocked:
       'Nie można uruchomić whisper-cli. Wymagany plik jest zablokowany lub go brakuje (sprawdź antywirusa).',
     errorLibgompMissing:
-      'Nie można uruchomić whisper-cli. Brakuje biblioteki systemowej libgomp1. W Debianie/Ubuntu zainstaluj ją poleceniem: sudo apt install libgomp1 (w innych dystrybucjach zainstaluj pakiet środowiska uruchomieniowego GCC OpenMP).',
+      'Nie można uruchomić whisper-cli. Brakuje biblioteki systemowej libgomp1. W Debianie/Ubuntu zainstaluj ją poleceniem: `sudo apt install libgomp1` (w innych dystrybucjach zainstaluj pakiet środowiska uruchomieniowego GCC OpenMP).',
     errorDllEntryPointNotFound:
       'Nie znaleziono punktu wejścia DLL (0xC0000139). Biblioteki CUDA DLL są niezgodne ze sterownikiem GPU. Pobierz whisper-bin-x64.zip z GitHub i umieść w folderze whisper-cpp/cpu/.',
     errorDllCpuAvailable:
@@ -3755,6 +3807,19 @@ const I18N = {
     errorLocalModelCrash:
       'Lokalny model tłumaczenia zatrzymał się podczas działania na tym komputerze. Sam plik modelu jest w porządku, więc ponowne pobranie nie pomoże. Wybierz mniejszy model w „Używany model” albo przełącz Urządzenie między GPU a CPU.',
     errorDetails: 'Szczegóły',
+    errorTitleEngineStart: 'Nie można uruchomić rozpoznawania mowy',
+    errorTitleTranscription: 'Rozpoznawanie mowy nie powiodło się',
+    errorTitleNoSpeech: 'Nie znaleziono mowy',
+    errorTitleAudio: 'Nie udało się odczytać dźwięku',
+    errorTitleOutputFolder: 'Nie można użyć folderu docelowego',
+    errorTitleDiskSpace: 'Za mało miejsca na dysku',
+    errorTitleMemory: 'Za mało pamięci',
+    errorTitleModel: 'Nie udało się wczytać modelu',
+    errorTitleLocalModelCrash: 'Model tłumaczenia się zatrzymał',
+    errorTitleTranslation: 'Tłumaczenie nie powiodło się',
+    errorTitleFileMissing: 'Nie znaleziono pliku',
+    errorTitleGeneric: 'Nie udało się utworzyć napisów',
+    errorCopyCommand: 'Kopiuj polecenie',
     runRetry: 'Ponów',
     runRemove: 'Usuń z listy',
     modelsTabSpeech: 'Rozpoznawanie mowy',
