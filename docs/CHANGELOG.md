@@ -12,7 +12,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **Copy subtitle lines (#93):** “Copy all” copies every line of the file, or the lines a search leaves. A right-click menu and Ctrl+C copy the selected lines. Copied lines are plain text, `[start → end] text`, with a translation on the line below.
 - **The subtitle list folds (#93):** a click on its title folds the list away and the Activity log takes the room.
 - **A sentence before the first line (#93):** until speech recognition delivers its first line, one sentence says that subtitles will appear here. Grey placeholder rows stood there before and looked like lines on their way while the audio was still being converted.
-- **Linux x64 packages (#96):** `npm run build-linux` builds an AppImage and a .deb with whisper.cpp (CPU), the tool and models of the missed-speech check, FFmpeg and the node-llama-cpp CPU and Vulkan backends. `scripts/verify-linux-package.js` checks their contents and `scripts/smoke-linux-app.sh` starts a packaged build and waits for its window. Setting `WHISPER_PORTABLE_BUILD=1` before `npm ci` compiles whisper.cpp without `-march=native`. Contributed by @gyy147852qq-boop.
+- **Linux x64 packages (#96):** `npm run build-linux` builds an AppImage and a .deb with whisper.cpp (CPU), the tool and models of the missed-speech check, FFmpeg and the node-llama-cpp CPU and Vulkan backends. `scripts/verify-linux-package.js` checks their contents and `scripts/smoke-linux-app.sh` starts a packaged build and waits for its window. Setting `WHISPER_PORTABLE_BUILD=1` before `npm ci` compiles whisper.cpp without `-march=native`. The .deb installs `libgomp1`, which whisper.cpp needs; for the AppImage it must be on the system. A packaged Linux app keeps its temporary files in its data folder, since its install folder is read-only. Contributed by @gyy147852qq-boop.
 
 ### Changed
 
@@ -28,6 +28,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **Runs of commas from speech recognition (“아,,,,,,,,”) were sent to the translator and came back as “Ah,,,,,,” (#92).** A run is one comma, for every engine and in the saved file.
 - **A DeepL Free key without `:fx` only said “Authorization failure” (#94).** The key test and a failed translation now say that a DeepL Free key needs the `:fx` ending.
 - **`npm test` stopped at the model integrity check on Windows (#95)** when the rewritten test file kept its modification time.
+- **`npm ci` said the node-llama-cpp packages of all platforms were installed when npm had removed some.** npm 11 and later remove the other platforms' packages on each of these installs; the ones that are missing afterwards are now reported as a failed install. Release builds use Node 22 with npm 10 and are not affected.
 
 Thanks to @ThorstenWessel for the reports #88 to #95.
 
