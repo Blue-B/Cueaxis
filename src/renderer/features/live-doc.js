@@ -7,6 +7,7 @@ const _TRANSCRIPT_CUE_RE =
   /\[(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{3})\]\s*(.*)$/;
 const LIVE_DOC_MAX_ROWS = 2000;
 const LIVE_DOC_SKELETON_ROWS = 4;
+const LIVE_DOC_SEARCH_DELAY_MS = 200;
 
 let selectedRunIndex = -1; // file shown in the processing view (shell.js changes it)
 let _liveDocRenderedFor = null; // the file object the DOM currently shows
@@ -393,10 +394,13 @@ function initLiveDocHeader() {
     // Lines kept arriving while the list was folded: a list that followed them shows the newest one again.
     if (!fold && followed) scroller.scrollTop = scroller.scrollHeight;
   });
+  let searchTimer = 0;
   document.getElementById('docSearch')?.addEventListener('input', (event) => {
     // Searching a folded list opens it: the result is the list.
     if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-    liveDocSetQuery(event.target.value);
+    // Drawing up to 2,000 rows takes a moment: the list follows once typing pauses, not on every key.
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => liveDocSetQuery(event.target.value), LIVE_DOC_SEARCH_DELAY_MS);
   });
   document.getElementById('docCopyAllBtn')?.addEventListener('click', () => copyLiveDoc('all'));
   const doc = document.getElementById('liveDoc');

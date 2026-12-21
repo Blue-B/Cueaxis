@@ -1895,12 +1895,18 @@ async function run() {
         height(scroller) >= LOG_FIT.docMin - 1;
 
       const search = document.getElementById('docSearch');
-      const type = (text) => {
+      const type = async (text) => {
         search.value = text;
         search.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, LIVE_DOC_SEARCH_DELAY_MS + 50));
       };
       const count = document.getElementById('docSearchCount');
-      type('SEC');
+      // A key does not draw the list again: the list follows once typing pauses.
+      search.value = 'S';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      await frame();
+      r.keyWaitsForPause = count.hidden && lines().length === 2;
+      await type('SEC');
       await frame();
       r.searchLeavesMatches =
         lines().join('|') === 'second' &&
@@ -1914,7 +1920,7 @@ async function run() {
       await frame();
       r.searchTakesNewLines =
         lines().join('|') === 'second|a second time' && count.textContent === '2/4' && kept.isConnected;
-      type('nothing like it');
+      await type('nothing like it');
       await frame();
       r.noMatchSaysSo =
         lines().length === 0 && doc.querySelector('.doc-hint')?.textContent === I18N[currentUiLang].liveDocNoMatch;
@@ -1925,14 +1931,14 @@ async function run() {
         copied.push(text);
       };
       const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
-      type('sec');
+      await type('sec');
       await frame();
       document.getElementById('docCopyAllBtn').click();
       await wait();
       r.copyAllCopiesTheResult =
         copied[0] === '[29:50.000 → 29:59.000] second\n[30:03.000 → 30:05.000] a second time' &&
         !document.getElementById('docCopied').hidden;
-      type('');
+      await type('');
       await frame();
       r.emptySearchShowsAll = lines().length === 4 && placeholders() === 4 && count.hidden;
       const row = doc.querySelector('.cue[data-index="0"]');
@@ -1963,9 +1969,9 @@ async function run() {
         Array.from({ length: 50 }, (_, i) => `[${stamp(i)}.000 --> ${stamp(i)}.500]   line ${i + 100}\n`).join('')
       );
       await frame();
-      type('line 110');
+      await type('line 110');
       await frame();
-      type('');
+      await type('');
       await frame();
       const found = [...doc.querySelectorAll('.cue-text')].find((el) => el.textContent === 'line 110');
       const view = scroller.getBoundingClientRect();
@@ -1974,10 +1980,10 @@ async function run() {
       // Searching a folded list opens it.
       toggle.click();
       await frame();
-      type('first');
+      await type('first');
       await frame();
       r.searchOpensTheList = toggle.getAttribute('aria-expanded') === 'true' && lines().join('|') === 'first';
-      type('');
+      await type('');
 
       isProcessing = false;
       currentProcessingIndex = -1;
