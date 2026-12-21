@@ -236,6 +236,9 @@ function showProviderPanel(name) {
   document.querySelectorAll('.provider-panel').forEach((panel) => {
     panel.hidden = panel.dataset.panel !== name;
   });
+  // DeepL takes no prompt: under its tab the field would look like a DeepL setting.
+  const promptDetails = document.getElementById('translationPromptDetails');
+  if (promptDetails) promptDetails.hidden = name === 'deepl';
 }
 
 // 키가 채워진 공급자 탭에 점을 찍는다 — 탭을 일일이 열어보지 않아도 어디가 설정됐는지 보이도록.

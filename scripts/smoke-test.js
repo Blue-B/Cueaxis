@@ -5876,6 +5876,32 @@ function runCacheKeyConsistency() {
   console.log('[CacheKey] sourceLang/contextAware flags isolated (ok)');
 }
 
+// The prompt field, which DeepL never reads, is hidden while the DeepL tab is shown and back under every other tab.
+function runPromptFieldHiddenOnDeepLTab() {
+  const html = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8');
+  const providers = fs.readFileSync(path.join(__dirname, '../src/renderer/features/providers.js'), 'utf8');
+  const show = providers.match(/\nfunction showProviderPanel\([^]*?\n\}/);
+  assert.ok(show, 'missing function showProviderPanel');
+  const names = ['deepl', 'openai', 'gemini', 'claude', 'custom'];
+  for (const name of names) assert.ok(html.includes(`class="provider-panel" data-panel="${name}"`), name);
+  // DeepL is the tab shown first, so the field starts hidden.
+  assert.ok(html.includes('class="provider-tab active" data-panel="deepl"'));
+  assert.ok(html.includes('<details class="prompt-details" id="translationPromptDetails" hidden>'));
+  const promptDetails = { hidden: true };
+  const renderer = vm.createContext({
+    document: {
+      querySelectorAll: () => names.map((panel) => ({ dataset: { panel }, hidden: false, classList: { toggle() {} } })),
+      getElementById: (id) => (id === 'translationPromptDetails' ? promptDetails : null),
+    },
+  });
+  vm.runInContext(show[0], renderer);
+  for (const name of [...names, 'deepl']) {
+    renderer.showProviderPanel(name);
+    assert.strictEqual(promptDetails.hidden, name === 'deepl', `prompt field under the ${name} tab`);
+  }
+  console.log('[PromptField] hidden on the DeepL tab, shown under the other providers (ok)');
+}
+
 async function runDeepLNeighborContext() {
   const texts = ['cue A', 'cue B', 'cue C', 'cue D', 'cue E'];
   const srt = texts
@@ -6766,6 +6792,7 @@ async function run() {
   await runThrottleSerialization();
   runCacheKeyConsistency();
   await runDeepLNeighborContext();
+  runPromptFieldHiddenOnDeepLTab();
   await runSerial429Propagation();
   await runSerialRetry429Propagation();
   await runSrtFileNoOutputOn429();
