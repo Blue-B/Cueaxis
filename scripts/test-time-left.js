@@ -13,22 +13,18 @@ function run() {
   const s = 1000;
   const min = 60 * s;
 
-  // Whisper: nothing before 10 % and 20 s of work, even at a steady pace.
+  // The sync engine's bar: the average speed from the first report with work done, nothing before 10 % and 20 s.
   let t = new TimeLeft('transcription');
   assert.strictEqual(t.progress(0, 0), null);
-  assert.strictEqual(t.progress(0.05, 10 * s), null, '5 %: no basis');
-  assert.strictEqual(t.progress(0.1, 19 * s), null, '10 % but 19 s: no basis');
-  // 1 % per 2 s from 0 % at 0 s; at 25 s about 12.5 % done.
-  t = new TimeLeft('transcription');
-  t.progress(0, 0);
-  t.progress(0.05, 10 * s);
-  t.progress(0.1, 20 * s);
-  assert.strictEqual(t.progress(0.1, 20 * s), 180 * s, '90 % left at 1 % per 2 s');
+  assert.strictEqual(t.progress(0.02, 4 * s), null, 'the first work done: measured from here');
+  assert.strictEqual(t.progress(0.1, 20 * s), null, '10 % but 16 s: no basis');
+  // 1 % per 2 s from 2 % at 4 s.
+  assert.strictEqual(t.progress(0.12, 24 * s), 176 * s, '88 % left at 1 % per 2 s');
   // Within 5 s of a revision only the countdown moves, even when the work slows down.
-  assert.strictEqual(t.progress(0.11, 24 * s), 176 * s);
+  assert.strictEqual(t.progress(0.121, 28 * s), 172 * s);
   // After 5 s a lower estimate is taken at once.
   t = new TimeLeft('transcription');
-  t.progress(0, 0);
+  t.progress(0.01, 0);
   t.progress(0.1, 20 * s);
   t.progress(0.5, 30 * s); // much faster now
   assert.ok(t.shown(30 * s) < 170 * s, 'a lower estimate replaces the shown one');
@@ -45,12 +41,12 @@ function run() {
   assert.strictEqual(t.offer(120 * s, 4 * s + 1), 96 * s - 1, 'but not within 5 s of the last revision');
   // A work that started over (fallback to another device) is measured again from there.
   t = new TimeLeft('transcription');
-  t.progress(0, 0);
+  t.progress(0.01, 0);
   t.progress(0.2, 20 * s);
   const before = t.shown(20 * s);
   assert.ok(before > 0);
   t.progress(0.02, 25 * s);
-  assert.strictEqual(t.rate, null);
+  assert.deepStrictEqual(t.start, { fraction: 0.02, at: 25 * s });
   assert.strictEqual(t.shown(25 * s), before - 5 * s, 'the shown time keeps counting down meanwhile');
 
   // Whisper: its own progress from its first line (the model load before it does not count), the after-steps as a
@@ -61,30 +57,31 @@ function run() {
   assert.strictEqual(t.whisper(10, 0, 1, 39 * s), null, '9 s of decoding: no basis');
   // 1 % per s from 5 % at 30 s: at 40 s, 85 s of decoding and the after-steps of 100 s of decoding are left.
   assert.strictEqual(t.whisper(15, 0, 1, 40 * s), Math.round(85 * s + (after - 1) * 100 * s));
-  // At 100 % only the after-steps are left; they count down.
+  // At 100 % only the after-steps are left, which cannot be told well: nothing is shown (also not the old countdown).
   t = new TimeLeft('transcription');
   t.whisper(0, 0, 1, 0);
-  assert.strictEqual(t.whisper(100, 0, 1, 100 * s), Math.round((after - 1) * 100 * s));
+  assert.ok(t.whisper(90, 0, 1, 90 * s) > 0);
+  assert.strictEqual(t.whisper(100, 0, 1, 100 * s), null);
+  assert.strictEqual(t.shown(101 * s), null);
   // A long file in two parts (the first 80 % of the audio, then 20 %): the second part's estimate keeps the first
   // part's speed and adds no after-steps for the finished part.
   t = new TimeLeft('transcription');
   t.whisper(0, 0, 0.8, 0);
   assert.strictEqual(t.whisper(50, 0, 0.8, 40 * s), Math.round(40 * s + 20 * s + (after - 1) * 100 * s));
-  t.whisper(100, 0, 0.8, 80 * s);
-  t.whisper(0, 0.8, 1, 120 * s); // 40 s of after-steps and the model load: not decoding time
+  assert.strictEqual(t.whisper(100, 0, 0.8, 80 * s), null);
+  assert.strictEqual(t.whisper(0, 0.8, 1, 120 * s), null, '40 s of after-steps and the model load: not decoding time');
   assert.strictEqual(t.whisper(50, 0.8, 1, 130 * s), Math.round(10 * s + (after - 1) * 20 * s));
   // Whisper starts over on another device: measured again.
   t.whisper(10, 0, 1, 140 * s);
   assert.deepStrictEqual(t.decoded, { share: 0, ms: 0 });
 
-  // Translation: after 2 batches, or after 15 s with one.
+  // Translation: from the first batch done (the first request also opens the connection), after 2 more and 10 s.
   t = new TimeLeft('translation');
   t.progress(0, 0);
-  assert.strictEqual(t.progress(0.1, 5 * s), null, 'one batch');
-  assert.strictEqual(t.progress(0.2, 10 * s), 40 * s, 'two batches at 10 % per 5 s');
-  t = new TimeLeft('translation');
-  t.progress(0, 0);
-  assert.strictEqual(t.progress(0.25, 16 * s), 48 * s, 'one batch after 15 s');
+  t.progress(0.1, 5 * s);
+  assert.strictEqual(t.progress(0.2, 10 * s), null, 'one more batch');
+  assert.strictEqual(t.progress(0.3, 14 * s), null, 'two more but 9 s');
+  assert.strictEqual(t.progress(0.35, 15 * s), 26 * s, '65 % left at 25 % per 10 s');
 
   // The accuracy of the first shown estimate: 6m10s shown, 6m40s taken.
   const logged = [];

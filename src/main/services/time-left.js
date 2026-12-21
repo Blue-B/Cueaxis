@@ -7,20 +7,20 @@
 // with the time the phase really took.
 const REVISE_EVERY_MS = 5000;
 const RAISE_ABOVE = 1.25;
-const RATE_WEIGHT = 0.3; // weight of the newest step in the smoothed rate
 
 // Whisper (whisper.cpp): the speed is Whisper's own progress per ms of decoding, from the first progress line of each
 // Whisper run, so the audio conversion and the model load before it do not count. After Whisper the app still checks
 // long silences, skipped and missed speech (more Whisper runs on clips) with no progress lines: that time is added as
-// a share of the decoding time.
-// Measured with base on the CPU, a 5.5-minute clip: 17 s of after-steps after 77 s of decoding.
+// a share of the decoding time. Measured after-steps / decoding: 0.01 and 0.02 (base and large-v3-turbo, CUDA, 5.5 min
+// clip), 0.22 (base, CPU, the same clip), 0.49 (large-v3-turbo, CUDA, 35 min in two parts). It varies that much with
+// the content, so once a Whisper run is at 100 % no time is shown until the next part's progress or the end.
 const AFTER_STEPS_SHARE = 0.22;
 const WHISPER_BASIS_MS = 10000; // decoding measured before a first estimate
 
-// Ready rules of progress(): 10 % and 20 s (the sync engine), translation after 2 batches or 15 s.
+// Ready rules of progress(): 10 % and 20 s (the sync engine), translation after 2 more batches and 10 s.
 const BASIS = {
   transcription: ({ fraction, elapsedMs }) => fraction >= 0.1 && elapsedMs >= 20000,
-  translation: ({ steps, elapsedMs }) => steps >= 2 || elapsedMs >= 15000,
+  translation: ({ steps, elapsedMs }) => steps >= 2 && elapsedMs >= 10000,
 };
 const PHASE_PREFIX = { transcription: 'tr', translation: 'tl' };
 
@@ -37,9 +37,8 @@ function duration(ms) {
 class TimeLeft {
   constructor(phase) {
     this.phase = phase;
-    this.start = null; // { fraction, at } of the first progress report
+    this.start = null; // { fraction, at } of the first progress report with work done
     this.last = null;
-    this.rate = null; // fraction per ms, exponentially weighted
     this.steps = 0;
     this.endsAt = null; // the shown estimate, as the time it expects the phase to end
     this.revisedAt = 0;
@@ -65,6 +64,10 @@ class TimeLeft {
       return this.shown(now);
     }
     Object.assign(run, { percent, at: now });
+    if (percent >= 100) {
+      this.endsAt = null;
+      return null;
+    }
     const share = this.decoded.share + ((percent - run.firstPercent) / 100) * (to - from);
     const ms = this.decoded.ms + now - run.firstAt;
     if (!(share > 0) || ms < WHISPER_BASIS_MS) return this.shown(now);
@@ -74,25 +77,23 @@ class TimeLeft {
   }
 
   // The phase is `fraction` (0..1) done. Returns the ms left to show, or null while there is no basis.
+  // The speed is the average from the first report with work done (the first line or batch also waits for the
+  // connection or the model).
   progress(fraction, now = Date.now()) {
-    if (!this.last || fraction < this.last.fraction) {
+    if (!this.last || fraction < this.last.fraction || !(this.start.fraction > 0)) {
       // First report, or the work started over (a retry on another device): measure again from here.
       this.start = this.last = { fraction, at: now };
-      this.rate = null;
       this.steps = 0;
       return this.shown(now);
     }
-    if (fraction > this.last.fraction && now > this.last.at) {
-      const step = (fraction - this.last.fraction) / (now - this.last.at);
-      this.rate =
-        this.rate == null
-          ? (fraction - this.start.fraction) / (now - this.start.at)
-          : RATE_WEIGHT * step + (1 - RATE_WEIGHT) * this.rate;
+    if (fraction > this.last.fraction) {
       this.steps++;
       this.last = { fraction, at: now };
     }
-    const ready = this.rate > 0 && BASIS[this.phase]({ fraction, steps: this.steps, elapsedMs: now - this.start.at });
-    return ready ? this.offer((1 - fraction) / this.rate, now) : this.shown(now);
+    const elapsedMs = now - this.start.at;
+    const rate = elapsedMs > 0 ? (fraction - this.start.fraction) / elapsedMs : 0;
+    const ready = rate > 0 && BASIS[this.phase]({ fraction, steps: this.steps, elapsedMs });
+    return ready ? this.offer((1 - fraction) / rate, now) : this.shown(now);
   }
 
   // A new estimate of the ms left (also used directly where the time comes from a measured speed, not from progress).
