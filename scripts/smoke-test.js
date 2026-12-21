@@ -6575,6 +6575,24 @@ async function runParallelLastWindowAbort() {
   console.log('[ParallelLastWindowAbort] last-window abort propagates ABORTED (ok)');
 }
 
+async function runParallelProgressCount() {
+  // The parallel batches finish their lines out of order: progress counts the finished lines (the time left reads it).
+  const translator = new EnhancedSubtitleTranslator();
+  translator.apiKeys = { preferredService: 'mymemory', batchTranslation: true, maxConcurrent: 3 };
+  translator.translateAuto = async (text) => {
+    await new Promise((resolve) => setTimeout(resolve, Number(text) % 3));
+    return text;
+  };
+  const counts = [];
+  const texts = Array.from({ length: 30 }, (_, i) => String(i));
+  await translator.translateBatch(texts, 'mymemory', 'ko', 'en', (p) => counts.push(p.current));
+  assert.deepStrictEqual(
+    counts,
+    Array.from({ length: 30 }, (_, i) => i + 1)
+  );
+  console.log('[ParallelProgressCount] parallel progress counts finished lines (ok)');
+}
+
 async function runParallelRetryDedupe() {
   // HIGH-2: translateAuto runs once per line (it already retried the chosen engine), and a failed line keeps its
   // original text instead of going to MyMemory or OpenAI.
@@ -6884,6 +6902,7 @@ async function run() {
   await runAbortSurvivesLangLoop();
   await runAbortResetOnNewIpcRequest();
   await runParallelLastWindowAbort();
+  await runParallelProgressCount();
   await runParallelRetryDedupe();
   await runThrottleTiers();
   await runQuotaMessagePrecision();

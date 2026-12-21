@@ -1860,6 +1860,7 @@ ${lines}`;
     const results = [];
     const maxConcurrent = this.apiKeys.maxConcurrent;
     let shouldStop = false; // set by a fatal error (quota, rejected key, no connection)
+    let linesDone = 0; // progress counts finished lines: the parallel batches finish theirs out of order
 
     // 동시 처리 제한
     for (let i = 0; i < batches.length; i += maxConcurrent) {
@@ -1914,7 +1915,7 @@ ${lines}`;
             if (progressCallback) {
               progressCallback({
                 stage: 'translating',
-                current: currentIndex,
+                current: ++linesDone,
                 total: texts.length,
                 text: text.substring(0, 50) + '...',
               });
