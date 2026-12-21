@@ -1908,9 +1908,12 @@ async function run() {
         placeholders() === 0 &&
         !count.hidden &&
         count.textContent === '1/2';
+      // Lines that arrive during a search are added below the result, without drawing its rows again.
+      const kept = doc.querySelector('.cue[data-index]');
       addOutput('[00:30:01.000 --> 00:30:03.000]   third\n[00:30:03.000 --> 00:30:05.000]   a second time\n');
       await frame();
-      r.searchTakesNewLines = lines().join('|') === 'second|a second time' && count.textContent === '2/4';
+      r.searchTakesNewLines =
+        lines().join('|') === 'second|a second time' && count.textContent === '2/4' && kept.isConnected;
       type('nothing like it');
       await frame();
       r.noMatchSaysSo =

@@ -436,13 +436,8 @@ function renderLiveDoc() {
     count.hidden = !_liveDocQuery;
     count.textContent = _liveDocQuery ? `${matching.length}/${live.cues.length}` : '';
   }
-  // A search redraws the list: a new line belongs in it only when it holds the search text.
   const canAppend =
-    _liveDocRenderedFor === file &&
-    !translating &&
-    !live.final &&
-    !_liveDocQuery &&
-    _liveDocRenderedCount <= live.cues.length;
+    _liveDocRenderedFor === file && !translating && !live.final && _liveDocRenderedCount <= live.cues.length;
 
   // The failure note is drawn again below; never keep an older copy when rows are only appended.
   doc.querySelectorAll('.doc-error').forEach((el) => el.remove());
@@ -452,8 +447,9 @@ function renderLiveDoc() {
       else el.remove();
     });
     // Past the row limit only the new rows are added and the oldest drop off the top (no redraw of 2,000 rows).
+    // During a search a new line is added only when it holds the search text.
     for (let i = Math.max(_liveDocRenderedCount, shown[0] ?? 0); i < live.cues.length; i++) {
-      doc.appendChild(_cueRow(live.cues[i], i, live, false));
+      if (!_liveDocQuery || _cueMatches(live.cues[i])) doc.appendChild(_cueRow(live.cues[i], i, live, false));
     }
     const rows = doc.querySelectorAll('.cue:not(.cue-skeleton)');
     for (let i = 0; i < rows.length - LIVE_DOC_MAX_ROWS; i++) rows[i].remove();
