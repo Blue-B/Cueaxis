@@ -243,6 +243,7 @@ function registerSettingsHandlers(ipcMain, app, transcription) {
     usageStats.recordJob(app.getPath('userData'), {
       ok: !!result.ok,
       code: typeof result.code === 'string' ? result.code : '',
+      localModel: translator.localModelId,
     });
     return true;
   });

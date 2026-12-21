@@ -323,6 +323,7 @@ function registerTranslationHandlers(ipcMain, translator) {
             if (measured && work)
               usageStats.recordTranslation(usageStats.statsDir(translator), {
                 method,
+                model: translator.localModelId,
                 lines: work.lines,
                 workSec: (Date.now() - work.startedAt) / 1000,
               });

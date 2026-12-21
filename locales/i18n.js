@@ -376,11 +376,12 @@ const I18N = {
       'NVIDIA라면 그래픽카드 세대(예: 40 계열은 Ada, 50 계열은 Blackwell). 정확한 모델 이름은 보내지 않아요',
     usageStatsSentModels:
       '쓰는 음성 인식 모델, 번역 방식(이 PC, DeepL, OpenAI, Gemini, Claude, 직접 추가, MyMemory, 안 씀)과 이 PC 번역 모델',
-    usageStatsSentJobs: '지난번 이후 성공한 작업 수와 실패 이유의 짧은 코드별 횟수',
+    usageStatsSentJobs:
+      '지난번 이후 성공한 작업 수와 실패 이유의 짧은 코드별 횟수(이 PC 번역 모델을 불러오지 못한 실패는 어느 모델이었는지도)',
     usageStatsSentTranscriptions:
       '음성 인식 작업마다(하루 최대 20개): 실제로 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간(5분 미만, 5~30분, 30~90분, 90분 이상), 오디오 1초를 처리하는 데 걸린 초',
     usageStatsSentTranslations:
-      '번역 작업마다(하루 최대 20개): 번역 방식, 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초',
+      '번역 작업마다(하루 최대 20개): 번역 방식(이 PC 번역이면 그 모델도), 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초',
     usageStatsSentEstimates: '예상 시간이 실제와 얼마나 맞았는지(10%, 25%, 50% 안, 그 밖) 음성 인식과 번역별 횟수',
     usageStatsNever: '보내지 않는 것: 파일 이름, 경로, 자막, API 키, 클라우드 모델 이름, 프롬프트.',
     usageStatsIpOff:
@@ -1208,11 +1209,12 @@ const I18N = {
       'For NVIDIA, the graphics card generation (such as Ada for the 40 series, Blackwell for the 50 series), never the exact model name',
     usageStatsSentModels:
       'The speech model in use, the translation method (local, DeepL, OpenAI, Gemini, Claude, custom, MyMemory, none) and the local translation model',
-    usageStatsSentJobs: 'How many jobs succeeded since the last check, and how often each short failure code occurred',
+    usageStatsSentJobs:
+      'How many jobs succeeded since the last check, and how often each short failure code occurred (for a local translation model that failed to load, also which model)',
     usageStatsSentTranscriptions:
       'For each transcription (up to 20 a day): the model it really used, the device that ran it (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range (under 5 min, 5-30, 30-90, 90+) and the seconds it took per second of audio',
     usageStatsSentTranslations:
-      'For each translation (up to 20 a day): the translation method, the subtitle line count range (under 100, 100-500, 500-2000, 2000+) and the seconds it took per line',
+      'For each translation (up to 20 a day): the translation method (for local translation also its model), the subtitle line count range (under 100, 100-500, 500-2000, 2000+) and the seconds it took per line',
     usageStatsSentEstimates:
       'How often the time estimate was within 10%, 25%, 50% or further off, for transcription and translation',
     usageStatsNever: 'Never sent: file names, paths, subtitles, API keys, cloud model names or prompts.',
@@ -2051,11 +2053,12 @@ const I18N = {
       'NVIDIA ならグラフィックカードの世代(例: 40 シリーズは Ada、50 シリーズは Blackwell)。正確なモデル名は送りません',
     usageStatsSentModels:
       '使用中の音声認識モデル、翻訳方式(ローカル、DeepL、OpenAI、Gemini、Claude、追加、MyMemory、なし)とローカル翻訳モデル',
-    usageStatsSentJobs: '前回から成功した作業数と、失敗理由の短いコードごとの回数',
+    usageStatsSentJobs:
+      '前回から成功した作業数と、失敗理由の短いコードごとの回数(ローカル翻訳モデルの読み込みに失敗したときは、どのモデルかも)',
     usageStatsSentTranscriptions:
       '音声認識の作業ごと(1日最大20件): 実際に使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分(5分未満、5~30分、30~90分、90分以上)、音声1秒あたりの処理秒数',
     usageStatsSentTranslations:
-      '翻訳の作業ごと(1日最大20件): 翻訳方式、字幕の行数の区分(100行未満、100~500、500~2000、2000以上)、1行あたりの秒数',
+      '翻訳の作業ごと(1日最大20件): 翻訳方式(ローカル翻訳ならそのモデルも)、字幕の行数の区分(100行未満、100~500、500~2000、2000以上)、1行あたりの秒数',
     usageStatsSentEstimates:
       '予想時間が実際とどれだけ合ったか(10%、25%、50% 以内、それ以上)の、音声認識と翻訳ごとの回数',
     usageStatsNever: '送らないもの: ファイル名、パス、字幕、API キー、クラウドモデル名、プロンプト。',
@@ -2866,11 +2869,11 @@ const I18N = {
     usageStatsSentGpuFamily: 'NVIDIA 显卡的代际(如 40 系列为 Ada，50 系列为 Blackwell)，不发送具体型号',
     usageStatsSentModels:
       '使用的语音识别模型、翻译方式(本地、DeepL、OpenAI、Gemini、Claude、自定义、MyMemory、不翻译)和本地翻译模型',
-    usageStatsSentJobs: '自上次以来成功的任务数，以及各失败原因短代码的次数',
+    usageStatsSentJobs: '自上次以来成功的任务数，以及各失败原因短代码的次数(本地翻译模型加载失败时，还有是哪个模型)',
     usageStatsSentTranscriptions:
       '每次语音识别(每天最多 20 次)：实际使用的模型、运行的设备(CUDA、Vulkan、CPU)、所说语言设置、音频时长档位(5 分钟以下、5-30、30-90、90 以上)，以及每秒音频所用的秒数',
     usageStatsSentTranslations:
-      '每次翻译(每天最多 20 次)：翻译方式、字幕行数档位(100 行以下、100-500、500-2000、2000 以上)，以及每行所用的秒数',
+      '每次翻译(每天最多 20 次)：翻译方式(本地翻译时还有所用模型)、字幕行数档位(100 行以下、100-500、500-2000、2000 以上)，以及每行所用的秒数',
     usageStatsSentEstimates: '预计时间与实际相符的程度(10%、25%、50% 以内或更多)，按语音识别和翻译分别计数',
     usageStatsNever: '从不发送：文件名、路径、字幕、API 密钥、云端模型名称、提示词。',
     usageStatsIpOff:
@@ -3695,11 +3698,12 @@ const I18N = {
       'dla NVIDIA generację karty graficznej (np. Ada dla serii 40, Blackwell dla serii 50), nigdy dokładnej nazwy modelu',
     usageStatsSentModels:
       'używany model rozpoznawania mowy, sposób tłumaczenia (lokalny, DeepL, OpenAI, Gemini, Claude, własny, MyMemory, brak) i lokalny model tłumaczenia',
-    usageStatsSentJobs: 'liczbę udanych zadań od ostatniego razu oraz liczbę wystąpień każdego krótkiego kodu błędu',
+    usageStatsSentJobs:
+      'liczbę udanych zadań od ostatniego razu oraz liczbę wystąpień każdego krótkiego kodu błędu (gdy nie udało się wczytać lokalnego modelu tłumaczenia, także który to model)',
     usageStatsSentTranscriptions:
       'dla każdej transkrypcji (do 20 dziennie): model faktycznie użyty, urządzenie, które ją wykonało (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku (poniżej 5 min, 5-30, 30-90, 90+) i liczbę sekund pracy na sekundę dźwięku',
     usageStatsSentTranslations:
-      'dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia, przedział liczby linii napisów (poniżej 100, 100-500, 500-2000, 2000+) i liczbę sekund na linię',
+      'dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model), przedział liczby linii napisów (poniżej 100, 100-500, 500-2000, 2000+) i liczbę sekund na linię',
     usageStatsSentEstimates:
       'jak często szacowany czas mieścił się w 10%, 25%, 50% lub odbiegał bardziej, osobno dla transkrypcji i tłumaczenia',
     usageStatsNever:

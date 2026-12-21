@@ -459,11 +459,13 @@ async function runUpdateWorkerTests() {
     const second = '4b241101-e2bb-4255-8caf-4136c566a963';
     await get(
       `/v1/update?v=2.6.0&lang=ko&id=${second}&gpu=nvidia&vram=6&gfam=blackwell&sm=large-v3-turbo&te=local&lm=mt3-1.8b&ok=7&cat=ENOENT:1,network:1` +
-        '&tr=large-v3-turbo:cuda:ja:5-30m:0.064,cohere-2:vulkan:auto:ge90m:12&tl=local:100-500:0.36&est=tr-w25:1,tl-over:2'
+        '&tr=large-v3-turbo:cuda:ja:5-30m:0.064,cohere-2:vulkan:auto:ge90m:12&tl=local:mt3-1.8b:100-500:0.36,deepl:lt100:0.02&est=tr-w25:1,tl-over:2' +
+        '&lmf=mt3-30b-iq2:LOCAL_MODEL_LOAD:3'
     );
     await get(
       `/v1/update?v=2.6.0&lang=ko&id=5b241101-e2bb-4255-8caf-4136c566a964&gpu=C:/Users/me&vram=7&gfam=RTX%205080&sm=my%20movie.mp4&te=gpt-6.2-sol&ok=-1&cat=secret%20name:1` +
-        '&tr=my%20movie:cuda:ja:lt5m:0.1&tl=openai:gpt-4o:0.5&est=tr-w5:1'
+        '&tr=my%20movie:cuda:ja:lt5m:0.1&tl=openai:gpt-4o:0.5&est=tr-w5:1' +
+        '&lmf=C:/x.gguf:LOCAL_MODEL_LOAD:1'
     );
     await get(`/v1/update?v=2.6.0&lang=ko&id=6b241101-e2bb-4255-8caf-4136c566a965&gpu=amd&vram=8&gfam=ada`);
     await Promise.all(waits);
@@ -476,9 +478,10 @@ async function runUpdateWorkerTests() {
       7,
       'ENOENT:1,network:1',
       'large-v3-turbo:cuda:ja:5-30m:0.064,cohere-2:vulkan:auto:ge90m:12',
-      'local:100-500:0.36',
+      'local:mt3-1.8b:100-500:0.36,deepl:lt100:0.02',
       'tr-w25:1,tl-over:2',
       'blackwell',
+      'mt3-30b-iq2:LOCAL_MODEL_LOAD:3',
     ]);
     // Per-job entries: each part from a fixed set or pattern, at most 20 entries, else the whole field is NULL.
     const entry = 'small:cpu:en:lt5m:1.2';
@@ -503,6 +506,11 @@ async function runUpdateWorkerTests() {
     assert.deepStrictEqual(runsOf('8b2'), [null], 'more than 20 entries: NULL');
     assert.deepStrictEqual(runsOf('9b241101-e2bb-4255-8caf-4136c566a96'), Array(6).fill(null));
     assert.strictEqual(runsOf('9b241101-e2bb-4255-8caf-4136c566a970')[0].split(',').length, 20);
+    // A local translation entry needs its local model id; old-shape local entries are not stored.
+    const localRuns = '8b241101-e2bb-4255-8caf-4136c566a968';
+    await get(`/v1/update?v=2.6.0&lang=ko&id=${localRuns}&tl=local:100-500:0.36&lmf=mt3-7b-q4:ENOENT:1`);
+    await Promise.all(waits);
+    assert.deepStrictEqual(rows.find((row) => row[0] === localRuns).slice(12), [null, null, null, null]);
     rows.splice(4);
     assert.ok(
       rows[2].slice(4).every((value) => value === null),
@@ -546,6 +554,7 @@ async function runUpdateWorkerTests() {
       'transcriptionRuns',
       'translationRuns',
       'estimates',
+      'localModelFailures',
     ]);
     assert.deepStrictEqual(summary.jobs, { ok: 0, failed: 0, failures: {} });
     assert.ok(

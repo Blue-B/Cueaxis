@@ -6,8 +6,9 @@
 // failed per friendly error code. Per finished transcription (at most 20 per day, the rest dropped): the speech model
 // id it ran with, the device that ran it (cuda, vulkan, cpu), the spoken-language setting (a 2-3 letter code or
 // auto), the audio length bucket (under 5, 5-30, 30-90, 90+ minutes) and the work seconds per audio second to 2
-// significant digits. Per finished translation (same cap): the engine kind as above, the subtitle line count bucket (under 100,
-// 100-500, 500-2000, 2000+) and the seconds per line to 2 significant digits. How often the time estimate was within
+// significant digits. Per finished translation (same cap): the engine kind as above (for local also the local model
+// id), the subtitle line count bucket (under 100, 100-500, 500-2000, 2000+) and the seconds per line to 2 significant
+// digits. Failed jobs with a LOCAL_MODEL_* code, counted per local model id. How often the time estimate was within
 // 10, 25, 50 % or over, per transcription and translation. All of it only as counts and entries in the one daily row.
 // Never: file names, paths, subtitle or audio content, video titles, API keys, cloud model names, prompts, exact GPU
 // model names, OS user names, IP addresses or the time of a single job.
@@ -29,10 +30,11 @@ const SPOKEN_LANG = /^([a-z]{2,3}|auto)$/;
 const TR_ENGINE = /^(local|deepl|openai|gemini|claude|custom|mymemory)$/;
 const SPEED = /^\d{1,5}(\.\d{1,5})?$/;
 const ESTIMATE_BUCKET = /^(tr|tl)-(w10|w25|w50|over)$/;
+const LOCAL_MODEL_CODE = /^LOCAL_MODEL_[A-Z_]{1,12}$/;
 const MAX_RUNS = 20; // entries of each kind per day; later ones are dropped
 
 function emptyCounters() {
-  return { ok: 0, codes: {}, tr: [], tl: [], est: {} };
+  return { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {} };
 }
 
 function readCounters(dir) {
@@ -46,6 +48,7 @@ function readCounters(dir) {
       tr: list(data.tr),
       tl: list(data.tl),
       est: object(data.est),
+      lmf: object(data.lmf),
     };
   } catch (_error) {
     return emptyCounters();
@@ -86,8 +89,9 @@ function updateCounters(dir, change) {
   }
 }
 
-// One finished job: ok, or the short error code when it failed.
-function recordJob(dir, { ok, code }) {
+// One finished job: ok, or the short error code when it failed. localModel: the local translation model last used,
+// kept with LOCAL_MODEL_* failures so they can be told apart per model.
+function recordJob(dir, { ok, code, localModel }) {
   updateCounters(dir, (counters) => {
     if (ok) counters.ok++;
     else {
@@ -97,6 +101,10 @@ function recordJob(dir, { ok, code }) {
         ? String(code)
         : 'unknown';
       counters.codes[key] = (counters.codes[key] || 0) + 1;
+      if (LOCAL_MODEL_CODE.test(String(code)) && MODEL_ID.test(localModel || '')) {
+        const model = `${localModel}:${code}`;
+        counters.lmf[model] = (Number(counters.lmf[model]) || 0) + 1;
+      }
     }
   });
 }
@@ -132,12 +140,14 @@ function recordTranscription(dir, { model, device, language, audioSec, workSec }
   addRun(dir, 'tr', [model, device, lang, audioBucket(audioSec), speed]);
 }
 
-// One finished translation: the engine kind (translationEngine), how many subtitle lines and the seconds per line.
-function recordTranslation(dir, { method, lines, workSec }) {
+// One finished translation: the engine kind (translationEngine; local with its model id), how many subtitle lines and
+// the seconds per line.
+function recordTranslation(dir, { method, model, lines, workSec }) {
   const engine = translationEngine(method);
   const speed = twoDigits(workSec / lines);
   if (!TR_ENGINE.test(engine) || !(lines > 0) || !speed) return;
-  addRun(dir, 'tl', [engine, linesBucket(lines), speed]);
+  if (engine === 'local' && !MODEL_ID.test(model || '')) return;
+  addRun(dir, 'tl', [...(engine === 'local' ? [engine, model] : [engine]), linesBucket(lines), speed]);
 }
 
 // How close a time estimate came: tr-/tl- (transcription, translation) and w10, w25, w50 (within that %) or over.
@@ -198,6 +208,12 @@ function collect(dir, settings, vendorId, hasNvidia, vramGB = null, computeCap =
     .map(([bucket, count]) => `${bucket}:${count}`)
     .join(',');
   if (estimates) fields.est = estimates;
+  const localModelFailures = Object.entries(counters.lmf)
+    .filter(([key, count]) => /^[a-z0-9][a-z0-9.-]{0,39}:LOCAL_MODEL_[A-Z_]{1,12}$/.test(key) && count > 0)
+    .slice(0, 8)
+    .map(([key, count]) => `${key}:${count}`)
+    .join(',');
+  if (localModelFailures) fields.lmf = localModelFailures;
   return { fields, commit: () => writeFileAtomic(path.join(dir, COUNTERS_FILE), JSON.stringify(emptyCounters())) };
 }
 

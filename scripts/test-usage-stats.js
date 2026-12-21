@@ -100,7 +100,7 @@ function run() {
     assert.ok(!JSON.stringify(fields).includes('gpt-secret'), 'no cloud model name');
     assert.ok(!('vram' in fields), 'graphics memory only for NVIDIA');
     commit();
-    assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {} });
+    assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {} });
     assert.strictEqual(usage.collect(dir, {}, 0x10de, true, 5.99).fields.vram, '6', 'a 6 GB card reads 5.99');
     assert.strictEqual(usage.collect(dir, {}, 0x10de, true, 16, 12).fields.gfam, 'blackwell', 'RTX 5080: compute 12.0');
     assert.ok(!('gfam' in usage.collect(dir, {}, 0x10de, true, 16, 0).fields), 'unknown compute capability: no family');
@@ -178,7 +178,9 @@ function run() {
       tr(bad);
     usage.recordTranslation(dir, { method: 'chatgpt', lines: 99, workSec: 31.4 }); // 0.317 -> 0.32
     usage.recordTranslation(dir, { method: 'custom:my-secret-endpoint', lines: 100, workSec: 4 });
-    usage.recordTranslation(dir, { method: 'local', lines: 1999, workSec: 2500 }); // 1.25 -> 1.3 (toPrecision)
+    usage.recordTranslation(dir, { method: 'local', model: 'mt3-30b-iq2', lines: 1999, workSec: 2500 }); // 1.25 -> 1.3
+    usage.recordTranslation(dir, { method: 'local', lines: 50, workSec: 5 }); // local without a model id: left out
+    usage.recordTranslation(dir, { method: 'local', model: 'C:\\models\\my.gguf', lines: 50, workSec: 5 });
     usage.recordTranslation(dir, { method: 'deepl', lines: 2000, workSec: 100 });
     usage.recordTranslation(dir, { method: 'none', lines: 50, workSec: 5 });
     usage.recordTranslation(dir, { method: 'unknown-engine', lines: 50, workSec: 5 });
@@ -187,14 +189,25 @@ function run() {
       usage.recordEstimate(dir, bucket);
     }
     usage.recordEstimate(null, 'tr-w10'); // no folder: nothing, no throw
+    // LOCAL_MODEL_* failures also per local model (the daily failure counts alone cannot be joined with a model).
+    usage.recordJob(dir, { ok: false, code: 'LOCAL_MODEL_LOAD', localModel: 'mt3-30b-iq2' });
+    usage.recordJob(dir, { ok: false, code: 'LOCAL_MODEL_LOAD', localModel: 'mt3-30b-iq2' });
+    usage.recordJob(dir, { ok: false, code: 'LOCAL_MODEL_INTEGRITY', localModel: 'mt3-7b-q4' });
+    usage.recordJob(dir, { ok: false, code: 'LOCAL_MODEL_LOAD', localModel: 'C:\\Users\\me\\x.gguf' });
+    usage.recordJob(dir, { ok: false, code: 'ENOENT', localModel: 'mt3-7b-q4' });
+    usage.recordJob(dir, { ok: true, localModel: 'mt3-7b-q4' });
     const runs = usage.collect(dir, {}, 0, false).fields;
     assert.strictEqual(
       runs.tr,
       'large-v3-turbo:cuda:ja:lt5m:0.082,large-v3-turbo:vulkan:auto:5-30m:2.1,large-v3-turbo:cpu:en:30-90m:0.1,large-v3-turbo:cuda:ja:ge90m:93'
     );
-    assert.strictEqual(runs.tl, 'openai:lt100:0.32,custom:100-500:0.04,local:500-2000:1.3,deepl:ge2000:0.05');
+    assert.strictEqual(
+      runs.tl,
+      'openai:lt100:0.32,custom:100-500:0.04,local:mt3-30b-iq2:500-2000:1.3,deepl:ge2000:0.05'
+    );
     assert.strictEqual(runs.est, 'tr-w10:2,tl-over:1,tl-w25:1');
-    assert.ok(!/secret|Users|RTX/.test(JSON.stringify(runs)), 'no path, endpoint or GPU name');
+    assert.strictEqual(runs.lmf, 'mt3-30b-iq2:LOCAL_MODEL_LOAD:2,mt3-7b-q4:LOCAL_MODEL_INTEGRITY:1');
+    assert.ok(!/secret|Users|RTX|gguf/.test(JSON.stringify(runs)), 'no path, endpoint or GPU name');
     for (let index = 0; index < 30; index++) tr({ audioSec: 60, workSec: 6 });
     usage.recordJob(dir, { ok: true }); // other counters keep the entries
     const capped = usage.readCounters(dir);
@@ -206,10 +219,17 @@ function run() {
       'two significant digits; what does not fit the speed pattern is left out'
     );
     usage.collect(dir, {}, 0, false).commit();
-    assert.deepStrictEqual(usage.readCounters(dir), { ok: 0, codes: {}, tr: [], tl: [], est: {} }, 'reset after ping');
+    assert.deepStrictEqual(
+      usage.readCounters(dir),
+      { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {} },
+      'reset after ping'
+    );
     console.log('[UsageStats] counters, memory steps, id classes and no personal or cloud fields (ok)');
     console.log('[UsageStats] NVIDIA architecture family from the compute capability, NVIDIA only (ok)');
     console.log('[UsageStats] per-job entries: patterns, buckets, 2 significant digits, 20-entry cap, estimates (ok)');
+    console.log(
+      '[UsageStats] local translations carry the local model id; LOCAL_MODEL_* failures per local model (ok)'
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

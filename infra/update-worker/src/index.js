@@ -25,14 +25,21 @@ const USAGE = {
 };
 const FAILURE_LIST = /^[A-Za-z0-9_]{1,24}:\d{1,6}(,[A-Za-z0-9_]{1,24}:\d{1,6}){0,7}$/; // friendly error code : count
 // Per-job entries, at most 20 each: model:device:spoken-language:audio-length:work-seconds-per-audio-second, and
-// engine:line-count:seconds-per-line (speeds to 2 significant digits), plus estimate hits per bucket.
+// engine:line-count:seconds-per-line with local:<local model id> as the engine (speeds to 2 significant digits), plus
+// estimate hits per bucket.
 const SPEED = '\\d{1,5}(\\.\\d{1,5})?';
+const MODEL_ID = '[a-z0-9][a-z0-9.-]{0,39}';
 const list = (entry, max) => new RegExp(`^${entry}(,${entry}){0,${max - 1}}$`);
 const RUN_LISTS = {
-  tr: list(`[a-z0-9][a-z0-9.-]{0,39}:(cuda|vulkan|cpu):([a-z]{2,3}|auto):(lt5m|5-30m|30-90m|ge90m):${SPEED}`, 20),
-  tl: list(`(local|deepl|openai|gemini|claude|custom|mymemory):(lt100|100-500|500-2000|ge2000):${SPEED}`, 20),
+  tr: list(`${MODEL_ID}:(cuda|vulkan|cpu):([a-z]{2,3}|auto):(lt5m|5-30m|30-90m|ge90m):${SPEED}`, 20),
+  tl: list(
+    `(local:${MODEL_ID}|deepl|openai|gemini|claude|custom|mymemory):(lt100|100-500|500-2000|ge2000):${SPEED}`,
+    20
+  ),
   est: list('(tr|tl)-(w10|w25|w50|over):\\d{1,6}', 8),
 };
+// Failed jobs with a LOCAL_MODEL_* code per local model: model:code:count.
+const LOCAL_MODEL_FAILURES = list(`${MODEL_ID}:LOCAL_MODEL_[A-Z_]{1,12}:\\d{1,6}`, 8);
 
 function usageFields(params) {
   const field = (key) => (USAGE[key].test(params[key] || '') ? params[key] : null);
@@ -47,6 +54,7 @@ function usageFields(params) {
     FAILURE_LIST.test(params.cat || '') ? params.cat : null,
     ...Object.entries(RUN_LISTS).map(([key, re]) => (re.test(params[key] || '') ? params[key] : null)),
     field('gpu') === 'nvidia' ? field('gfam') : null,
+    LOCAL_MODEL_FAILURES.test(params.lmf || '') ? params.lmf : null,
   ];
 }
 const REPORT_MAX_BYTES = 32 * 1024; // the whole request body
@@ -168,7 +176,7 @@ async function handleUpdate(request, url, env, ctx) {
   const day = new Date().toISOString().slice(0, 10);
   if (valid && (await pingAllowed(request, env, day))) {
     const insert = env.DB.prepare(
-      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits, gpu_family) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits, gpu_family, local_model_failures) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(params.id, day, params.v, params.lang, ...usageFields(params))
       .run();
@@ -177,14 +185,15 @@ async function handleUpdate(request, url, env, ctx) {
   return json(release);
 }
 
-// "key:count,key:count" columns of all rows, summed per key.
+// "key:count,key:count" columns of all rows, summed per key (the key may hold ':' itself, as in model:code).
 function sumCounts(rows, column) {
   const sums = {};
   for (const row of rows) {
     if (row[column] === null) continue;
     for (const part of String(row[column]).split(',')) {
-      const [key, count] = part.split(':');
-      sums[key] = (sums[key] || 0) + (Number(count) || 0);
+      const cut = part.lastIndexOf(':');
+      const key = part.slice(0, cut);
+      sums[key] = (sums[key] || 0) + (Number(part.slice(cut + 1)) || 0);
     }
   }
   return sums;
@@ -256,7 +265,7 @@ async function handleStats(request, url, env) {
       query(`SELECT SUM(jobs_ok) AS ok ${range}`),
       query(`SELECT failures ${range} AND failures IS NOT NULL`),
       query(
-        `SELECT transcription_runs, translation_runs, estimate_hits ${range} AND COALESCE(transcription_runs, translation_runs, estimate_hits) IS NOT NULL`
+        `SELECT transcription_runs, translation_runs, estimate_hits, local_model_failures ${range} AND COALESCE(transcription_runs, translation_runs, estimate_hits, local_model_failures) IS NOT NULL`
       ),
     ]);
   const failures = sumCounts(failureRows, 'failures');
@@ -275,9 +284,11 @@ async function handleStats(request, url, env) {
     jobs: { ok: jobs[0]?.ok || 0, failed, failures },
     // "model:device:spoken-language:audio-length" -> runs and median work seconds per audio second
     transcriptionRuns: runSummary(runRows, 'transcription_runs'),
-    // "engine:line-count" -> runs and median seconds per subtitle line
+    // "engine:line-count" (local: "local:model:line-count") -> runs and median seconds per subtitle line
     translationRuns: runSummary(runRows, 'translation_runs'),
     estimates: sumCounts(runRows, 'estimate_hits'),
+    // "local-model:LOCAL_MODEL_code" -> failed jobs
+    localModelFailures: sumCounts(runRows, 'local_model_failures'),
   });
 }
 
