@@ -234,7 +234,7 @@ Dla greckiego, niderlandzkiego i wietnamskiego pozostaw **Język transkrypcji** 
 
 Ustawienia, pliki modeli, logi i historia są zapisywane lokalnie. Tłumaczenie online wysyła tekst napisów do wybranej usługi; lokalne tłumaczenie Hy-MT tego nie robi.
 
-**Aktualizacje i anonimowe statystyki (2.6.0).** Aplikacja sprawdza aktualizacje przy uruchomieniu. Przy włączonym **Wysyłaj anonimowe statystyki użycia** (domyślnie) pierwsze udane sprawdzenie każdego dnia UTC wysyła na serwer aktualizacji projektu tylko te pola: wersję aplikacji, język interfejsu, losowy identyfikator instalacji, rodzaj karty graficznej (`nvidia`, `amd`, `intel`, `none`) oraz dla NVIDIA pamięć graficzną zaokrągloną w dół do progu (np. 6 lub 8 GB), identyfikator używanego modelu rozpoznawania mowy, sposób tłumaczenia (`local`, `deepl`, `openai`, `gemini`, `claude`, `custom`, `mymemory`, `none`) i identyfikator lokalnego modelu tłumaczenia, liczbę udanych zadań od ostatniego razu oraz liczbę niepowodzeń według krótkiego kodu błędu. Kolejne sprawdzenia tego dnia lub przy niedostępnym serwerze korzystają bezpośrednio z GitHuba bez identyfikatora. Nie wysyła nazw plików, ścieżek, napisów, kluczy API, nazw modeli w chmurze ani podpowiedzi. Wyłącz tę opcję w **Ustawienia → Aktualizacje i prywatność**, aby sprawdzać bezpośrednio w GitHubie bez identyfikatora. **Automatycznie pobieraj aktualizacje** (domyślnie włączone w przenośnym Windows) pobiera w tle podczas bezczynności, sprawdza SHA-256 i zastępuje folder aplikacji przy ponownym uruchomieniu, zachowując dane użytkownika. Starsze 2.5.2 trzeba zaktualizować ręcznie.
+**Aktualizacje i anonimowe statystyki (2.6.0).** Aplikacja sprawdza aktualizacje przy uruchomieniu. Przy włączonym **Wysyłaj anonimowe statystyki użycia** (domyślnie) pierwsze udane sprawdzenie każdego dnia UTC wysyła też anonimowe liczby opisane niżej w _Prywatność: anonimowe statystyki użycia_; kolejne sprawdzenia tego dnia lub przy niedostępnym serwerze korzystają bezpośrednio z GitHuba bez identyfikatora. **Automatycznie pobieraj aktualizacje** (domyślnie włączone w przenośnym Windows) pobiera w tle podczas bezczynności, sprawdza SHA-256 i zastępuje folder aplikacji przy ponownym uruchomieniu, zachowując dane użytkownika. Starsze 2.5.2 trzeba zaktualizować ręcznie.
 
 **Zgłoszenia błędów (2.6.0).** Po nieudanym zadaniu możesz nacisnąć **Zgłoś problem**. Aplikacja najpierw pokazuje dokładny tekst: wersję aplikacji, system, procesor, GPU/VRAM i RAM, silnik, model i urządzenie, kod i powód błędu oraz ostatnie 200 linii dziennika, w których nazwy plików, ścieżki folderów i tekst napisów zastąpiono `<file>`, `<path>` i `<text>`. Nic nie jest wysyłane, dopóki nie naciśniesz **Wyślij deweloperowi** (jedno zgłoszenie naraz, najwyżej 10 dziennie); możesz też skopiować tekst lub otworzyć wypełnione zgłoszenie na GitHubie. Każde zgłoszenie jest wysyłane z losowym identyfikatorem instalacji, tym samym co w codziennych statystykach użycia, więc można je powiązać z danymi użycia tej instalacji. Serwer przechowuje zgłoszenie przez 30 dni, a do ograniczania liczby wysyłek tylko solony skrót adresu sieciowego (nigdy sam adres), przez dwa dni. Kopiowanie informacji diagnostycznych w Ustawienia > Informacje używa tego samego zasłaniania.
 
@@ -252,6 +252,25 @@ Modele tłumaczenia lokalnego znajdują się w `%APPDATA%\Cueaxis\models\transla
 Kopiowanie diagnostyki w Ustawieniach pomija klucze API, ścieżki i treść napisów. Przycisk otwierania lokalizacji logu błędów wskazuje rzeczywisty folder, również w trybie przenośnym. Jeśli log jeszcze nie istnieje, otwiera tylko folder, bez tworzenia pustego pliku. Przed udostępnieniem surowego logu sprawdź, czy nie zawiera prywatnych ścieżek lub treści.
 
 Klucze API korzystają z bezpiecznego magazynu systemu, gdy jest dostępny (zobacz ostrzeżenie o pęku kluczy Linux powyżej). Nie dodawaj plików konfiguracji do Git ani do pakietu aplikacji. Historia zadań jest opcjonalna (przełącznik w Ustawieniach) i ograniczona do 200 wpisów.
+
+### Prywatność: anonimowe statystyki użycia
+
+Przy włączonym **Wysyłaj anonimowe statystyki użycia** (domyślnie) pierwsze udane sprawdzenie aktualizacji każdego dnia UTC wysyła na serwer aktualizacji projektu te pola, tę samą listę, którą pokazuje ekran ustawień:
+
+- wersję aplikacji, język interfejsu i identyfikator instalacji: losową liczbę utworzoną na tym komputerze, niezwiązaną z nazwiskiem, kontem ani sprzętem
+- rodzaj karty graficznej (NVIDIA, AMD, Intel, brak); dla NVIDIA pamięć zaokrągloną w dół do progu (np. 6 lub 8 GB) i generację (np. Ada dla serii 40, Blackwell dla serii 50)
+- używany model rozpoznawania mowy, sposób tłumaczenia (lokalny, DeepL, OpenAI, Gemini, Claude, własny, MyMemory, brak) i lokalny model tłumaczenia
+- od ostatniego sprawdzenia: rozpoczęte zadania, udane zadania, niepowodzenia według krótkiego kodu błędu, a gdy nie udało się wczytać lokalnego modelu tłumaczenia, który to model
+- kroki pierwszego użycia: pobrania modelu rozpoznawania mowy, pakietu przyspieszenia NVIDIA i lokalnego modelu tłumaczenia, każde jako udane lub krótki kod błędu
+- dla każdej transkrypcji (do 20 dziennie): użyty model, urządzenie (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku i liczbę sekund pracy na sekundę dźwięku
+- dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model), przedział liczby linii napisów i liczbę sekund na linię
+- jak często szacowany czas mieścił się w 10, 25 lub 50 % albo odbiegał bardziej
+
+Nigdy nie są wysyłane: nazwy plików, ścieżki folderów, treść dźwięku i napisów, klucze API, podpowiedzi, nazwy modeli w chmurze, dokładny model karty graficznej ani sam adres IP. Serwer widzi adres tylko po to, by ograniczyć, jak często jedna sieć może wysyłać, przechowuje w tym celu jedynie jego skrót z kluczem i usuwa go po dwóch dniach.
+
+Aby to wyłączyć, odznacz **Wysyłaj anonimowe statystyki użycia** w **Ustawienia → Aktualizacje i prywatność**. Sprawdzanie aktualizacji działa dalej, bezpośrednio w GitHubie bez identyfikatora.
+
+Wybrane przez ciebie internetowe silniki tłumaczeń (DeepL, OpenAI, Gemini, Claude, MyMemory lub własny dostawca) otrzymują tekst napisów bezpośrednio z twojego komputera, na własnych warunkach i według własnej polityki prywatności; tekst nie przechodzi przez serwer projektu. Lokalny tłumacz niczego nie wysyła.
 
 ### Przenośny układ danych
 

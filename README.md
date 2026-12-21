@@ -239,7 +239,7 @@ For Greek, Dutch or Vietnamese, leave **Transcription language** on **Auto**. Fo
 
 Settings, model files, logs and history are stored locally. Online translation sends subtitle text to the selected service; local Hy-MT translation does not.
 
-**Updates and anonymous usage statistics (2.6.0).** The app checks for updates at startup. With **Send anonymous usage statistics** enabled (default), the first successful update check each UTC day sends exactly these fields to the project update server: app version, UI language, a random install ID, the graphics card class (`nvidia`, `amd`, `intel` or `none`) and, for NVIDIA, its graphics memory rounded down to a size step (such as 6 or 8 GB), the speech model ID in use, the translation method (`local`, `deepl`, `openai`, `gemini`, `claude`, `custom`, `mymemory` or `none`) and the local translation model ID, the number of jobs that succeeded since the last ping, and the number of failures per short error code. Later checks that day, or checks when the server is unavailable, use GitHub directly without an ID. No file names, paths, subtitles, API keys, cloud model names or prompts are sent. Turn it off in **Settings → Updates & privacy** to check GitHub directly without an ID. **Automatically download updates** (default on for Windows portable builds) downloads updates while idle, verifies SHA-256 and replaces the app folder on restart, leaving user data intact. Older 2.5.2 builds must be updated manually.
+**Updates and anonymous usage statistics (2.6.0).** The app checks for updates at startup. With **Send anonymous usage statistics** on (default), the first successful check each UTC day also sends the anonymous numbers listed under _Privacy: anonymous usage statistics_ below; later checks that day, or checks when the server is unavailable, use GitHub directly without an ID. **Automatically download updates** (default on for Windows portable builds) downloads updates while idle, verifies SHA-256 and replaces the app folder on restart, leaving user data intact. Older 2.5.2 builds must be updated manually.
 
 **Error reports (2.6.0).** After a failed job you can press **Report a problem**. The app shows the exact text first: app version, OS, CPU, GPU/VRAM and RAM, the engine, model and device, the error code and reason, and the last 200 log lines with file names, folder paths and subtitle text replaced by `<file>`, `<path>` and `<text>`. Nothing is sent unless you press **Send to the developer** (one report at a time, at most 10 per day); you can also copy the text or open a prefilled GitHub issue. Each report is sent with the random install ID, the same ID as the daily usage check, so a report can be matched to that install's usage rows. The server keeps a report for 30 days; for rate limiting it keeps only a salted hash of the network address (never the address itself), for two days. Settings > About > Copy diagnostics uses the same redaction.
 
@@ -257,6 +257,25 @@ Local translation models are stored in `%APPDATA%\Cueaxis\models\translation`. T
 In Settings, **Copy diagnostics** omits API keys, paths and subtitle text. **Show error log in folder** reveals the actual log location, including portable mode. If no error log exists, it opens the folder without creating an empty log. Review raw logs for private paths or content before sharing them.
 
 API keys use OS-level safe storage where available (see the Linux keyring warning above), and the config must never be committed or bundled. Job history is optional (toggle in Settings) and capped at 200 entries.
+
+### Privacy: anonymous usage statistics
+
+With **Send anonymous usage statistics** on (the default), the first successful update check each UTC day sends these fields to the project's update server, the same list the settings screen shows:
+
+- the app version, the UI language and the install ID: a random number made on this PC, not tied to your name, account or hardware
+- the graphics card class (NVIDIA, AMD, Intel, none); for NVIDIA its memory rounded down to a step (such as 6 or 8 GB) and its generation (such as Ada for the 40 series, Blackwell for the 50 series)
+- the speech model in use, the translation method (local, DeepL, OpenAI, Gemini, Claude, custom, MyMemory, none) and the local translation model
+- since the last check: jobs started, jobs that succeeded, failures per short error code, and for a local translation model that failed to load, which model it was
+- first-use steps: downloads of a speech model, the NVIDIA acceleration pack and a local translation model, each as succeeded or a short failure code
+- for each transcription (up to 20 a day): the model it used, the device (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range and the seconds it took per second of audio
+- for each translation (up to 20 a day): the translation method (for local translation also its model), the subtitle line count range and the seconds per line
+- how often the time estimate was within 10, 25 or 50 % or further off
+
+Never sent: file names, folder paths, audio or subtitle content, API keys, prompts, cloud model names, the exact graphics card model, or your IP address as such. The server sees the address only to limit how often one network can send, keeps just a keyed hash of it for that, and deletes it after two days.
+
+To turn it off, clear **Send anonymous usage statistics** in **Settings → Updates & privacy**. Update checks keep working, straight from GitHub without an ID.
+
+Online translation engines you pick (DeepL, OpenAI, Gemini, Claude, MyMemory or a custom provider) receive the subtitle text directly from your PC, under that service's own terms and privacy policy; it does not pass through the project's server. The local translator sends nothing.
 
 ### Portable data layout
 
