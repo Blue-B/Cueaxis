@@ -168,6 +168,15 @@ function runLogLocalizationTests() {
   }
   assert.strictEqual(context._classifyLog('Translation failed: "a.srt"').id, 'error');
   assert.strictEqual(context._classifyLog('Stopped by user "a.mkv"').id, 'stop');
+  // A failure whose reason says the model stopped (LOCAL_MODEL_CRASH) is a failed line in every language.
+  const locales = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  for (const [lang, d] of Object.entries(locales)) {
+    for (const line of [
+      `${d.translationFailed}${d.errorLocalModelCrash}`,
+      `[1/1] ${d.errorFailed}: a.mp4 - ${d.errorLocalModelCrash}`,
+    ])
+      assert.strictEqual(context._classifyLog(line).id, 'error', `${lang}: ${line}`);
+  }
   assert.strictEqual(context._classifyLog('Extraction stage finished (success: 1, failed: 0)').id, 'success');
   assert.strictEqual(context._classifyLog('Extraction stage finished (success: 0, failed: 1)').id, 'error');
   // Only runs of transcript lines (and of "name 40%" download steps) fold; status lines always stay visible.

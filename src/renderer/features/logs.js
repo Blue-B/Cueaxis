@@ -143,11 +143,11 @@ function sleep(ms) {
 // Log output: timestamp + icon + category color + consecutive group collapse.
 // Classifies each line by message text and renders <div class="log-line">.
 // ---------------------------------------------------------------------------
-// Order matters: 'stop' must be checked before 'process' (“처리 중지”
-// contains the word “처리” which would otherwise match the process rule).
+// Order matters: 'error' comes first (a failure's reason can say the model stopped), and 'stop' must be checked
+// before 'process' (“처리 중지” contains the word “처리” which would otherwise match the process rule).
 const _LOG_CATS = [
+  { id: 'error', icon: '✗', re: /(실패|fail|error|エラー|失敗|失败|错误|błąd|nieuda)/i },
   { id: 'stop', icon: '■', re: /(중지|stopp|stopped by user|停止|中止|中断|zatrzym)/i },
-  { id: 'error', icon: '✗', re: /(실패|fail|error|エラー|失败|错误|błąd|nieuda)/i },
   { id: 'skip', icon: '»', re: /(스킵|건너뜀|건너뛰|skip|スキップ|跳过|忽略|pomiń|pominięt)/i },
   { id: 'success', icon: '✓', re: /(완료|complete|finished|完了|完成|zakończon|^Smoke tests passed)/i },
   {
