@@ -1116,6 +1116,76 @@ function describeError(errorMessage) {
   return { text, detail: raw };
 }
 
+// The short code a failed file is counted under in the anonymous statistics (usage-stats.js keeps only these shapes).
+// Only these fixed codes, an errno code or an HTTP status are passed on, never text from the message (a file name, a
+// subtitle line); anything else is 'unknown'. First match wins: specific causes before the general ones.
+const JOB_FAILURE_CODES = [
+  [/\b(?:EPERM|EACCES)\b[^\n]*\bmkdtemp\b/, 'WORKDIR_BLOCKED'],
+  [/Not enough disk space/, 'DISK_SPACE'],
+  [/LOCAL_MODEL_INTEGRITY/, 'MODEL_INTEGRITY'],
+  [/LOCAL_MODEL_LOAD/, 'LOCAL_MODEL_LOAD'],
+  [/LOCAL_UNSUPPORTED_LANGUAGE/, 'LOCAL_LANGUAGE'],
+  [/LOCAL_TIMEOUT/, 'LOCAL_TIMEOUT'],
+  [/LOCAL_TEXT_TOO_LONG/, 'LOCAL_TEXT_TOO_LONG'],
+  [/LOCAL_UNTRANSLATED/, 'LOCAL_UNTRANSLATED'],
+  [/NO_DIALOGUE/, 'DIALOGUE_MISSING'],
+  [/NO_SPEECH/, 'SPEECH_MISSING'],
+  [/SRT_ENCODING/, 'SRT_ENCODING'],
+  [/AUTH_FAILED/, 'AUTH_FAILED'],
+  [/ENGINE_REJECTED/, 'ENGINE_REJECTED'],
+  [/NETWORK_OFFLINE/, 'NETWORK_OFFLINE'],
+  [/MyMemory daily quota exceeded/, 'MYMEMORY_QUOTA'],
+  [/API_QUOTA_EXCEEDED|\b429\b|quota exceeded|Too Many Requests/i, 'QUOTA_EXCEEDED'],
+  [/TRANSLATION_PASSTHROUGH/, 'PASS_THROUGH'],
+  [/EMPTY_TRANSLATION|empty translation|Empty (?:context-aware translation )?response/i, 'EMPTY_TRANSLATION'],
+  [/(?:API key|model|base URL) is not configured|Unknown translation (?:provider|method)/, 'ENGINE_CONFIG'],
+  [/does not support the target language/, 'TARGET_LANGUAGE'],
+  [/Context-aware response line count mismatch|Invalid context-aware translation response/, 'BAD_RESPONSE'],
+  [/MyMemory returned/, 'MYMEMORY_ERROR'],
+  [/Unknown model id/, 'MODEL_UNKNOWN'],
+  [/Cohere Transcribe does not support this language/, 'COHERE_LANGUAGE'],
+  [/is currently available on Windows only/, 'WINDOWS_ONLY'],
+  [/Cohere Transcribe failed/, 'COHERE_FAILED'],
+  [/Faster-Whisper failed/, 'FWXXL_FAILED'],
+  [/(?:CrispASR|engine|7z) extraction failed/, 'ENGINE_EXTRACT'],
+  [/GPU memory shortage/, 'GPU_MEMORY'],
+  [/out of memory|ENOMEM|allocation failed|bad_alloc/i, 'OUT_OF_MEMORY'],
+  [/Process terminated abnormally/, 'PROCESS_CRASH'],
+  [/libgomp\.so\.1/, 'LIBGOMP_MISSING'],
+  [/whisper-cli[^\n]*is missing from/, 'WHISPER_MISSING'],
+  [/whisper-cli[^\n]*(?:could not be launched|code 127)/, 'WHISPER_BLOCKED'],
+  [/CPU build is available/, 'DLL_CPU_FALLBACK'],
+  [/DLL entry point not found|0xC0000139/, 'DLL_ENTRY_POINT'],
+  [/Required DLL not found|0xC0000135/, 'DLL_MISSING'],
+  [/Whisper processing failed|Whisper extraction failed/, 'WHISPER_FAILED'],
+  [/\bError code: -?\d+/, 'WHISPER_EXIT'],
+  [/incomplete\/truncated SRT/, 'SRT_TRUNCATED'],
+  [/Segment \d+ (?:split timeout|creation failed)|second VAD failed|not a WAV file|WAV is not 16 kHz/, 'AUDIO_SPLIT'],
+  [/ffmpeg not found/, 'FFMPEG_MISSING'],
+  [/Audio conversion failed|ffmpeg/i, 'FFMPEG_FAILED'],
+  [/Model not found/, 'MODEL_MISSING'],
+  [/SRT file path missing/, 'SRT_PATH_MISSING'],
+  [/Invalid output (?:directory|policy)/, 'OUTPUT_INVALID'],
+  [/Invalid subtitle path|Invalid target language code/, 'INVALID_REQUEST'],
+  [/unsupported format/, 'FORMAT_UNSUPPORTED'],
+  [/Failed to load model|model load|invalid model/i, 'MODEL_LOAD'],
+  [/timeout of \d+ms exceeded|ETIMEDOUT|ECONNABORTED/, 'NETWORK_TIMEOUT'],
+  [
+    /\b(?:ENOENT|EPERM|EACCES|ENOSPC|EBUSY|EEXIST|EROFS|EMFILE|ENFILE|ENAMETOOLONG|EINVAL|EISDIR|ENOTDIR|ENOTEMPTY|EXDEV|EPIPE|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN)\b/,
+  ],
+  [/no such file|File not found|does not exist/i, 'FILE_MISSING'],
+  [/(?:status code|HTTP|returned status) (\d{3})\b/],
+];
+
+function jobFailureCode(errorMessage) {
+  const message = String(errorMessage || '');
+  for (const [re, code] of JOB_FAILURE_CODES) {
+    const match = re.exec(message);
+    if (match) return code || match[1] || match[0];
+  }
+  return 'unknown';
+}
+
 function localizeLog(text) {
   if (!text) return text;
   const rules = [

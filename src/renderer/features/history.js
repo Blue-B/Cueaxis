@@ -117,10 +117,7 @@ function recordJobForStats(file, errorMsg) {
   if (!['completed', 'error'].includes(file.status)) return;
   file._statsRecorded = true;
   const ok = file.status === 'completed';
-  const code = ok
-    ? ''
-    : (/\b(E[A-Z]{3,}|ERR_[A-Z_]+|[A-Z_]{4,}_[A-Z_]{3,}|\d{3})\b/.exec(String(errorMsg || file.lastError || '')) ||
-        [])[1] || 'unknown';
+  const code = ok ? '' : jobFailureCode(errorMsg || file.lastError);
   window.electronAPI
     .recordJobResult({ ok, code, seconds: file._startedAt ? (Date.now() - file._startedAt) / 1000 : 0 })
     .catch(() => {});
