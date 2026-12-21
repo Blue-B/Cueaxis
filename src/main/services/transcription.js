@@ -2484,6 +2484,8 @@ function parseWhisperProgress(text) {
 
 // The time-left estimate of the file being transcribed (null with the setting off). See time-left.js.
 let extractionTimeLeft = null;
+// { model, audioSec, started } of a Whisper run on the CPU, whose speed is kept when the file is done (cohere-speed.js).
+let whisperCpuRun = null;
 
 // 추출 전체 진행률(0~100)을 렌더러로 전송. 렌더러가 추출 구간 범위(0..max)로 매핑.
 // timeLeftMs: the estimate to show; by default it comes from the bar itself (the sync engine).
@@ -4023,6 +4025,16 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
         return reject(new Error('Stopped by user'));
       }
 
+      // Whisper on the CPU reports progress in steps of about 12 % and stalled at 50 % for 15 to 34 s, so its time
+      // left counts down from the speed of this model's earlier CPU runs on this device (none on the first run).
+      if (chosenDevice === 'cpu' && mediaDurationSec > 0) {
+        whisperCpuRun = { model, audioSec: mediaDurationSec, started: Date.now() };
+        if (cohereSpeed.isMeasured(app.getPath('userData'), model, false)) {
+          const speed = cohereSpeed.expectedSpeed(app.getPath('userData'), model, false);
+          extractionTimeLeft?.fromSpeed(mediaDurationSec * 1000 * speed);
+        }
+      }
+
       // 분할 처리가 필요하면 각 세그먼트 처리 후 합치기
       if (useSegmentedProcessing) {
         try {
@@ -4532,8 +4544,13 @@ async function extractSingleFile(filePath, model, language, device, srtOutputOve
   extractionsRunning++;
   const settings = translator.loadApiKeys();
   extractionTimeLeft = settings.showTimeLeft !== false ? new TimeLeft('transcription') : null;
+  whisperCpuRun = null;
   try {
     const srtPath = await extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride);
+    if (whisperCpuRun && !isUserStopped) {
+      const { model: cpuModel, audioSec, started } = whisperCpuRun;
+      cohereSpeed.recordRun(app.getPath('userData'), cpuModel, false, audioSec, (Date.now() - started) / 1000);
+    }
     recordAccuracy(extractionTimeLeft, {
       userDataDir: app.getPath('userData'),
       statsOn: settings.usageStats !== false,
@@ -4543,6 +4560,7 @@ async function extractSingleFile(filePath, model, language, device, srtOutputOve
   } finally {
     extractionsRunning--;
     extractionTimeLeft = null;
+    whisperCpuRun = null;
   }
 }
 

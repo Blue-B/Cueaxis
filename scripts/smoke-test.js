@@ -5020,7 +5020,10 @@ async function runSegmentedStopAndLanguage() {
       let standardPath = false;
       let sandbox = null;
       sandbox = sandboxMainFunction('extractSingleFileOnce', {
-        app: { isPackaged: false },
+        app: { isPackaged: false, getPath: () => root },
+        cohereSpeed: require('../src/main/services/cohere-speed'),
+        extractionTimeLeft: null,
+        whisperCpuRun: null,
         process,
         SOURCE_ROOT: root,
         WHISPER_CLI_NAME: 'whisper-cli',

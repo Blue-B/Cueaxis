@@ -5,6 +5,7 @@
 // integrated one (issue #89: the bar reached its cap after a fifth of the run and stood still). The speed of finished
 // runs is therefore kept in <userData>/cohere-speed.json and used for the next estimate:
 //   { "<model id>:<gpu|cpu>": [work seconds per audio second of the most recent runs, oldest first] }
+// Whisper models on the CPU are kept here too ("base:cpu"), for their time left (transcription.js).
 const fs = require('fs');
 const path = require('path');
 const { writeFileAtomic } = require('./file-safety');

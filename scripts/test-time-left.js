@@ -83,6 +83,17 @@ function run() {
   t.whisper(10, 0, 1, 140 * s);
   assert.deepStrictEqual(t.decoded, { share: 0, ms: 0, steps: 0 });
 
+  // Whisper on the CPU: from this device's measured speed, shown from the start and only counting down; Whisper's
+  // stalls and its 100 % (the after-steps are in the measured speed) do not move it.
+  t = new TimeLeft('transcription');
+  assert.strictEqual(t.fromSpeed(120 * s, 10 * s), 120 * s);
+  assert.strictEqual(t.whisper(12, 0, 1, 25 * s), 105 * s);
+  assert.strictEqual(t.whisper(50, 0, 1, 40 * s), 90 * s, 'not the progress rate (50 % in 15 s)');
+  assert.strictEqual(t.whisper(50, 0, 1, 74 * s), 56 * s, 'a 34 s stall');
+  assert.strictEqual(t.whisper(100, 0, 1, 120 * s), 10 * s, 'Whisper at 100 %: the after-steps are counted down');
+  assert.strictEqual(t.whisper(100, 0, 1, 131 * s), 0, 'ran out: the text shows nothing');
+  assert.match(t.finish(126 * s).line, /estimated 2m00s, took 1m56s \(3 %\)/);
+
   // Translation: from the first batch done (the first request also opens the connection), after 2 more and 10 s.
   t = new TimeLeft('translation');
   t.progress(0, 0);
@@ -130,7 +141,7 @@ function run() {
   assert.strictEqual(counted.length, 1);
   assert.strictEqual(counted[0][0], 'dir');
 
-  // The text: whole minutes from 1.5 minutes, then "less than a minute", "almost done" in the last 15 s.
+  // The text: whole minutes from 1 minute, then "less than a minute", "almost done" in the last 15 s.
   const source = fs.readFileSync(path.join(__dirname, '../src/renderer/features/progress.js'), 'utf8');
   const start = source.indexOf('function timeLeftText(');
   const end = source.indexOf('\n}\n', start) + 2;
@@ -140,12 +151,15 @@ function run() {
   assert.strictEqual(timeLeftText(0, en), '', 'the estimate ran out: nothing');
   assert.strictEqual(timeLeftText(15 * s, en), 'Almost done');
   assert.strictEqual(timeLeftText(16 * s, en), 'Less than a minute left');
-  assert.strictEqual(timeLeftText(89 * s, en), 'Less than a minute left');
+  assert.strictEqual(timeLeftText(59 * s, en), 'Less than a minute left');
+  assert.strictEqual(timeLeftText(60 * s, en), 'About 1 min left');
+  assert.strictEqual(timeLeftText(89 * s, en), 'About 1 min left', 'it said less than a minute with 108 s left');
   assert.strictEqual(timeLeftText(90 * s, en), 'About 2 min left');
   assert.strictEqual(timeLeftText(6 * min + 29 * s, en), 'About 6 min left');
   assert.strictEqual(timeLeftText(6 * min + 30 * s, en), 'About 7 min left');
   for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
     for (const ms of [1, 60 * s, 10 * min]) assert.ok(timeLeftText(ms, I18N[lang]), `${lang} ${ms}`);
+    assert.ok(/1/.test(timeLeftText(89 * s, I18N[lang])), `${lang}: about 1 min`);
     assert.ok(I18N[lang].showTimeLeftLabel && I18N[lang].showTimeLeftDesc, lang);
   }
   console.log('time left tests passed');

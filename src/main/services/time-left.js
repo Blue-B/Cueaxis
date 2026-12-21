@@ -45,6 +45,7 @@ class TimeLeft {
     this.endsAt = null; // the shown estimate, as the time it expects the phase to end
     this.revisedAt = 0;
     this.first = null; // { ms, at } of the first shown estimate
+    this.speedBased = false; // set by fromSpeed(): Whisper's progress no longer moves the estimate
     this.whisperRun = null; // { from, to, firstPercent, firstAt } of the Whisper run being decoded
     // The file share decoded by the finished Whisper runs and the time it took; the progress steps of all runs.
     this.decoded = { share: 0, ms: 0, steps: 0 };
@@ -53,6 +54,7 @@ class TimeLeft {
   // Whisper's own progress: `percent` (0..100) of the part [from, to] (shares of the file's audio; a file longer than
   // 31 min is decoded in parts). Returns the ms left to show, or null while there is no basis.
   whisper(percent, from = 0, to = 1, now = Date.now()) {
+    if (this.speedBased) return this.shown(now);
     const run = this.whisperRun;
     if (!run || from !== run.from || percent < run.percent) {
       if (run && from > run.from) {
@@ -98,6 +100,13 @@ class TimeLeft {
     const rate = elapsedMs > 0 ? (fraction - this.start.fraction) / elapsedMs : 0;
     const ready = rate > 0 && BASIS[this.phase]({ fraction, steps: this.steps, elapsedMs });
     return ready ? this.offer((1 - fraction) / rate, now) : this.shown(now);
+  }
+
+  // The whole phase is expected to take `expectedMs` from now, from the speed measured in this device's earlier runs
+  // (Whisper on the CPU, whose progress is too coarse to estimate from). From then on the estimate only counts down.
+  fromSpeed(expectedMs, now = Date.now()) {
+    this.speedBased = true;
+    return this.offer(expectedMs, now);
   }
 
   // A new estimate of the ms left (also used directly where the time comes from a measured speed, not from progress).
