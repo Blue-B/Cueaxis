@@ -122,9 +122,20 @@ const DOWNLOAD_CAUSES = [
   [/timeout of \d+ms exceeded/, 'NETWORK_TIMEOUT'],
 ];
 
+// The only words of a download error message kept as its code, besides a 3-digit HTTP status: the errno names the app
+// knows (logs.js JOB_FAILURE_CODES, the network codes), the NVIDIA pack's PACK_* failures (index.js builds them from
+// cuda-pack.js reasons and states) and the codes of DOWNLOAD_CAUSES.
+const DOWNLOAD_CODES = new Set([
+  ...'ENOENT EPERM EACCES ENOSPC EBUSY EEXIST EROFS EMFILE ENFILE ENAMETOOLONG EINVAL EISDIR ENOTDIR'.split(' '),
+  ...'ENOTEMPTY EXDEV EPIPE ECONNRESET ECONNREFUSED ECONNABORTED ETIMEDOUT ENOTFOUND ENETUNREACH'.split(' '),
+  ...'EAI_AGAIN ENOMEM'.split(' '),
+  ...'FAILED DISK_SPACE NOT_FOUND NETWORK APP_DRIVE BYTES READONLY UNSAFE'.split(' ').map((reason) => `PACK_${reason}`),
+  ...DOWNLOAD_CAUSES.map(([, code]) => code),
+]);
+
 // One finished download of a first-run step (sm, np, lm): ok without an error, else the code of a known cause, else
-// the first word of the error message that has a failure code shape (unknown when none has). Only the part before any
-// quote or slash is read, so a folder name in a path cannot be taken for a code. A cancelled download is not passed
+// the first word of the error message that is in DOWNLOAD_CODES or an HTTP status (unknown when none is), so no other
+// text from a message is counted. Only the part before any quote or slash is read. A cancelled download is not passed
 // here.
 function recordDownload(dir, step, error) {
   const message = String(error || '');
@@ -136,7 +147,7 @@ function recordDownload(dir, step, error) {
       : message
           .split(/['"\\/]/)[0]
           .split(/[^A-Za-z0-9_]+/)
-          .find((word) => word !== 'unknown' && FAILURE_CODE.test(word)) || 'unknown';
+          .find((word) => DOWNLOAD_CODES.has(word) || /^\d{3}$/.test(word)) || 'unknown';
   const key = `${step}-${code}`;
   if (!DOWNLOAD_KEY.test(key)) return;
   updateCounters(dir, (counters) => {

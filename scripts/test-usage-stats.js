@@ -297,6 +297,9 @@ async function run() {
     usage.recordDownload(dir, 'sm', 'GGML large-v3-turbo: HTTP 404');
     usage.recordDownload(dir, 'sm', "ENOSPC: no space left on device, write 'C:\\Users\\me\\EXPORTS\\x'");
     usage.recordDownload(dir, 'sm', "rename 'C:\\Users\\me\\EXPORTS\\x' failed"); // the folder is not a code
+    // A word with a code's shape that is not a known code is not counted either.
+    usage.recordDownload(dir, 'sm', 'EXFILTRATEDNAME is here');
+    usage.recordDownload(dir, 'sm', 'PACK_JOHN_DOE');
     usage.recordDownload(dir, 'np', 'PACK_DISK_SPACE');
     usage.recordDownload(dir, 'lm', new Error('read ECONNRESET'));
     usage.recordDownload(dir, 'lm', null);
@@ -315,7 +318,7 @@ async function run() {
     assert.strictEqual(steps.fields.started, '2');
     assert.strictEqual(
       steps.fields.dl,
-      'sm-ok:1,sm-404:1,sm-ENOSPC:1,sm-unknown:1,np-PACK_DISK_SPACE:1,lm-ECONNRESET:1,lm-ok:1,sm-DISK_SPACE:1,' +
+      'sm-ok:1,sm-404:1,sm-ENOSPC:1,sm-unknown:3,np-PACK_DISK_SPACE:1,lm-ECONNRESET:1,lm-ok:1,sm-DISK_SPACE:1,' +
         'lm-DISK_SPACE:1,sm-MODEL_INTEGRITY:1,lm-MODEL_INTEGRITY:1,lm-NETWORK_TIMEOUT:1'
     );
     assert.strictEqual(steps.fields.ok, '0', 'a started job is not a finished one');
