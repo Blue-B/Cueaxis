@@ -469,6 +469,7 @@
   "errorModelLoad": "Nie udało się wczytać modelu. Ponowne pobranie modelu często pomaga.",
   "errorOutOfMemory": "Zabrakło pamięci. Zamknij inne programy lub użyj mniejszego modelu.",
   "errorGenericFriendly": "Nie udało się przetworzyć tego pliku. Szczegóły poniżej.",
+  "errorWorkdirBlocked": "Windows nie pozwolił Cueaxis utworzyć folderu roboczego w folderze docelowym. Zwykle blokuje to program antywirusowy albo „Dostęp kontrolowany do folderów” w Zabezpieczeniach Windows. Zezwól tam na Cueaxis albo wybierz inny folder przez Folder docelowy → Wybierz folder.",
   "errorDetails": "Szczegóły",
   "runRetry": "Ponów",
   "runRemove": "Usuń z listy",

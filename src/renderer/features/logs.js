@@ -1010,6 +1010,8 @@ function getLocalizedError(errorMessage) {
   if (errorMessage.includes('LOCAL_MODEL_INTEGRITY')) {
     return lang.errorModelIntegrity || errorMessage;
   }
+  // Windows refused the job's working folder (.wst-extract-*) in the output folder: antivirus or Controlled folder access.
+  if (/\b(?:EPERM|EACCES)\b[^\n]*\bmkdtemp\b/.test(errorMessage)) return lang.errorWorkdirBlocked || errorMessage;
   if (errorMessage.includes('NO_DIALOGUE')) return lang.errorNoDialogue || errorMessage;
   if (errorMessage.includes('SRT_ENCODING')) return lang.errorSrtEncoding || errorMessage;
   if (errorMessage.includes('NO_SPEECH')) return lang.errorNoSpeech || errorMessage;

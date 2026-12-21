@@ -4641,6 +4641,12 @@ async function runNoSpeechWritesNoFile() {
         logs.getLocalizedError('NO_SPEECH: no speech was found in this file'),
         I18N[lang].errorNoSpeech
       );
+      // Windows refused the job's working folder in the output folder: its own line, not the generic one.
+      assert.ok(I18N[lang].errorWorkdirBlocked, `${lang}: errorWorkdirBlocked`);
+      assert.strictEqual(
+        logs.getLocalizedError("EPERM: operation not permitted, mkdtemp 'D:\\Videos\\.wst-extract-a1b2c3'"),
+        I18N[lang].errorWorkdirBlocked
+      );
     }
     console.log('[NoSpeech] no speech: no file written, existing file kept, NO_SPEECH explained (ok)');
   } finally {

@@ -509,6 +509,8 @@ const I18N = {
     errorModelLoad: '모델을 불러오지 못했어요. 모델을 다시 받으면 해결되는 경우가 많아요.',
     errorOutOfMemory: '메모리가 부족했어요. 다른 프로그램을 닫거나 더 작은 모델을 써 보세요.',
     errorGenericFriendly: '이 파일을 처리하지 못했어요. 자세한 내용은 아래에서 볼 수 있어요.',
+    errorWorkdirBlocked:
+      "Windows가 저장 폴더에 작업 폴더를 만들지 못하게 막았어요. 보통 백신 프로그램이나 Windows 보안의 '제어된 폴더 액세스' 때문이에요. 거기서 Cueaxis를 허용하거나, 저장 폴더의 '폴더 선택'으로 다른 폴더를 골라 주세요.",
     errorDetails: '자세히 보기',
     runRetry: '다시 시도',
     runRemove: '목록에서 제거',
@@ -1317,6 +1319,8 @@ const I18N = {
     errorModelLoad: "The model couldn't be loaded. Downloading it again often fixes this.",
     errorOutOfMemory: 'Ran out of memory. Close other programs or try a smaller model.',
     errorGenericFriendly: "This file couldn't be processed. Details are below.",
+    errorWorkdirBlocked:
+      "Windows did not let Cueaxis create a working folder in the output folder. This is usually antivirus or Windows Security's “Controlled folder access”. Allow Cueaxis there, or pick another folder with Output folder → Choose folder.",
     errorDetails: 'Details',
     runRetry: 'Retry',
     runRemove: 'Remove from list',
@@ -2135,6 +2139,8 @@ const I18N = {
     errorModelLoad: 'モデルを読み込めませんでした。モデルをもう一度ダウンロードすると直ることが多いです。',
     errorOutOfMemory: 'メモリが足りませんでした。他のアプリを閉じるか、小さいモデルを試してください。',
     errorGenericFriendly: 'このファイルを処理できませんでした。詳細は下で確認できます。',
+    errorWorkdirBlocked:
+      'Windows が保存先フォルダーに作業用フォルダーを作ることを許可しませんでした。多くはウイルス対策ソフトか、Windows セキュリティの「コントロールされたフォルダー アクセス」が原因です。そこで Cueaxis を許可するか、保存先フォルダーの「フォルダーを選択」で別のフォルダーを選んでください。',
     errorDetails: '詳細',
     runRetry: '再試行',
     runRemove: 'リストから削除',
@@ -2926,6 +2932,8 @@ const I18N = {
     errorModelLoad: '无法加载模型。重新下载模型通常可以解决。',
     errorOutOfMemory: '内存不足。请关闭其他程序，或改用更小的模型。',
     errorGenericFriendly: '无法处理此文件。详情见下方。',
+    errorWorkdirBlocked:
+      'Windows 不允许 Cueaxis 在保存文件夹中创建工作文件夹，通常是杀毒软件或 Windows 安全中心的“受控制文件夹的访问权限”所致。请在那里允许 Cueaxis，或通过保存文件夹的“选择文件夹”换一个文件夹。',
     errorDetails: '详情',
     runRetry: '重试',
     runRemove: '从列表移除',
@@ -3734,6 +3742,8 @@ const I18N = {
     errorModelLoad: 'Nie udało się wczytać modelu. Ponowne pobranie modelu często pomaga.',
     errorOutOfMemory: 'Zabrakło pamięci. Zamknij inne programy lub użyj mniejszego modelu.',
     errorGenericFriendly: 'Nie udało się przetworzyć tego pliku. Szczegóły poniżej.',
+    errorWorkdirBlocked:
+      'Windows nie pozwolił Cueaxis utworzyć folderu roboczego w folderze docelowym. Zwykle blokuje to program antywirusowy albo „Dostęp kontrolowany do folderów” w Zabezpieczeniach Windows. Zezwól tam na Cueaxis albo wybierz inny folder przez Folder docelowy → Wybierz folder.',
     errorDetails: 'Szczegóły',
     runRetry: 'Ponów',
     runRemove: 'Usuń z listy',

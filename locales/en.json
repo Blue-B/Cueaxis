@@ -469,6 +469,7 @@
   "errorModelLoad": "The model couldn't be loaded. Downloading it again often fixes this.",
   "errorOutOfMemory": "Ran out of memory. Close other programs or try a smaller model.",
   "errorGenericFriendly": "This file couldn't be processed. Details are below.",
+  "errorWorkdirBlocked": "Windows did not let Cueaxis create a working folder in the output folder. This is usually antivirus or Windows Security's “Controlled folder access”. Allow Cueaxis there, or pick another folder with Output folder → Choose folder.",
   "errorDetails": "Details",
   "runRetry": "Retry",
   "runRemove": "Remove from list",
