@@ -30,6 +30,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **A DeepL Free key without `:fx` only said “Authorization failure” (#94).** The key test and a failed translation now say that a DeepL Free key needs the `:fx` ending.
 - **`npm test` stopped at the model integrity check on Windows (#95)** when the rewritten test file kept its modification time.
 - **`npm ci` said the node-llama-cpp packages of all platforms were installed when npm had removed some.** npm 11 and later remove the other platforms' packages on each of these installs; the ones that are missing afterwards are now reported as a failed install. Release builds use Node 22 with npm 10 and are not affected.
+- **Linux: without the system library `libgomp1`, whisper.cpp did not start and the message only said that whisper-cli could not run and to check the antivirus.** It now names `libgomp1` and the command `sudo apt install libgomp1` (Debian/Ubuntu; other distributions install their GCC OpenMP runtime package). The app does not install it.
 
 Thanks to @ThorstenWessel for the reports #88 to #95.
 
