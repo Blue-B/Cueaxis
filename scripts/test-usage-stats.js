@@ -301,11 +301,22 @@ async function run() {
     usage.recordDownload(dir, 'lm', new Error('read ECONNRESET'));
     usage.recordDownload(dir, 'lm', null);
     usage.recordDownload(dir, 'xx', null);
+    // Known causes without a code word get the code a failed file gets for them (logs.js jobFailureCode).
+    usage.recordDownload(dir, 'sm', 'Not enough disk space: need 1.60 GB, free 0.40 GB');
+    usage.recordDownload(dir, 'lm', new Error('Not enough disk space: need 2.10 GB, free 0.30 GB'));
+    usage.recordDownload(dir, 'sm', 'GGML large-v3-turbo: SHA-256 verification failed');
+    usage.recordDownload(
+      dir,
+      'lm',
+      'LOCAL_MODEL_INTEGRITY: SHA-256 verification failed (mt3-1.8b); the file was removed'
+    );
+    usage.recordDownload(dir, 'lm', 'timeout of 30000ms exceeded');
     const steps = usage.collect(dir, {}, 0, false);
     assert.strictEqual(steps.fields.started, '2');
     assert.strictEqual(
       steps.fields.dl,
-      'sm-ok:1,sm-404:1,sm-ENOSPC:1,sm-unknown:1,np-PACK_DISK_SPACE:1,lm-ECONNRESET:1,lm-ok:1'
+      'sm-ok:1,sm-404:1,sm-ENOSPC:1,sm-unknown:1,np-PACK_DISK_SPACE:1,lm-ECONNRESET:1,lm-ok:1,sm-DISK_SPACE:1,' +
+        'lm-DISK_SPACE:1,sm-MODEL_INTEGRITY:1,lm-MODEL_INTEGRITY:1,lm-NETWORK_TIMEOUT:1'
     );
     assert.strictEqual(steps.fields.ok, '0', 'a started job is not a finished one');
     steps.commit();

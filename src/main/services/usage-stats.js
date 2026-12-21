@@ -115,16 +115,28 @@ function recordJob(dir, { ok, code, localModel, started }) {
   });
 }
 
-// One finished download of a first-run step (sm, np, lm): ok without an error, else the first word of the error
-// message that has a failure code shape (unknown when none has). Only the part before any quote or slash is read, so
-// a folder name in a path cannot be taken for a code. A cancelled download is not passed here.
+// Known download failures without a code word in their message, under the code logs.js jobFailureCode gives them.
+const DOWNLOAD_CAUSES = [
+  [/Not enough disk space/, 'DISK_SPACE'],
+  [/LOCAL_MODEL_INTEGRITY|SHA-256 verification failed/, 'MODEL_INTEGRITY'],
+  [/timeout of \d+ms exceeded/, 'NETWORK_TIMEOUT'],
+];
+
+// One finished download of a first-run step (sm, np, lm): ok without an error, else the code of a known cause, else
+// the first word of the error message that has a failure code shape (unknown when none has). Only the part before any
+// quote or slash is read, so a folder name in a path cannot be taken for a code. A cancelled download is not passed
+// here.
 function recordDownload(dir, step, error) {
-  const code = error
-    ? String(error)
-        .split(/['"\\/]/)[0]
-        .split(/[^A-Za-z0-9_]+/)
-        .find((word) => word !== 'unknown' && FAILURE_CODE.test(word)) || 'unknown'
-    : 'ok';
+  const message = String(error || '');
+  const cause = DOWNLOAD_CAUSES.find(([re]) => re.test(message));
+  const code = !error
+    ? 'ok'
+    : cause
+      ? cause[1]
+      : message
+          .split(/['"\\/]/)[0]
+          .split(/[^A-Za-z0-9_]+/)
+          .find((word) => word !== 'unknown' && FAILURE_CODE.test(word)) || 'unknown';
   const key = `${step}-${code}`;
   if (!DOWNLOAD_KEY.test(key)) return;
   updateCounters(dir, (counters) => {
