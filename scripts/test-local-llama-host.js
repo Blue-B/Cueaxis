@@ -182,6 +182,25 @@ async function runLocalLlamaHostTests() {
       if (savedDevices === undefined) delete process.env.CUDA_VISIBLE_DEVICES;
       else process.env.CUDA_VISIBLE_DEVICES = savedDevices;
     }
+    // A crash exit code once the model ran (the run-info line came) is LOCAL_MODEL_CRASH, not a file that failed to
+    // load; an ordinary exit code after the run keeps LOCAL_MODEL_LOAD.
+    for (const [code, expected] of [
+      [3221226505, /LOCAL_MODEL_CRASH: .*exit code 3221226505/],
+      [4294930435, /LOCAL_MODEL_CRASH: /],
+      [1, /LOCAL_MODEL_LOAD: .*exit code 1\)/],
+    ]) {
+      const ran = client.translateLocalBatch([['hang'], 'ko']);
+      const ranPending = ran.next();
+      await tick();
+      await tick();
+      forks.at(-1).emit('message', {
+        type: 'notify',
+        message: '로컬 번역: 실행 정보 (model=mt3-7b, backend=cuda, gpuLayers=48, workers=1, cues=group4)',
+      });
+      forks.at(-1).emit('exit', code);
+      await assert.rejects(ranPending, expected);
+    }
+    for await (const _item of client.translateLocalBatch([['x'], 'ja'])) break; // a live host again
 
     // Stop while a prompt is stalled: the host is ended after the wait, the job fails at once instead of holding every
     // later job, and the next job gets a new host. Ending it after Stop is not a GPU crash.

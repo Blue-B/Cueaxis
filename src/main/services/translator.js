@@ -233,7 +233,7 @@ function rateLimitWaitMs(error, wait) {
 // Errors that fail every remaining line and target language the same way (a rejected key, no connection, a used-up
 // quota, a local model that cannot load or keeps timing out): the job stops with them instead of repeating them.
 const FATAL_TRANSLATION_ERROR_RE =
-  /\b(?:AUTH_FAILED|NETWORK_OFFLINE|ENGINE_REJECTED|LOCAL_TIMEOUT|LOCAL_MODEL_LOAD|LOCAL_MODEL_INTEGRITY)\b|(?:API key|model|base URL) is not configured|does not support the target language|Unknown model id|Not enough disk space/;
+  /\b(?:AUTH_FAILED|NETWORK_OFFLINE|ENGINE_REJECTED|LOCAL_TIMEOUT|LOCAL_MODEL_LOAD|LOCAL_MODEL_CRASH|LOCAL_MODEL_INTEGRITY)\b|(?:API key|model|base URL) is not configured|does not support the target language|Unknown model id|Not enough disk space/;
 
 // The error to stop with when `error` is fatal (a quota error gets the API_QUOTA_EXCEEDED code), otherwise null.
 function fatalTranslationError(error) {

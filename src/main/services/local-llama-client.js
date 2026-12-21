@@ -45,7 +45,8 @@ function reviveError(data) {
 }
 
 // One host process at a time, started on first use. When it dies, its open requests fail with LOCAL_MODEL_LOAD
-// (shown as "the model could not be loaded") and the next request starts a new one.
+// (shown as "the model could not be loaded"), or LOCAL_MODEL_CRASH when it crashed after the model ran, and the next
+// request starts a new one.
 // abortKillMs: a prompt stalled in the GPU driver does not see Stop, so a host whose batch has not settled this long
 // after Stop is ended; otherwise the stopped job, and every job queued behind it, would wait for that prompt.
 function createLlamaHostClient({
@@ -83,7 +84,12 @@ function createLlamaHostClient({
       endedAfterStop: false,
     };
     current.process.on('message', (message) => {
-      if (message.type === 'notify') return onNotify(message.message);
+      if (message.type === 'notify') {
+        // The run-info line (local-translator.js translateLocalBatch) comes once the model is loaded and translating.
+        if (/\bmodel=\S+, backend=/.test(message.message)) current.modelRan = true;
+        return onNotify(message.message);
+      }
+      if (message.value?.item) current.modelRan = true;
       if (message.type === 'binding-test') return relayBindingTest(current, message);
       const request = current.pending.get(message.id);
       if (!request) return;
@@ -92,8 +98,13 @@ function createLlamaHostClient({
       else request.resolve(message.value);
     });
     current.process.on('exit', (code) => {
+      // A crash exit code (an NTSTATUS such as 0xC0000409, or negative) after the model ran: the model file loaded fine,
+      // it is the run on this PC that failed, so downloading it again would not help.
+      const crashed = current.modelRan && !current.endedAfterStop && (code >= 0x80000000 || code < 0);
       current.exitError = new Error(
-        `LOCAL_MODEL_LOAD: the local translation process stopped unexpectedly (exit code ${code})`
+        crashed
+          ? `LOCAL_MODEL_CRASH: the local translation process stopped while translating (exit code ${code})`
+          : `LOCAL_MODEL_LOAD: the local translation process stopped unexpectedly (exit code ${code})`
       );
       if (host === current) host = null;
       clearTimeout(current.abortTimer);
@@ -152,6 +163,7 @@ function createLlamaHostClient({
     }
     const gpuModel = args[2] !== 'cpu' && typeof modelId === 'string' ? modelId : null;
     target.openBatches++;
+    target.modelRan = false; // this batch may load another model first
     if (gpuModel) target.gpuBatchModels.push(gpuModel);
     let batch = null;
     let done = false;

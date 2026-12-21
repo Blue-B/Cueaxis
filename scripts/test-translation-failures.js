@@ -565,6 +565,17 @@ async function runFailureReasonsReachTheUser(dir) {
       'All target languages failed: ko, en (ko: EMPTY_TRANSLATION: Missing translated dialogue)',
     ])
       assert.strictEqual(logs.getLocalizedError(raw), I18N[lang].errorEmptyTranslation, `${lang}: ${raw}`);
+    // A local model that crashed after it ran is not told to download again; a model that did not load still is.
+    for (const raw of [
+      'LOCAL_MODEL_CRASH: the local translation process stopped while translating (exit code 3221226505)',
+      'All target languages failed: ko, en (ko: LOCAL_MODEL_CRASH: the local translation process stopped)',
+    ])
+      assert.strictEqual(logs.getLocalizedError(raw), I18N[lang].errorLocalModelCrash, `${lang}: ${raw}`);
+    assert.strictEqual(
+      logs.getLocalizedError('LOCAL_MODEL_LOAD: the local translation process stopped unexpectedly (exit code 1)'),
+      I18N[lang].errorModelLoad
+    );
+    assert.notStrictEqual(I18N[lang].errorLocalModelCrash, I18N[lang].errorModelLoad);
     assert.match(I18N[lang].translationLangsSucceeded, /\{done\}/);
   }
   fs.rmSync(input);

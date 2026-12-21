@@ -470,6 +470,7 @@
   "errorOutOfMemory": "메모리가 부족했어요. 다른 프로그램을 닫거나 더 작은 모델을 써 보세요.",
   "errorGenericFriendly": "이 파일을 처리하지 못했어요. 자세한 내용은 아래에서 볼 수 있어요.",
   "errorWorkdirBlocked": "Windows가 저장 폴더에 작업 폴더를 만들지 못하게 막았어요. 보통 백신 프로그램이나 Windows 보안의 '제어된 폴더 액세스' 때문이에요. 거기서 Cueaxis를 허용하거나, 저장 폴더의 '폴더 선택'으로 다른 폴더를 골라 주세요.",
+  "errorLocalModelCrash": "로컬 번역 모델이 이 PC에서 실행되다가 멈췄어요. 모델 파일은 문제가 없어서 다시 받아도 해결되지 않아요. '지금 쓰는 모델'에서 더 작은 모델을 고르거나, 장치를 GPU와 CPU 중 다른 쪽으로 바꿔 보세요.",
   "errorDetails": "자세히 보기",
   "runRetry": "다시 시도",
   "runRemove": "목록에서 제거",

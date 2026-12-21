@@ -470,6 +470,7 @@
   "errorOutOfMemory": "内存不足。请关闭其他程序，或改用更小的模型。",
   "errorGenericFriendly": "无法处理此文件。详情见下方。",
   "errorWorkdirBlocked": "Windows 不允许 Cueaxis 在保存文件夹中创建工作文件夹，通常是杀毒软件或 Windows 安全中心的“受控制文件夹的访问权限”所致。请在那里允许 Cueaxis，或通过保存文件夹的“选择文件夹”换一个文件夹。",
+  "errorLocalModelCrash": "本地翻译模型在此电脑上运行时停止了。模型文件本身没有问题，重新下载也无法解决。请在“当前模型”中选择更小的模型，或将设备在 GPU 和 CPU 之间切换。",
   "errorDetails": "详情",
   "runRetry": "重试",
   "runRemove": "从列表移除",

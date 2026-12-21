@@ -19,6 +19,10 @@ function runJobFailureCodes(dir) {
     ['Not enough disk space: need 1.6 GB, free 0.4 GB', 'DISK_SPACE'],
     ['LOCAL_MODEL_INTEGRITY: SHA-256 verification failed (mt3-7b); the file was removed', 'MODEL_INTEGRITY'],
     ['LOCAL_MODEL_LOAD: GPU (x) and CPU (y) could not load the model', 'LOCAL_MODEL_LOAD'],
+    [
+      'LOCAL_MODEL_CRASH: the local translation process stopped while translating (exit code 3221226505)',
+      'LOCAL_MODEL_CRASH',
+    ],
     ['LOCAL_UNSUPPORTED_LANGUAGE: ko, en', 'LOCAL_LANGUAGE'],
     ['LOCAL_TIMEOUT: 3 cues in a row timed out twice', 'LOCAL_TIMEOUT'],
     ['NO_DIALOGUE: every subtitle line is a held or repeated vocal sound', 'DIALOGUE_MISSING'],

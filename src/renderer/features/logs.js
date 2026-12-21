@@ -1012,6 +1012,8 @@ function getLocalizedError(errorMessage) {
   }
   // Windows refused the job's working folder (.wst-extract-*) in the output folder: antivirus or Controlled folder access.
   if (/\b(?:EPERM|EACCES)\b[^\n]*\bmkdtemp\b/.test(errorMessage)) return lang.errorWorkdirBlocked || errorMessage;
+  // The local translator crashed after its model ran: the file is fine, so not the re-download advice of errorModelLoad.
+  if (errorMessage.includes('LOCAL_MODEL_CRASH')) return lang.errorLocalModelCrash || errorMessage;
   if (errorMessage.includes('NO_DIALOGUE')) return lang.errorNoDialogue || errorMessage;
   if (errorMessage.includes('SRT_ENCODING')) return lang.errorSrtEncoding || errorMessage;
   if (errorMessage.includes('NO_SPEECH')) return lang.errorNoSpeech || errorMessage;
@@ -1125,6 +1127,7 @@ const JOB_FAILURE_CODES = [
   [/\b(?:EPERM|EACCES)\b[^\n]*\bmkdtemp\b/, 'WORKDIR_BLOCKED'],
   [/Not enough disk space/, 'DISK_SPACE'],
   [/LOCAL_MODEL_INTEGRITY/, 'MODEL_INTEGRITY'],
+  [/LOCAL_MODEL_CRASH/, 'LOCAL_MODEL_CRASH'],
   [/LOCAL_MODEL_LOAD/, 'LOCAL_MODEL_LOAD'],
   [/LOCAL_UNSUPPORTED_LANGUAGE/, 'LOCAL_LANGUAGE'],
   [/LOCAL_TIMEOUT/, 'LOCAL_TIMEOUT'],
