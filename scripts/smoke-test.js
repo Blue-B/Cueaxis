@@ -4461,6 +4461,7 @@ async function runCohereProgressKeepsMoving() {
   const audioSec = 3600;
   const TICK_MS = 1500;
   const { run: extractionTimeoutMs } = sandboxMainFunction('extractionTimeoutMs', {});
+  const { run: cohereDoubtsLanguage } = sandboxMainFunction('cohereDoubtsLanguage', {});
   let clock = 1_000_000;
   // Starts one job with a fake engine. The test moves the clock, fires the progress timer and ends the engine.
   const start = async (device = 'gpu', durationSec = audioSec, language = 'en') => {
@@ -4469,7 +4470,11 @@ async function runCohereProgressKeepsMoving() {
     const timeLimits = []; // hours, one per engine run
     const engines = [];
     const sent = [];
+    const samples = []; // the pieces of each language check
     const sandbox = sandboxMainFunction('runCohereExtraction', {
+      cohereDoubtsLanguage,
+      LANGUAGE_CHECK_MIN_SEC: 240,
+      writeCompactWav: (_wav, _sample, pieces) => samples.push(pieces),
       Date: { now: () => clock },
       setInterval: (fn, ms) => {
         assert.strictEqual(ms, TICK_MS);
@@ -4491,7 +4496,7 @@ async function runCohereProgressKeepsMoving() {
       getSafeTempDir: () => root,
       srtOutputPathFor: () => path.join(root, 'movie.srt'),
       getMediaDuration: async () => durationSec,
-      buildCrispArgs: (_model, _wav, outBase, _language, useGpu) => [useGpu ? 'gpu' : 'cpu', outBase],
+      buildCrispArgs: (_model, wav, outBase, _language, useGpu) => [useGpu ? 'gpu' : 'cpu', outBase, wav],
       sendToRenderer: (_channel, text) => log.push(text),
       sendExtractionProgress: (percent) => sent.push(percent),
       extractionTimeLeft: null,
@@ -4501,12 +4506,13 @@ async function runCohereProgressKeepsMoving() {
       userVisibleWhisperStderr: (text) => text,
       wordsToCues: () => [],
       cuesToSrt: () => '',
-      spawn: (_exe, [deviceArg, outBase]) => {
+      process: { env: { PATH: 'x' } },
+      spawn: (_exe, [deviceArg, outBase, wav], options) => {
         const proc = new EventEmitter();
         proc.stderr = new EventEmitter();
         proc.stdout = new EventEmitter();
         proc.pid = 4242;
-        engines.push({ proc, outBase, useGpu: deviceArg === 'gpu' });
+        engines.push({ proc, outBase, useGpu: deviceArg === 'gpu', wav: path.basename(wav), env: { ...options.env } });
         return proc;
       },
     });
@@ -4523,6 +4529,8 @@ async function runCohereProgressKeepsMoving() {
       sent,
       log,
       timeLimits,
+      samples,
+      engines,
       sandbox,
       nextEngine,
       engine: () => engines.at(-1),
@@ -4674,7 +4682,7 @@ async function runCohereProgressKeepsMoving() {
     afterDelete.finish();
     await afterDelete.job;
 
-    // "Auto" and low token confidence: one warning that the language may not be supported; the subtitles are saved.
+    // "Auto" and low token confidence: the job ends with the reason instead of saving nonsense.
     const segment = (words, p, tokens = Array.from({ length: words * 2 }, () => ({ text: 'a', p }))) => ({
       words: Array.from({ length: words }, () => ({ text: 'aa' })),
       tokens,
@@ -4689,16 +4697,54 @@ async function runCohereProgressKeepsMoving() {
       ['no tokens', 'auto', [segment(200, 0, null)], 0],
       ['nothing heard', 'auto', [], 0],
     ]) {
-      const run = await start('gpu', audioSec, language);
+      const run = await start('gpu', 240, language); // too short for a check of its own
       run.finish(0, transcription);
-      assert.strictEqual(await run.job, path.join(root, 'movie.srt'), name);
-      const warnings = run.log.filter((line) => line.startsWith('[Warning]'));
-      assert.strictEqual(warnings.length, warned, name);
-      if (warned) assert.match(warnings[0], /^\[Warning\] "movie\.mp4": the spoken language may be one Cohere/);
-      assert.match(run.log.at(-1), /^SRT saved: /, name);
+      if (warned) await assert.rejects(run.job, /does not seem to support the spoken language/, name);
+      else assert.strictEqual(await run.job, path.join(root, 'movie.srt'), name);
+      assert.strictEqual(run.engines.length, 1, name);
+      assert.strictEqual(run.samples.length, 0, name);
+      assert.ok(!run.log.some((line) => line.startsWith('[Warning]')), name);
     }
+    // Only "Auto" can meet an unknown language, whose repeated nonsense the engine decodes again in one batch.
+    for (const [language, env] of [
+      ['auto', { PATH: 'x', CRISPASR_COHERE_V2_BATCH_BEAM: '1' }],
+      ['en', { PATH: 'x' }],
+    ]) {
+      const run = await start('gpu', 60, language);
+      assert.deepStrictEqual(run.engine().env, env, language);
+      run.finish(0, []);
+      await run.job;
+    }
+    // A longer file: four 20 s pieces are heard first, and an unsupported language never reaches the whole file.
+    const refused = await start('gpu', 241, 'auto');
+    assert.strictEqual(refused.engine().wav, 'language-check.wav');
+    refused.finish(0, [segment(60, 0.7)]);
+    await assert.rejects(refused.job, /does not seem to support the spoken language/);
+    assert.strictEqual(refused.engines.length, 1);
+    assert.deepStrictEqual(refused.sent, [], 'the check moves no progress');
+    // The check falls back to the CPU; the whole file then runs there too, and only that run is measured.
+    const long = await start('auto', audioSec, 'auto');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(long.samples)), [
+      [440000, 1340000, 2240000, 3140000].map((start) => ({ start, end: start + 20000 })),
+    ]);
+    long.finish(1);
+    assert.deepStrictEqual([(await long.nextEngine()).wav, long.engine().useGpu], ['language-check.wav', false]);
+    long.finish(0, [segment(60, 0.95)]);
+    assert.deepStrictEqual([(await long.nextEngine()).wav, long.engine().useGpu], ['movie.wav', false]);
+    long.finish(0, [segment(60, 0.7)]); // the check heard supported speech, the rest was not
+    assert.strictEqual(await long.job, path.join(root, 'movie.srt'), 'a finished long file keeps its subtitles');
+    const lateWarnings = long.log.filter((line) => line.startsWith('[Warning]'));
+    assert.strictEqual(lateWarnings.length, 1);
+    assert.match(lateWarnings[0], /^\[Warning\] "movie\.mp4": the spoken language may be one Cohere/);
+    assert.match(long.log.at(-1), /^SRT saved: /);
+    // Stop during the check.
+    const stoppedCheck = await start('gpu', audioSec, 'auto');
+    stoppedCheck.sandbox.state.stop();
+    stoppedCheck.finish(null);
+    await assert.rejects(stoppedCheck.job, /Stopped by user/);
+    assert.strictEqual(stoppedCheck.engines.length, 1);
     console.log('[CohereProgressKeepsMoving] a slow run keeps moving; only finished runs are measured (ok)');
-    console.log('[CohereAutoLanguage] low confidence on "auto" warns once and keeps the subtitles (ok)');
+    console.log('[CohereAutoLanguage] an unsupported language on "auto" ends the job early with the reason (ok)');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -5428,6 +5474,10 @@ function runToolPathArgsAreAscii() {
   }
   const crispCwd = win.join(cohereRoot, 'engine', 'crispasr-windows-x86_64-vulkan');
   const crispArgs = context.buildCrispArgs('cohere-2', 'C:\\T\\a.wav', 'C:\\T\\out', 'ja', true, crispCwd);
+  // Only "auto" gets the short pieces that keep both languages of a mixed file.
+  assert.ok(!crispArgs.includes('--chunk-seconds'));
+  const autoArgs = context.buildCrispArgs('cohere-2', 'C:\\T\\a.wav', 'C:\\T\\out', 'auto', true, crispCwd);
+  assert.strictEqual(autoArgs[autoArgs.indexOf('--chunk-seconds') + 1], '10');
   const modelArg = crispArgs[crispArgs.indexOf('-m') + 1];
   assert.strictEqual(modelArg, '..\\..\\models\\cohere-transcribe-2-q5_k.gguf');
   assert.strictEqual(win.resolve(crispCwd, modelArg), cohereModel);

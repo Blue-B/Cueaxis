@@ -383,7 +383,7 @@ const I18N = {
     usageStatsSentTranscriptions:
       '음성 인식 작업마다(하루 최대 20개): 실제로 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간(5분 미만, 5~30분, 30~90분, 90분 이상), 오디오 1초를 처리하는 데 걸린 초',
     usageStatsSentTranslations:
-      '번역 작업마다(하루 최대 20개): 번역 방식(이 PC 번역이면 그 모델도), 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초',
+      '번역 작업마다(하루 최대 20개): 번역 방식(이 PC 번역이면 그 모델과 동시에 번역한 묶음 수도), 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초',
     usageStatsSentEstimates: '예상 시간이 실제와 얼마나 맞았는지(10%, 25%, 50% 안, 그 밖) 음성 인식과 번역별 횟수',
     usageStatsNever: '보내지 않는 것: 파일 이름, 경로, 자막, API 키, 클라우드 모델 이름, 프롬프트.',
     usageStatsIpOff:
@@ -679,6 +679,8 @@ const I18N = {
     cohereLangList:
       '한국어, 영어, 일본어, 중국어, 베트남어, 아랍어, 프랑스어, 독일어, 스페인어, 포르투갈어, 이탈리아어, 네덜란드어, 그리스어, 폴란드어',
     errorCohereLanguage: 'Cohere Transcribe 2는 이 언어를 지원하지 않아요. 음성 인식을 Whisper로 바꿔 주세요',
+    errorCohereHeardLanguage:
+      '영상 속 언어가 Cohere Transcribe 2가 지원하지 않는 언어 같아 받아쓰기를 멈췄어요. 음성 인식을 Whisper로 바꿔 다시 시작해 주세요. 지원하는 언어라면 받아쓰기 언어를 직접 골라 주세요',
     wizLater: '나중에 받기',
     wizLaterTitle: '모델 없이 시작할까요?',
     wizLaterSub: '모델이 없으면 자막을 만들 수 없어요. 모델 관리에서 받거나, 처음 자막을 만들 때 받으면 돼요.',
@@ -1232,7 +1234,7 @@ const I18N = {
     usageStatsSentTranscriptions:
       'For each transcription (up to 20 a day): the model it really used, the device that ran it (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range (under 5 min, 5-30, 30-90, 90+) and the seconds it took per second of audio',
     usageStatsSentTranslations:
-      'For each translation (up to 20 a day): the translation method (for local translation also its model), the subtitle line count range (under 100, 100-500, 500-2000, 2000+) and the seconds it took per line',
+      'For each translation (up to 20 a day): the translation method (for local translation also its model and how many groups ran at once), the subtitle line count range (under 100, 100-500, 500-2000, 2000+) and the seconds it took per line',
     usageStatsSentEstimates:
       'How often the time estimate was within 10%, 25%, 50% or further off, for transcription and translation',
     usageStatsNever: 'Never sent: file names, paths, subtitles, API keys, cloud model names or prompts.',
@@ -1530,6 +1532,8 @@ const I18N = {
     cohereLangList:
       'Korean, English, Japanese, Chinese, Vietnamese, Arabic, French, German, Spanish, Portuguese, Italian, Dutch, Greek, Polish',
     errorCohereLanguage: 'Cohere Transcribe 2 does not support this language. Switch speech recognition to Whisper',
+    errorCohereHeardLanguage:
+      'Stopped, because Cohere Transcribe 2 does not seem to support the language spoken here. Switch speech recognition to Whisper and start again. If the language is a supported one, choose it as the transcription language',
     wizLater: 'Download later',
     wizLaterTitle: 'Start without the models?',
     wizLaterSub:
@@ -2092,7 +2096,7 @@ const I18N = {
     usageStatsSentTranscriptions:
       '音声認識の作業ごと(1日最大20件): 実際に使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分(5分未満、5~30分、30~90分、90分以上)、音声1秒あたりの処理秒数',
     usageStatsSentTranslations:
-      '翻訳の作業ごと(1日最大20件): 翻訳方式(ローカル翻訳ならそのモデルも)、字幕の行数の区分(100行未満、100~500、500~2000、2000以上)、1行あたりの秒数',
+      '翻訳の作業ごと(1日最大20件): 翻訳方式(ローカル翻訳ならそのモデルと同時に翻訳したグループ数も)、字幕の行数の区分(100行未満、100~500、500~2000、2000以上)、1行あたりの秒数',
     usageStatsSentEstimates:
       '予想時間が実際とどれだけ合ったか(10%、25%、50% 以内、それ以上)の、音声認識と翻訳ごとの回数',
     usageStatsNever: '送らないもの: ファイル名、パス、字幕、API キー、クラウドモデル名、プロンプト。',
@@ -2389,6 +2393,8 @@ const I18N = {
     cohereLangList:
       '韓国語、英語、日本語、中国語、ベトナム語、アラビア語、フランス語、ドイツ語、スペイン語、ポルトガル語、イタリア語、オランダ語、ギリシャ語、ポーランド語',
     errorCohereLanguage: 'Cohere Transcribe 2 はこの言語に対応していません。音声認識を Whisper に切り替えてください',
+    errorCohereHeardLanguage:
+      '話されている言語に Cohere Transcribe 2 が対応していないようなので、文字起こしを止めました。音声認識を Whisper に切り替えて、もう一度開始してください。対応している言語の場合は、文字起こしの言語を直接選んでください',
     wizLater: 'あとでダウンロード',
     wizLaterTitle: 'モデルなしで始めますか?',
     wizLaterSub: 'モデルがないと字幕は作れません。モデルページから、または最初に字幕を作るときにダウンロードできます。',
@@ -2923,7 +2929,7 @@ const I18N = {
     usageStatsSentTranscriptions:
       '每次语音识别(每天最多 20 次)：实际使用的模型、运行的设备(CUDA、Vulkan、CPU)、所说语言设置、音频时长档位(5 分钟以下、5-30、30-90、90 以上)，以及每秒音频所用的秒数',
     usageStatsSentTranslations:
-      '每次翻译(每天最多 20 次)：翻译方式(本地翻译时还有所用模型)、字幕行数档位(100 行以下、100-500、500-2000、2000 以上)，以及每行所用的秒数',
+      '每次翻译(每天最多 20 次)：翻译方式(本地翻译时还有所用模型和同时翻译的组数)、字幕行数档位(100 行以下、100-500、500-2000、2000 以上)，以及每行所用的秒数',
     usageStatsSentEstimates: '预计时间与实际相符的程度(10%、25%、50% 以内或更多)，按语音识别和翻译分别计数',
     usageStatsNever: '从不发送：文件名、路径、字幕、API 密钥、云端模型名称、提示词。',
     usageStatsIpOff:
@@ -3216,6 +3222,8 @@ const I18N = {
     cohereLangList:
       '韩语、英语、日语、中文、越南语、阿拉伯语、法语、德语、西班牙语、葡萄牙语、意大利语、荷兰语、希腊语、波兰语',
     errorCohereLanguage: 'Cohere Transcribe 2 不支持这种语言。请把语音识别换成 Whisper',
+    errorCohereHeardLanguage:
+      '音频中的语言似乎不受 Cohere Transcribe 2 支持，已停止转写。请把语音识别换成 Whisper 后重新开始。如果是受支持的语言，请直接选择转写语言',
     wizLater: '稍后下载',
     wizLaterTitle: '不下载模型就开始吗?',
     wizLaterSub: '没有模型就无法生成字幕。可以在模型页面下载，或在第一次生成字幕时下载。',
@@ -3768,7 +3776,7 @@ const I18N = {
     usageStatsSentTranscriptions:
       'dla każdej transkrypcji (do 20 dziennie): model faktycznie użyty, urządzenie, które ją wykonało (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku (poniżej 5 min, 5-30, 30-90, 90+) i liczbę sekund pracy na sekundę dźwięku',
     usageStatsSentTranslations:
-      'dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model), przedział liczby linii napisów (poniżej 100, 100-500, 500-2000, 2000+) i liczbę sekund na linię',
+      'dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model i liczbę grup tłumaczonych naraz), przedział liczby linii napisów (poniżej 100, 100-500, 500-2000, 2000+) i liczbę sekund na linię',
     usageStatsSentEstimates:
       'jak często szacowany czas mieścił się w 10%, 25%, 50% lub odbiegał bardziej, osobno dla transkrypcji i tłumaczenia',
     usageStatsNever:
@@ -4069,6 +4077,8 @@ const I18N = {
     cohereLangList:
       'koreański, angielski, japoński, chiński, wietnamski, arabski, francuski, niemiecki, hiszpański, portugalski, włoski, niderlandzki, grecki, polski',
     errorCohereLanguage: 'Cohere Transcribe 2 nie obsługuje tego języka. Zmień rozpoznawanie mowy na Whisper',
+    errorCohereHeardLanguage:
+      'Zatrzymano, bo Cohere Transcribe 2 najwyraźniej nie obsługuje języka tego nagrania. Zmień rozpoznawanie mowy na Whisper i zacznij ponownie. Jeśli język jest obsługiwany, wybierz go jako język transkrypcji',
     wizLater: 'Pobierz później',
     wizLaterTitle: 'Zacząć bez modeli?',
     wizLaterSub:

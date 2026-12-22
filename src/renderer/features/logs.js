@@ -789,6 +789,13 @@ const LOG_FROM_ENGLISH = [
     pl: 'Pominięto porządkowanie napisów (usunęłoby wszystkie wiersze)',
   },
   {
+    re: /^Checking the spoken language\.\.\.$/,
+    ko: '영상 속 언어를 확인하는 중…',
+    ja: '話されている言語を確認中…',
+    zh: '正在确认语音的语言…',
+    pl: 'Sprawdzam język wypowiedzi…',
+  },
+  {
     re: /^Starting Cohere Transcribe 2 \((GPU|CPU)\)$/,
     ko: 'Cohere Transcribe 2로 받아쓰기를 시작해요 ($1)',
     ja: 'Cohere Transcribe 2 で文字起こしを開始します ($1)',
@@ -1146,6 +1153,8 @@ function getLocalizedErrorWithCommands(errorMessage) {
   // Common failures with a plain-language line; the raw text stays in the details and the log.
   if (/Cohere Transcribe does not support this language/.test(errorMessage))
     return lang.errorCohereLanguage || errorMessage;
+  if (/Cohere Transcribe does not seem to support the spoken language/.test(errorMessage))
+    return lang.errorCohereHeardLanguage || errorMessage;
   if (/Audio conversion failed|ffmpeg/i.test(errorMessage)) return lang.errorAudioConvert || errorMessage;
   if (/ENOENT|no such file|File not found|does not exist/i.test(errorMessage)) {
     return lang.errorFileMissing || errorMessage;
@@ -1201,7 +1210,7 @@ const JOB_FAILURE_CODES = [
   [/Context-aware response line count mismatch|Invalid context-aware translation response/, 'BAD_RESPONSE'],
   [/MyMemory returned/, 'MYMEMORY_ERROR'],
   [/Unknown model id/, 'MODEL_UNKNOWN'],
-  [/Cohere Transcribe does not support this language/, 'COHERE_LANGUAGE'],
+  [/Cohere Transcribe does not (?:support this|seem to support the spoken) language/, 'COHERE_LANGUAGE'],
   [/is currently available on Windows only/, 'WINDOWS_ONLY'],
   [/Cohere Transcribe failed/, 'COHERE_FAILED'],
   [/Faster-Whisper failed/, 'FWXXL_FAILED'],

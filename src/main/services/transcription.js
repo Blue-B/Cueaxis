@@ -3898,6 +3898,9 @@ function buildCrispArgs(model, wavPath, outBase, language, useGpu, cwd) {
     ...(useGpu && _vulkanDevice !== null ? ['-dev', String(_vulkanDevice)] : []),
     // No VAD: the engine cuts the audio into 30 s pieces with 3 s overlap itself. The Whisper VAD settings dropped
     // quiet speech this model hears, and the model does not invent text on music or noise the way Whisper does.
+    // A piece is written in one language: where two alternate, 30 s pieces lost 23 of 154 sentences and 10 s pieces 1.
+    // In one language both score the same (12.2 and 12.0 % errors over 56 clips), but a chosen language needs no change.
+    ...(language && language !== 'auto' ? [] : ['--chunk-seconds', '10']),
     // Clean transcripts: fillers out, like human subtitles (verbatim mode scored 2.6 pp worse in English).
     '--transcript-mode',
     'clean',
@@ -3907,6 +3910,24 @@ function buildCrispArgs(model, wavPath, outBase, language, useGpu, cwd) {
     '-np',
   ];
 }
+
+// Speech in a language the model does not know gives nonsense and exit 0; only the token confidence shows it. Means of
+// both models: 0.90 or higher on 39 real recordings and clean clips of the 14 languages; Russian, Thai, Turkish and
+// others 0.55-0.81, Catalan 0.84. Supported speech under noise as loud as the voice can fall below (Dutch 0.78, half of
+// its words wrong), and the nearest unsupported ones can pass (Filipino 0.86-0.88 with the large model).
+function cohereDoubtsLanguage(segments) {
+  const words = segments.reduce((n, segment) => n + (segment?.words?.length || 0), 0);
+  const confidence = segments
+    .flatMap((segment) => segment?.tokens || [])
+    .map((token) => token?.p)
+    .filter(Number.isFinite);
+  const mean = confidence.reduce((sum, p) => sum + p, 0) / confidence.length; // NaN without values: no doubt
+  return words >= 20 && mean < 0.85;
+}
+
+// "Auto" on a file longer than this hears four 20 s pieces spread over it first, so an unsupported language ends the
+// job in seconds instead of after the whole file. A shorter file is transcribed in about the time of that check.
+const LANGUAGE_CHECK_MIN_SEC = 240;
 
 async function runCohereExtraction(model, filePath, wavPath, language, device, srtOutputOverride = null) {
   if (isUserStopped) throw new Error('Stopped by user');
@@ -3930,19 +3951,26 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
   const requested = String(device || 'auto').toLowerCase();
   const attempts = requested === 'cpu' ? [false] : requested === 'auto' ? [true, false] : [true];
 
-  const runOnce = (useGpu) =>
+  // sampleWav: the pieces of the language check; without it the whole file.
+  const runOnce = (useGpu, sampleWav) =>
     new Promise((resolve, reject) => {
       // Auto also tries the GPU build on a PC without a usable GPU, where it runs on the CPU.
-      if (useGpu && durationSec > 0 && _vulkanAvailableCache !== false)
+      if (!sampleWav && useGpu && durationSec > 0 && _vulkanAvailableCache !== false)
         startSpeakerRun(() => detectSpeakerTurnsInWav(wavPath, durationSec));
       const cwd = path.dirname(exePath);
-      const args = buildCrispArgs(model, wavPath, outBase, lang, useGpu, cwd);
-      sendToRenderer('output-update', `Starting Cohere Transcribe 2 (${useGpu ? 'GPU' : 'CPU'})\n`);
+      const args = buildCrispArgs(model, sampleWav || wavPath, outBase, lang, useGpu, cwd);
+      sendToRenderer(
+        'output-update',
+        sampleWav ? 'Checking the spoken language...\n' : `Starting Cohere Transcribe 2 (${useGpu ? 'GPU' : 'CPU'})\n`
+      );
       console.log(`[Cohere] ${exePath} ${args.join(' ')}`);
       const proc = spawn(exePath, args, {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         cwd,
+        // Nonsense in an unknown language often repeats itself, and the engine then decodes that piece again five ways.
+        // All five at once: 71 s became 29 s for 80 s of Ukrainian, and supported languages gave the same text.
+        env: lang === 'auto' ? { ...process.env, CRISPASR_COHERE_V2_BATCH_BEAM: '1' } : process.env,
       });
       currentProcess = proc;
       if (proc?.pid) childProcessIds.add(proc.pid);
@@ -3956,6 +3984,7 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       // Time left only from a speed measured on this device: the default speed can be off by a factor of ten.
       const measured = cohereSpeed.isMeasured(app.getPath('userData'), model, useGpu);
       const ticker = setInterval(() => {
+        if (sampleWav) return;
         const elapsedMs = Date.now() - started;
         const timeLeftMs = measured ? extractionTimeLeft?.offer(expectedMs - elapsedMs) : null;
         sendExtractionProgress(cohereSpeed.progressPercent(elapsedMs, expectedMs), timeLeftMs);
@@ -3986,38 +4015,50 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       });
     });
 
-  try {
-    let finishedRun = null;
-    for (let i = 0; i < attempts.length; i++) {
+  // A device that failed is not tried again, so the whole file runs where the language check worked.
+  const runEngine = async (sampleWav) => {
+    for (;;) {
       try {
-        finishedRun = await runOnce(attempts[i]);
-        break;
+        const finished = await runOnce(attempts[0], sampleWav);
+        return { ...finished, json: JSON.parse(fs.readFileSync(`${outBase}.json`, 'utf8')) };
       } catch (error) {
-        if (isUserStopped || i === attempts.length - 1) throw error;
+        if (isUserStopped || attempts.length === 1) throw error;
+        attempts.shift();
         sendToRenderer('output-update', `GPU run failed (${error.message.split('\n')[0]}). Falling back to CPU...\n`);
       }
     }
-    const json = JSON.parse(fs.readFileSync(`${outBase}.json`, 'utf8'));
+  };
+  const languageError = () =>
+    new Error(
+      'Cohere Transcribe does not seem to support the spoken language. Choose a Whisper model for this file, or choose the spoken language if it is a supported one.'
+    );
+
+  try {
+    const checkFirst = lang === 'auto' && durationSec > LANGUAGE_CHECK_MIN_SEC;
+    if (checkFirst) {
+      const sampleWav = path.join(outputDir, 'language-check.wav');
+      const pieces = [1, 3, 5, 7].map((k) => {
+        const start = (durationSec * 1000 * k) / 8 - 10000;
+        return { start, end: start + 20000 };
+      });
+      writeCompactWav(wavPath, sampleWav, pieces, 500);
+      const { json } = await runEngine(sampleWav);
+      if (cohereDoubtsLanguage(json?.transcription || [])) throw languageError();
+      fs.rmSync(`${outBase}.json`, { force: true });
+    }
+    const finishedRun = await runEngine();
+    const { json } = finishedRun;
     const engineLanguage = String(json?.crispasr?.language || '');
     if (engineLanguage && engineLanguage !== 'auto') detectedLanguage ||= engineLanguage;
+    if (lang === 'auto' && !checkFirst && cohereDoubtsLanguage(json?.transcription || [])) throw languageError();
     const cues = wordsToCues(json?.transcription || []);
     fs.writeFileSync(finalSrtPath, cues.length ? cuesToSrt(cues) : '', 'utf8');
-    if (lang === 'auto') {
-      // Speech in a language the model does not know gives nonsense and exit 0; only the token confidence shows it.
-      // Mean over 60 s clips: 0.895 or higher in supported languages, 0.753 to 0.808 in Russian, Turkish, Thai, Swedish.
-      const segments = json?.transcription || [];
-      const wordCount = segments.reduce((n, segment) => n + (segment?.words?.length || 0), 0);
-      const confidence = segments
-        .flatMap((segment) => segment?.tokens || [])
-        .map((token) => token?.p)
-        .filter(Number.isFinite);
-      const mean = confidence.reduce((sum, p) => sum + p, 0) / confidence.length; // NaN without values: no warning
-      if (wordCount >= 20 && mean < 0.85)
-        sendToRenderer(
-          'output-update',
-          `[Warning] "${path.basename(filePath)}": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose a Whisper model for this file.\n`
-        );
-    }
+    // The check at the start missed it (music or silence there): the whole file is done, so its subtitles are kept.
+    if (checkFirst && cohereDoubtsLanguage(json?.transcription || []))
+      sendToRenderer(
+        'output-update',
+        `[Warning] "${path.basename(filePath)}": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose a Whisper model for this file.\n`
+      );
     // Only a run that produced its subtitles is measured; a stopped or failed one never gets here.
     cohereSpeed.recordRun(app.getPath('userData'), model, finishedRun.useGpu, durationSec, finishedRun.workSec);
     lastRun = { ...lastRun, device: finishedRun.useGpu ? 'vulkan' : 'cpu', audioSec: durationSec }; // Vulkan build
