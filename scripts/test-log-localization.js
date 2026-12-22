@@ -353,6 +353,7 @@ function runLogLocalizationTests() {
     errorTitleOutputFolder: "EPERM: operation not permitted, mkdtemp 'D:\\Videos\\.wst-extract-a1b2c3'",
     errorTitleLocalModelCrash:
       'All target languages failed: en (en: LOCAL_MODEL_CRASH: the local translation process stopped while translating (exit code 3221226505))',
+    errorTitleFileMissing: "ENOENT: no such file or directory, open 'D:\\Videos\\episode 429.srt'",
     errorTitleGeneric: 'Unexpected end of JSON input',
   };
   for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
@@ -372,6 +373,7 @@ function runLogLocalizationTests() {
     );
     assert.ok(!libgomp.text.includes('`') && libgomp.text.includes('sudo apt install libgomp1'), `${lang}: plain text`);
     assert.strictEqual(errors.getLocalizedError(failures.errorTitleEngineStart), libgomp.text);
+    assert.strictEqual(errors.describeError(failures.errorTitleFileMissing).text, I18N[lang].errorFileMissing);
     const unknown = errors.describeError(failures.errorTitleGeneric);
     assert.strictEqual(unknown.withCommands, I18N[lang].errorGenericFriendly);
     assert.strictEqual(unknown.detail, failures.errorTitleGeneric);

@@ -2444,6 +2444,12 @@ function convertToWav(inputPath) {
         try {
           errLogger.logError('ffmpeg', `${msg} input=${path.basename(inputPath)}\nstderr-tail:\n${ffmpegStderrTail}`);
         } catch (_) {}
+        // The input is gone (moved, deleted, its drive unplugged): that error, not one about a damaged file.
+        try {
+          fs.statSync(inputPath);
+        } catch (statErr) {
+          if (statErr.code === 'ENOENT') return reject(statErr);
+        }
         reject(new Error(msg));
       }
     });

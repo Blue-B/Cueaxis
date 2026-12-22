@@ -474,7 +474,7 @@
   "outLabelSubtitles": "字幕",
   "allProcessedHint": "全部处理完毕",
   "errorAudioConvert": "无法转换音频。文件可能已损坏，或格式不受支持。",
-  "errorFileMissing": "找不到文件。请检查它是否被移动或删除。",
+  "errorFileMissing": "找不到文件。请检查它是否被移动、重命名或删除，或者所在的驱动器是否已断开连接。",
   "errorModelLoad": "无法加载模型。重新下载模型通常可以解决。",
   "errorOutOfMemory": "内存不足。请关闭其他程序，或改用更小的模型。",
   "errorGenericFriendly": "无法处理此文件。详情见下方。",

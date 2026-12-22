@@ -474,7 +474,7 @@
   "outLabelSubtitles": "napisy",
   "allProcessedHint": "Wszystko przetworzone",
   "errorAudioConvert": "Nie udało się przekonwertować dźwięku. Plik może być uszkodzony lub w nieobsługiwanym formacie.",
-  "errorFileMissing": "Nie znaleziono pliku. Sprawdź, czy nie został przeniesiony lub usunięty.",
+  "errorFileMissing": "Nie znaleziono pliku. Sprawdź, czy nie został przeniesiony, usunięty lub przemianowany i czy jego dysk jest podłączony.",
   "errorModelLoad": "Nie udało się wczytać modelu. Ponowne pobranie modelu często pomaga.",
   "errorOutOfMemory": "Zabrakło pamięci. Zamknij inne programy lub użyj mniejszego modelu.",
   "errorGenericFriendly": "Nie udało się przetworzyć tego pliku. Szczegóły poniżej.",

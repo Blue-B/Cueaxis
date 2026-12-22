@@ -4957,6 +4957,7 @@ async function runSiblingWav() {
   const sibling = path.join(folder, 'interview.wav');
   fs.writeFileSync(input, 'video');
   let spawnError = null;
+  let exitCode = 0;
   const { run: convertToWav } = sandboxMainFunction('convertToWav', {
     app: { isPackaged: false },
     process,
@@ -4976,7 +4977,7 @@ async function runSiblingWav() {
       setImmediate(() => {
         if (spawnError) return proc.emit('error', spawnError);
         fs.writeFileSync(args.at(-1), 'converted');
-        proc.emit('close', 0);
+        proc.emit('close', exitCode);
       });
       return proc;
     },
@@ -5011,6 +5012,17 @@ async function runSiblingWav() {
     await assert.rejects(convertToWav(input), /ffmpeg not found/);
     assert.strictEqual(fs.existsSync(sibling), false);
     spawnError = null;
+
+    // ffmpeg fails: a file it cannot read is a conversion failure; one that was moved or deleted since it was added is
+    // reported as missing (ENOENT).
+    exitCode = 254;
+    await assert.rejects(convertToWav(input), { message: 'Audio conversion failed (code: 254)' });
+    await assert.rejects(convertToWav(path.join(folder, 'moved.mp4')), {
+      code: 'ENOENT',
+      message: /^ENOENT: no such file/,
+    });
+    assert.deepStrictEqual(fs.readdirSync(folder), ['interview.mp4'], 'no WAV is left behind');
+    exitCode = 0;
 
     // A read-only folder (a separate output folder is set): the WAV goes to temp instead of failing the file.
     if (process.platform !== 'win32' && process.getuid?.() !== 0) {

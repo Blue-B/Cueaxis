@@ -1007,10 +1007,15 @@ function getLocalizedError(errorMessage) {
   return text === errorMessage ? text : text.replaceAll('`', '');
 }
 
+// A missing file, alone or as the reason every target language failed. Checked before the other rules: the message ends
+// with the path, and a file name such as "episode 429.srt" would match one of them.
+const MISSING_FILE_RE = /^(?:All target languages failed: [^(]+\([^:]+: )?ENOENT: no such file/;
+
 function getLocalizedErrorWithCommands(errorMessage) {
   if (!errorMessage) return I18N[currentUiLang].errorUnknown;
 
   const lang = I18N[currentUiLang];
+  if (MISSING_FILE_RE.test(errorMessage)) return lang.errorFileMissing || errorMessage;
 
   // 모델 다운로드 경로들의 공통 디스크 부족 메시지.
   const diskSpace = String(errorMessage).match(/Not enough disk space: need ([\d.]+) GB, free ([\d.]+) GB/i);
@@ -1140,6 +1145,7 @@ function describeError(errorMessage) {
 // Only these fixed codes, an errno code or an HTTP status are passed on, never text from the message (a file name, a
 // subtitle line); anything else is 'unknown'. First match wins: specific causes before the general ones.
 const JOB_FAILURE_CODES = [
+  [MISSING_FILE_RE, 'ENOENT'],
   [/\b(?:EPERM|EACCES)\b[^\n]*\bmkdtemp\b/, 'WORKDIR_BLOCKED'],
   [/Not enough disk space/, 'DISK_SPACE'],
   [/LOCAL_MODEL_INTEGRITY/, 'MODEL_INTEGRITY'],

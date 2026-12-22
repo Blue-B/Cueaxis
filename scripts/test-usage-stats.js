@@ -55,6 +55,14 @@ function runJobFailureCodes(dir) {
     ['Invalid output directory', 'OUTPUT_INVALID'],
     ['unsupported format', 'FORMAT_UNSUPPORTED'],
     ["ENOENT: no such file or directory, open 'C:\\Users\\someone\\clip.mp4'", 'ENOENT'],
+    // A missing file whose name matches another rule is still a missing file.
+    ["ENOENT: no such file or directory, open 'D:\\episode 429.srt'", 'ENOENT'],
+    ["ENOENT: no such file or directory, stat 'D:\\ffmpeg guide.mp4'", 'ENOENT'],
+    [
+      "All target languages failed: ko, en (ko: ENOENT: no such file or directory, open 'D:\\episode 429.srt')",
+      'ENOENT',
+    ],
+    ["LOCAL_MODEL_LOAD: GPU (x) and CPU (ENOENT: no such file or directory, open 'm.gguf')", 'LOCAL_MODEL_LOAD'],
     ['ENOSPC: no space left on device, write', 'ENOSPC'],
     // Unexpected errors, and words in a message that look like a code (a file name, a subtitle line), stay unknown.
     ['HOLIDAY_VIDEO_FINAL.mp4 could not be read', 'unknown'],
