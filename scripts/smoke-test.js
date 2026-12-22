@@ -1440,7 +1440,7 @@ function runWhisperDeviceRouting() {
 
 function runSegmentLoopStopCleansWav() {
   // 긴 무음 확인 중 중지하면 processSegment가 resolve해서 조각 루프 맨 위의 중지 분기로 온다.
-  // 이 분기도 루프 뒤 중지 분기처럼 temp WAV(whisper_*.wav)를 지워야 하고, 중지면 CUDA 5초 대기를 건너뛴다.
+  // 이 분기도 루프 뒤 중지 분기처럼 temp WAV(whisper_*.wav)를 지워야 한다.
   const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
   const loop = source.slice(source.indexOf('for (let i = 0; i < segments.length; i++) {'));
   const stopBranch = loop.slice(
@@ -1453,8 +1453,7 @@ function runSegmentLoopStopCleansWav() {
     /const removeOwnWav = \(\) => \{\s*if \(wavPath !== filePath && !wavReused\) removeJobWav\(wavPath\);/,
     'the input file and a reused WAV are never removed'
   );
-  assert.match(loop, /chosenDevice === 'cuda' && i < segments\.length - 1 && !isUserStopped/);
-  console.log('[SegmentLoopStop] Stop between segments removes the temp WAV and skips the CUDA wait (ok)');
+  console.log('[SegmentLoopStop] Stop between segments removes the temp WAV (ok)');
 }
 
 function runWhisperFallbackEligibility() {
@@ -5148,7 +5147,7 @@ function runSafeTempDirIsPrivate() {
 async function runSegmentedStopAndLanguage() {
   // Over 31 minutes the audio is transcribed in 30-minute segments. Stop during a segment ends the job: no
   // single-pass rerun of the whole file, and the sibling movie.wav the app made is removed (a reused one stays).
-  // With Auto, segments 2..N use the language segment 1 detected. Stop also ends the CUDA pause between segments.
+  // With Auto, segments 2..N use the language segment 1 detected. The next segment starts at once, also on CUDA.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-segmented-'));
   try {
     const input = path.join(root, 'movie.mp4');
@@ -5246,11 +5245,12 @@ async function runSegmentedStopAndLanguage() {
     assert.strictEqual(fs.existsSync(sibling), true, 'a reused sibling WAV may be the user file and stays');
     fs.rmSync(sibling);
 
-    const cuda = make({ device: 'cuda', onSegment: (n, state) => n === 1 && setTimeout(() => state.stop(), 50) });
+    // Each segment's whisper-cli has exited by then, and with it its video memory: nothing to wait for.
+    const cuda = make({ device: 'cuda' });
     const started = Date.now();
-    await assert.rejects(cuda.run('auto'), /Stopped by user/);
-    assert.ok(Date.now() - started < 2000, 'Stop must end the 5 s CUDA pause between segments');
-    assert.deepStrictEqual(cuda.languages.length, 1);
+    await cuda.run('auto');
+    assert.strictEqual(cuda.languages.length, 3);
+    assert.ok(Date.now() - started < 2000, 'no pause between segments on CUDA');
     console.log('[SegmentedStopAndLanguage] Stop ends a segmented job without a rerun and removes its WAV (ok)');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

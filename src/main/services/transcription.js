@@ -4359,16 +4359,9 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             // 세그먼트 임시 파일 정리
             if (!segment.isOriginal) removeJobWav(segment.path);
 
-            // 메모리 정리
+            // 메모리 정리. No wait on CUDA: processSegment settles only once whisper-cli has exited, which frees its
+            // video memory. (A 5 s wait came here with an nvidia-smi GPU reset; both are gone.)
             await forceMemoryCleanup(chosenDevice, true);
-
-            // GPU 모드면 잠시 대기 (Stop ends the wait early: a new Start waits for this job to settle)
-            if (chosenDevice === 'cuda' && i < segments.length - 1 && !isUserStopped) {
-              sendToRenderer('output-update', `Cleaning memory before next segment...\n`);
-              for (let waited = 0; waited < 5000 && !isUserStopped; waited += 250) {
-                await new Promise((r) => setTimeout(r, 250));
-              }
-            }
           }
 
           if (speakerRun) speakerTurns = await speakerRun.turns;

@@ -756,13 +756,6 @@ const LOG_FROM_ENGLISH = [
     pl: 'Przetwarzanie fragmentu $1/$2',
   },
   {
-    re: /^Cleaning memory before next segment\.\.\.$/,
-    ko: '다음 구간 전에 메모리 정리 중…',
-    ja: '次の区間の前にメモリを整理中…',
-    zh: '处理下一段前正在清理内存…',
-    pl: 'Zwalnianie pamięci przed kolejnym fragmentem…',
-  },
-  {
     re: /^Merging (\d+) subtitle segments\.\.\.$/,
     ko: '자막 구간 $1개를 합치는 중…',
     ja: '字幕の区間 $1 個を結合中…',

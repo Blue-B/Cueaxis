@@ -25,9 +25,9 @@ const isMediaPath = (value) =>
   MEDIA_EXTENSIONS.has(path.extname(value).toLowerCase());
 
 function registerTranscriptionHandlers(ipcMain, transcription) {
-  // Stop returns at once, but the stopped job still has to unwind (the CUDA pause between segments, the audio split,
-  // the speaker-file check). A new Start waits for it before it changes the extraction settings and clears the stop
-  // flag, so the old job can never carry on next to the new one. A Stop pressed during that wait cancels the new job.
+  // Stop returns at once, but the stopped job still has to unwind (the audio split, the speaker-file check). A new
+  // Start waits for it before it changes the extraction settings and clears the stop flag, so the old job can never
+  // carry on next to the new one. A Stop pressed during that wait cancels the new job.
   // The stop count lives in the service, so a Stop from a crashed window (window.js) cancels a waiting job too.
   let previousJob = Promise.resolve();
   const stopCount = () => transcription.getStopGeneration?.() ?? 0;
