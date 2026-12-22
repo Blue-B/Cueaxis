@@ -7,10 +7,11 @@
 // id it ran with, the device that ran it (cuda, vulkan, cpu), the spoken-language setting (a 2-3 letter code or
 // auto), the audio length bucket (under 5, 5-30, 30-90, 90+ minutes) and the work seconds per audio second to 2
 // significant digits. Per finished translation (same cap): the engine kind as above (for local also the local model
-// id), the subtitle line count bucket (under 100, 100-500, 500-2000, 2000+) and the seconds per line to 2 significant
-// digits. Failed jobs with a LOCAL_MODEL_* code, counted per local model id. First-run steps: jobs started, and
-// downloads of a speech model, the NVIDIA pack and a local translation model, each as ok or a short failure code. How often the time estimate was within
-// 10, 25, 50 % or over, per transcription and translation. All of it only as counts and entries in the one daily row.
+// id and how many groups ran at once), the subtitle line count bucket (under 100, 100-500, 500-2000, 2000+) and the
+// seconds per line to 2 significant digits. Failed jobs with a LOCAL_MODEL_* code, counted per local model id.
+// First-run steps: jobs started, and downloads of a speech model, the NVIDIA pack and a local translation model, each
+// as ok or a short failure code. How often the time estimate was within 10, 25, 50 % or over, per transcription and
+// translation. All of it only as counts and entries in the one daily row.
 // Never: file names, paths, subtitle or audio content, video titles, API keys, cloud model names, prompts, exact GPU
 // model names, OS user names, IP addresses or the time of a single job.
 const fs = require('fs');
@@ -186,14 +187,14 @@ function recordTranscription(dir, { model, device, language, audioSec, workSec }
   addRun(dir, 'tr', [model, device, lang, audioBucket(audioSec), speed]);
 }
 
-// One finished translation: the engine kind (translationEngine; local with its model id), how many subtitle lines and
-// the seconds per line.
-function recordTranslation(dir, { method, model, lines, workSec }) {
+// One finished translation: the engine kind (translationEngine; local with its model id and how many groups ran at once,
+// "mt3-1.8b.x8"), how many subtitle lines and the seconds per line.
+function recordTranslation(dir, { method, model, atOnce = 1, lines, workSec }) {
   const engine = translationEngine(method);
   const speed = twoDigits(workSec / lines);
   if (!TR_ENGINE.test(engine) || !(lines > 0) || !speed) return;
   if (engine === 'local' && !MODEL_ID.test(model || '')) return;
-  addRun(dir, 'tl', [...(engine === 'local' ? [engine, model] : [engine]), linesBucket(lines), speed]);
+  addRun(dir, 'tl', [...(engine === 'local' ? [engine, `${model}.x${atOnce}`] : [engine]), linesBucket(lines), speed]);
 }
 
 // How close a time estimate came: tr-/tl- (transcription, translation) and w10, w25, w50 (within that %) or over.

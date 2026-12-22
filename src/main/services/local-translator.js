@@ -503,8 +503,12 @@ let _context = null;
 let _sessions = [];
 let _parallelWarm = false; // whether the loaded model has run its parallel kernels once
 // Sequence counts tried for parallel translation, largest first. RTX 2060, 1.8B, 449 cues: 1: 91-96 s, 4: 78-82 s,
-// 8: 68 s, 12-16: 59-68 s for 1.4-2.3x the memory of 8. Two sequences were no faster than one.
-const PARALLEL_SEQUENCES = [8, 4];
+// 8: 68 s, 12-16: 59-68 s for 1.4-2.3x the memory of 8, 24: as 16. Two sequences were no faster than one.
+// Newer cards gain more from 16 (published llama.cpp numbers for an RTX 5090: 608 tokens/s with 8, 937 with 16), so 16
+// is used where PARALLEL_SPARE_MEMORY stays free on top. The usage numbers carry the count (usage-stats.js) to tune this.
+const PARALLEL_SEQUENCES = [16, 8, 4];
+const PARALLEL_USUAL = 8; // fewer than this is shown as reduced
+const PARALLEL_SPARE_MEMORY = 4 * 1024 ** 3;
 // Shorter jobs finish in seconds one at a time, and a new driver may first need minutes to compile the parallel kernels.
 const PARALLEL_MIN_PROMPTS = 16;
 const LOCAL_MEMORY_RESERVE = 512 * 1024 ** 2;
@@ -1239,7 +1243,7 @@ async function* translateLocalBatch(
         wantsParallel ||= parallel;
         if (texts.length > 1) {
           // The run panel shows this count (shell.js noteLocalRun). Reduced: the card could not take the full number.
-          const reduced = wantsParallel && _llama.gpu === 'cuda' && _sessions.length < PARALLEL_SEQUENCES[0];
+          const reduced = wantsParallel && _llama.gpu === 'cuda' && _sessions.length < PARALLEL_USUAL;
           notifyUser(
             `로컬 번역: 실행 정보 (model=${modelId}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}, workers=${_sessions.length}${reduced ? ' (reduced)' : ''}, cues=group${groupSize})`
           );
@@ -1287,6 +1291,7 @@ async function* translateLocalBatch(
           // not on CPU, and do not repeat this parallel failure on every subtitle.
           reportParallelFallback(fatal.reason, modelId, 'translation');
           await disposeContext();
+          announceSequences(1);
           ready = false;
           continue;
         }
@@ -1423,8 +1428,8 @@ async function getLocalConcurrencyLimit(requested) {
         batchSize: 512, // node-llama-cpp's own size for these contexts
         flashAttention: true,
       });
-      if (gpuVram > 0 && gpuVram + LOCAL_MEMORY_RESERVE <= free && cpuRam + LOCAL_MEMORY_RESERVE <= freeRam)
-        return sequences;
+      const reserve = sequences > PARALLEL_USUAL ? PARALLEL_SPARE_MEMORY : LOCAL_MEMORY_RESERVE;
+      if (gpuVram > 0 && gpuVram + reserve <= free && cpuRam + LOCAL_MEMORY_RESERVE <= freeRam) return sequences;
     }
   } catch (error) {
     console.warn(`[Local] Resource estimate unavailable, translating one at a time: ${error.message}`);
@@ -1478,6 +1483,10 @@ async function downloadMissingModel(modelId, signal) {
   );
 }
 
+// Main is told how many sequences are open: after a crash with several, one at a time is tried next, and the usage
+// numbers carry the count.
+const announceSequences = (count) => process.parentPort?.postMessage({ type: 'sequences', count });
+
 async function prepareLocal(device, modelId, signal, concurrency) {
   _maybeCleanupLegacy();
   await downloadMissingModel(modelId, signal);
@@ -1488,8 +1497,6 @@ async function prepareLocal(device, modelId, signal, concurrency) {
       _sessions.push(new LlamaChatSession({ contextSequence: _context.getSequence(), chatWrapper: 'auto' }));
     }
   };
-  // The host process is told how many sequences are open: after a crash with several, one at a time is tried next.
-  const announceSequences = (count) => process.parentPort?.postMessage({ type: 'sequences', count });
   // The context of one-at-a-time translation, with the memory retry and the CPU fallback.
   const openSingleContext = () =>
     withTimeout(
@@ -1877,6 +1884,8 @@ module.exports = {
   readGpuMemory,
   checkHardwareFit,
   isModelInstalled,
+  // How many groups were translated at once since the last call.
+  takeParallelCount: () => llamaHost?.takeParallelCount() ?? 1,
   getModelPath,
   getModelsDirectory: getModelsDir,
   downloadModel,

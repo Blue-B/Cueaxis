@@ -257,8 +257,15 @@ async function runLocalLlamaHostTests() {
     const resumed = crash.next();
     await tick();
     await tick();
+    // The count for the usage numbers: read once, and one at a time after a step down (a refused context or a crash).
+    forks.at(-1).emit('message', { type: 'sequences', count: 16 });
+    assert.deepStrictEqual([stallClient.takeParallelCount(), stallClient.takeParallelCount()], [16, 1]);
+    forks.at(-1).emit('message', { type: 'sequences', count: 8 });
+    forks.at(-1).emit('message', { type: 'sequences', count: 1 });
+    assert.strictEqual(stallClient.takeParallelCount(), 1);
     forks.at(-1).emit('message', { type: 'sequences', count: 8 });
     forks.at(-1).emit('exit', 3221225477);
+    assert.strictEqual(stallClient.takeParallelCount(), 1);
     for (let i = 0; i < 8; i++) await tick();
     assert.strictEqual(forks.length, forksBeforeCrash + 1, 'a new host goes on with the job');
     assert.deepStrictEqual(batchArgs, [['hang', 'c'], 'ko', 'auto', 'mt3-30b', 1, 4]);

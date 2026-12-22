@@ -278,6 +278,7 @@ async function runLocalBatchTests() {
   // Automatic: the run info names the count, and says when the card could not take the full 8 (the run panel shows it).
   for (const [options, count, run] of [
     [{}, 32, 'workers=8,'],
+    [{ free: 6 * 1024 * MiB }, 32, 'workers=16,'], // a card with memory to spare
     [{ free: 768 * MiB }, 32, 'workers=4 (reduced),'],
     [{ lowMemory: true }, 32, 'workers=1 (reduced),'],
     [{}, 8, 'workers=1,'], // a short file is not a memory shortage
@@ -334,6 +335,8 @@ async function runLocalBatchTests() {
   for (const count of [15, 16, 50, 512])
     for (const [options, expected] of [
       [{}, 8],
+      [{ free: 5120 * MiB }, 16], // 16 need 1 GiB and leave 4 GiB
+      [{ free: 5119 * MiB }, 8],
       [{ free: 1023 * MiB }, 4], // 8 need 512 MiB plus the 512 MiB reserve here
       [{ free: 767 * MiB }, 1],
       [{ device: 'cpu' }, 1],
@@ -375,7 +378,7 @@ async function runLocalBatchTests() {
   }
   // Windows with one NVIDIA card: every job reads the free memory again, after its own context is closed.
   {
-    const options = { smi: '500, 6144\n' };
+    const options = { smi: '2500, 6144\n' };
     const { api, state } = fixture(options);
     await collect(api, texts);
     assert.strictEqual(state.maxActive, 8);
@@ -395,7 +398,11 @@ async function runLocalBatchTests() {
   ])
     for (const stage of ['translation', 'warm-up']) {
       const { api, state } = fixture({ parallelError, parallelErrorAt: stage === 'warm-up' ? 0 : 9 });
+      const announced = [];
+      process.parentPort = { postMessage: (m) => m.type === 'sequences' && announced.push(m.count) };
       const results = await collect(api, texts);
+      delete process.parentPort;
+      assert.deepStrictEqual(announced, [8, 1], 'main hears of the step down');
       assert.deepStrictEqual(
         results.map((r) => [r.index, r.translation]),
         texts.map((text, i) => [i, translated(text)]),

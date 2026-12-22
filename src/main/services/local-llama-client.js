@@ -64,6 +64,7 @@ function createLlamaHostClient({
   const gpuCrashedModels = new Map();
   // Models whose host crashed while several sequences were open: one at a time on the GPU is tried before the CPU.
   const parallelCrashedModels = new Set();
+  let parallelCount = 1; // the last parallel run since takeParallelCount(); 1 if it had to step down
   const gpuEnv = () => `${process.env.CUDA_VISIBLE_DEVICES}|${process.env.CUDA_DEVICE_ORDER}`;
 
   function start() {
@@ -93,6 +94,7 @@ function createLlamaHostClient({
       }
       if (message.type === 'sequences') {
         current.sequences = message.count;
+        parallelCount = message.count;
         return;
       }
       if (message.value?.item) current.modelRan = true;
@@ -119,6 +121,7 @@ function createLlamaHostClient({
           if (gpuCrashedModels.has(modelId)) continue;
           if (current.sequences > 1 && !parallelCrashedModels.has(modelId)) {
             parallelCrashedModels.add(modelId);
+            parallelCount = 1;
             console.warn(
               `[Local] the translation process stopped with ${current.sequences} sequences (exit code ${code}): ${modelId} runs one at a time`
             );
@@ -249,6 +252,11 @@ function createLlamaHostClient({
       return host ? send(host, 'call', { name: 'unloadModel', args: [] }) : Promise.resolve();
     },
     abortTranslation,
+    takeParallelCount: () => {
+      const count = parallelCount;
+      parallelCount = 1;
+      return count;
+    },
   };
 }
 

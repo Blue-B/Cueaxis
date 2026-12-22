@@ -299,6 +299,7 @@ function registerTranslationHandlers(ipcMain, translator) {
           // local model that is not installed yet would count its download, so that run is not measured.
           const measured = method !== 'local' || localTranslator.isModelInstalled(translator.localModelId);
           let work = null;
+          localTranslator.takeParallelCount(); // counts this file only
           try {
             result = await translator.translateSRTFile(
               filePath,
@@ -330,6 +331,7 @@ function registerTranslationHandlers(ipcMain, translator) {
               usageStats.recordTranslation(usageStats.statsDir(translator), {
                 method,
                 model: translator.localModelId,
+                atOnce: localTranslator.takeParallelCount(),
                 lines: work.lines,
                 workSec: (Date.now() - work.startedAt) / 1000,
               });

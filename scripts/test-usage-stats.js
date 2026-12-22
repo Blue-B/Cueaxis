@@ -41,6 +41,7 @@ function runJobFailureCodes(dir) {
     ['timeout of 120000ms exceeded', 'NETWORK_TIMEOUT'],
     ['All target languages failed: ko, en (ko: EMPTY_TRANSLATION: Missing translated dialogue)', 'EMPTY_TRANSLATION'],
     ['Cohere Transcribe does not support this language (th). Choose a Whisper model for this file.', 'COHERE_LANGUAGE'],
+    ['Cohere Transcribe does not seem to support the spoken language. Choose a Whisper model.', 'COHERE_LANGUAGE'],
     ['Cohere Transcribe failed (exit 3)', 'COHERE_FAILED'],
     ['Faster-Whisper failed (exit 1)', 'FWXXL_FAILED'],
     ['Audio conversion failed (code: 1)', 'FFMPEG_FAILED'],
@@ -253,7 +254,7 @@ async function run() {
       tr(bad);
     usage.recordTranslation(dir, { method: 'chatgpt', lines: 99, workSec: 31.4 }); // 0.317 -> 0.32
     usage.recordTranslation(dir, { method: 'custom:my-secret-endpoint', lines: 100, workSec: 4 });
-    usage.recordTranslation(dir, { method: 'local', model: 'mt3-30b-iq2', lines: 1999, workSec: 2500 }); // 1.25 -> 1.3
+    usage.recordTranslation(dir, { method: 'local', model: 'mt3-30b-iq2', atOnce: 16, lines: 1999, workSec: 2500 }); // 1.25 -> 1.3
     usage.recordTranslation(dir, { method: 'local', lines: 50, workSec: 5 }); // local without a model id: left out
     usage.recordTranslation(dir, { method: 'local', model: 'C:\\models\\my.gguf', lines: 50, workSec: 5 });
     usage.recordTranslation(dir, { method: 'deepl', lines: 2000, workSec: 100 });
@@ -278,7 +279,7 @@ async function run() {
     );
     assert.strictEqual(
       runs.tl,
-      'openai:lt100:0.32,custom:100-500:0.04,local:mt3-30b-iq2:500-2000:1.3,deepl:ge2000:0.05'
+      'openai:lt100:0.32,custom:100-500:0.04,local:mt3-30b-iq2.x16:500-2000:1.3,deepl:ge2000:0.05'
     );
     assert.strictEqual(runs.est, 'tr-w10:2,tl-over:1,tl-w25:1');
     assert.strictEqual(runs.lmf, 'mt3-30b-iq2:LOCAL_MODEL_LOAD:2,mt3-7b-q4:LOCAL_MODEL_INTEGRITY:1');
