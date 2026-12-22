@@ -680,5 +680,9 @@
   "unsavedSettingsTitle": "设置未保存",
   "unsavedSettingsBody": "API 和翻译设置有未保存的更改。要放弃并关闭吗？",
   "unsavedSettingsDiscard": "放弃并关闭",
-  "runNeedsFiles": "添加文件后即可开始"
+  "runNeedsFiles": "添加文件后即可开始",
+  "closeJobTitle": "仍在处理文件",
+  "closeJobDetail": "现在退出会中断当前文件和列表中剩余的文件。已保存的字幕会保留。",
+  "closeJobKeep": "继续处理",
+  "closeJobQuit": "退出"
 }

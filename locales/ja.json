@@ -680,5 +680,9 @@
   "unsavedSettingsTitle": "未保存の設定",
   "unsavedSettingsBody": "API と翻訳の設定に保存していない変更があります。破棄して閉じますか？",
   "unsavedSettingsDiscard": "破棄して閉じる",
-  "runNeedsFiles": "ファイルを追加すると開始できます"
+  "runNeedsFiles": "ファイルを追加すると開始できます",
+  "closeJobTitle": "まだ処理中です",
+  "closeJobDetail": "今終了すると、処理中のファイルと残りのリストが中断されます。保存済みの字幕はそのまま残ります。",
+  "closeJobKeep": "処理を続ける",
+  "closeJobQuit": "終了する"
 }

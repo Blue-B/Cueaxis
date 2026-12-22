@@ -1468,6 +1468,7 @@ function loadMainProcess({
   isPackaged = false,
   yieldToRunningSwap = () => assert.fail('only packaged Windows looks for a running swap'),
   timers = { setTimeout, clearTimeout },
+  uiLanguage = '',
 }) {
   const file = path.join(__dirname, '../src/main/index.js');
   const events = {};
@@ -1476,6 +1477,7 @@ function loadMainProcess({
   const handlers = {}; // the registered IPC handlers, as the renderer reaches them
   const jobs = {}; // what a job channel runs, set by the test
   const awake = new Set(); // power save blockers held
+  const questions = []; // the native dialogs shown, each answered by the test
   let applying = false;
   const stub = new Proxy(function () {}, {
     get: (_target, key) => (key === 'then' ? undefined : stub),
@@ -1497,7 +1499,23 @@ function loadMainProcess({
     quit: () => calls.push('quit'),
   };
   const createWindow = () => {
-    const window = { on() {}, isDestroyed: () => false, isMinimized: () => false, show() {}, focus() {} };
+    // Like Electron's: close() asks the 'close' listeners first, and only a close nobody prevented closes it.
+    const listeners = {};
+    const window = {
+      on: (name, listener) => (listeners[name] = listener),
+      isDestroyed: () => window.closed,
+      isMinimized: () => false,
+      show() {},
+      focus() {},
+      closed: false,
+      close() {
+        let prevented = false;
+        listeners.close({ preventDefault: () => (prevented = true) });
+        if (prevented) return;
+        window.closed = true;
+        listeners.closed();
+      },
+    };
     windows.push(window);
     return window;
   };
@@ -1516,7 +1534,26 @@ function loadMainProcess({
         },
         stop: (id) => assert.ok(awake.delete(id), 'only a held blocker is stopped'),
       },
+      dialog: {
+        showMessageBox: (window, options) =>
+          new Promise((resolve, reject) =>
+            questions.push({ window, options, answer: (response) => resolve({ response }), fail: reject })
+          ),
+      },
       session: stub,
+    },
+    './services/transcription': {
+      translator: { apiKeys: { uiLanguage } },
+      getStopGeneration: () => 0,
+      stop() {},
+      killInstallProcesses() {},
+      forceMemoryCleanup: async () => {},
+    },
+    './ipc/settings': {
+      registerSettingsHandlers() {},
+      checkForUpdates() {},
+      rememberUpdateCheck() {},
+      systemUiLanguage: () => 'en',
     },
     '../shared/ipc-channels': C,
     './ipc/transcription': { registerTranscriptionHandlers: registerJob(C.EXTRACT_SUBTITLES) },
@@ -1545,13 +1582,96 @@ function loadMainProcess({
     },
   };
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
-    require: (id) => modules[id] || (['path', 'fs'].includes(id) ? require(id) : stub),
+    require: (id) =>
+      modules[id] ||
+      (['path', 'fs'].includes(id) ? require(id) : id.startsWith('../../locales/') ? require(id.slice(3)) : stub),
     process: { platform, env: {}, execPath: process.execPath, on() {} },
     console: { log() {}, warn() {}, error() {} },
     __dirname: path.dirname(file),
     ...timers,
   });
-  return { events, calls, windows, handlers, jobs, awake };
+  return { events, calls, windows, handlers, jobs, awake, questions };
+}
+
+// Closing the window during a job asks first; the app's own quit paths never do.
+async function runCloseQuestionTests() {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const open = (options) => {
+    const main = loadMainProcess({ applyUpdate: async () => false, ...options });
+    main.events['second-instance'](); // opens the window
+    main.window = main.windows[0];
+    main.startJob = () => {
+      let end;
+      main.jobs[C.EXTRACT_SUBTITLES] = () => new Promise((resolve) => (end = resolve));
+      const done = main.handlers[C.EXTRACT_SUBTITLES]({});
+      return () => (end({ success: true }), done);
+    };
+    return main;
+  };
+
+  const idle = open();
+  idle.window.close();
+  assert.ok(idle.window.closed && !idle.questions.length, 'no job: closes without a question');
+
+  const main = open();
+  const endJob = main.startJob();
+  main.window.close();
+  main.window.close();
+  assert.strictEqual(main.questions.length, 1, 'one question at a time');
+  const { window, options, answer } = main.questions[0];
+  assert.strictEqual(window, main.window);
+  assert.deepStrictEqual([options.defaultId, options.cancelId], [0, 0], 'Enter and Esc keep working');
+  assert.strictEqual(options.buttons[0], 'Keep working');
+  answer(0);
+  await settle();
+  assert.strictEqual(main.window.closed, false, 'Keep working leaves the window open');
+  main.window.close();
+  main.questions[1].answer(1);
+  await settle();
+  assert.strictEqual(main.window.closed, true, 'Quit closes it');
+  await endJob();
+
+  // The job ended while nobody asked: closing is free again.
+  const after = open();
+  await after.startJob()();
+  after.window.close();
+  assert.ok(after.window.closed && !after.questions.length);
+
+  // app.quit() (update restart, SIGTERM, the e2e scripts): before-quit first, then the windows close. Also while the
+  // question is open.
+  for (const asked of [false, true]) {
+    const quitting = open();
+    quitting.startJob();
+    if (asked) quitting.window.close();
+    quitting.events['before-quit']({ preventDefault() {} });
+    await settle();
+    assert.ok(quitting.calls.includes('quit'));
+    quitting.window.close();
+    assert.ok(quitting.window.closed && quitting.questions.length === (asked ? 1 : 0), 'quitting asks nothing');
+  }
+
+  // A question that cannot be shown never locks the window.
+  const broken = open();
+  broken.startJob();
+  broken.window.close();
+  broken.questions[0].fail(new Error('no dialog'));
+  await settle();
+  assert.strictEqual(broken.window.closed, true);
+
+  const seen = new Set();
+  for (const uiLanguage of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    const localized = open({ uiLanguage });
+    localized.startJob();
+    localized.window.close();
+    const { message, detail, buttons } = localized.questions[0].options;
+    assert.ok(
+      [message, detail, ...buttons].every((text) => typeof text === 'string' && text),
+      uiLanguage
+    );
+    seen.add(message);
+  }
+  assert.strictEqual(seen.size, 5, 'asked in the interface language');
+  console.log('[CloseQuestion] closing during a job asks first; idle, quit and update restart do not (ok)');
 }
 
 // The PC may not sleep while an extraction or translation runs, nor in the short pause between two files of a batch.
@@ -1987,6 +2107,7 @@ async function run() {
   await runAppUpdaterTests();
   await runAppLifecycleTests();
   await runSleepBlockerTests();
+  await runCloseQuestionTests();
   await runPostinstallVadTests();
   runPostinstallEngineVersionTests();
   await runPartialUpdateTests();

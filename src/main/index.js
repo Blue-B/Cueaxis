@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, powerSaveBlocker, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, session } = require('electron');
 
 const SOURCE_ROOT = path.resolve(__dirname, '../..');
 let mainWindow = null;
@@ -91,7 +91,7 @@ const { registerTranslationHandlers } = require('./ipc/translation');
 const { registerModelHandlers, cleanupModels } = require('./ipc/models');
 const { registerFileHandlers } = require('./ipc/files');
 const { registerHistoryHandlers } = require('./ipc/history');
-const { checkForUpdates, rememberUpdateCheck, registerSettingsHandlers } = require('./ipc/settings');
+const { checkForUpdates, rememberUpdateCheck, registerSettingsHandlers, systemUiLanguage } = require('./ipc/settings');
 const appUpdater = require('./services/app-updater');
 const cudaPack = require('./services/cuda-pack');
 const usageStats = require('./services/usage-stats');
@@ -216,6 +216,44 @@ process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
 });
 
+// Closing the window ends the app and with it a running job and the rest of the list, so that is asked first. Only the
+// window's own close is asked about: app.quit() (an update restart, SIGTERM) runs before-quit, and quitRequested is set
+// by the time it closes the window. A Windows shutdown ends the app without closing the window.
+let closeQuestionOpen = false;
+let closeConfirmed = false;
+
+function askBeforeClosing(event) {
+  if (!runningJobs || closeConfirmed || cleaningUp || quitRequested) return;
+  event.preventDefault();
+  if (!closeQuestionOpen) confirmClose(mainWindow);
+}
+
+async function confirmClose(window) {
+  closeQuestionOpen = true;
+  try {
+    const lang = transcription.translator.apiKeys?.uiLanguage || systemUiLanguage();
+    const text = require(`../../locales/${lang}.json`);
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'Cueaxis',
+      message: text.closeJobTitle,
+      detail: text.closeJobDetail,
+      buttons: [text.closeJobKeep, text.closeJobQuit],
+      defaultId: 0,
+      cancelId: 0, // Esc and the dialog's own X keep working
+      noLink: true,
+    });
+    closeConfirmed = response === 1;
+  } catch (error) {
+    // Without a question the window must still close.
+    console.error('[App] Could not ask before closing:', error);
+    closeConfirmed = true;
+  } finally {
+    closeQuestionOpen = false;
+  }
+  if (closeConfirmed && !window.isDestroyed()) window.close();
+}
+
 function openMainWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) return;
   // The check at start is kept, so Settings > About shows the latest version without asking again.
@@ -225,6 +263,8 @@ function openMainWindow() {
     return result;
   };
   mainWindow = createWindow(app, transcription, checkAndRemember);
+  closeConfirmed = false;
+  mainWindow.on('close', askBeforeClosing);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });

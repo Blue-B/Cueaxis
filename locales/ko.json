@@ -680,5 +680,9 @@
   "unsavedSettingsTitle": "저장하지 않은 설정",
   "unsavedSettingsBody": "API와 번역 설정에 저장하지 않은 내용이 있어요. 버리고 닫을까요?",
   "unsavedSettingsDiscard": "버리고 닫기",
-  "runNeedsFiles": "파일을 넣으면 시작할 수 있어요"
+  "runNeedsFiles": "파일을 넣으면 시작할 수 있어요",
+  "closeJobTitle": "아직 작업 중이에요",
+  "closeJobDetail": "지금 종료하면 처리 중인 파일과 남은 목록이 모두 중단돼요. 이미 저장된 자막은 그대로 남아요.",
+  "closeJobKeep": "계속 작업하기",
+  "closeJobQuit": "종료"
 }

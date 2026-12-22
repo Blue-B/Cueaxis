@@ -680,5 +680,9 @@
   "unsavedSettingsTitle": "Niezapisane ustawienia",
   "unsavedSettingsBody": "Ustawienia API i tłumaczenia mają niezapisane zmiany. Odrzucić je i zamknąć?",
   "unsavedSettingsDiscard": "Odrzuć",
-  "runNeedsFiles": "Dodaj plik, aby rozpocząć"
+  "runNeedsFiles": "Dodaj plik, aby rozpocząć",
+  "closeJobTitle": "Pliki są nadal przetwarzane",
+  "closeJobDetail": "Jeśli zamkniesz teraz, przetwarzanie bieżącego pliku i reszty listy zostanie przerwane. Zapisane już napisy pozostaną.",
+  "closeJobKeep": "Kontynuuj pracę",
+  "closeJobQuit": "Zakończ"
 }

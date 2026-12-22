@@ -379,4 +379,5 @@ module.exports = {
   checkForUpdatesNow,
   rememberUpdateCheck,
   registerSettingsHandlers,
+  systemUiLanguage,
 };

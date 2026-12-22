@@ -680,5 +680,9 @@
   "unsavedSettingsTitle": "Unsaved settings",
   "unsavedSettingsBody": "Your API and translation settings have unsaved changes. Discard them and close?",
   "unsavedSettingsDiscard": "Discard",
-  "runNeedsFiles": "Add a file to start"
+  "runNeedsFiles": "Add a file to start",
+  "closeJobTitle": "Files are still being processed",
+  "closeJobDetail": "If you quit now, the current file and the rest of the list are stopped. Subtitles already saved are kept.",
+  "closeJobKeep": "Keep working",
+  "closeJobQuit": "Quit"
 }
