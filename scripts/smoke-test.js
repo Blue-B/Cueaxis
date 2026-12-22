@@ -7039,7 +7039,7 @@ async function run() {
   await require('./test-settings-runtime')();
   await require('./test-live-doc')();
   require('./test-recommend')();
-  require('./test-gpu-info')();
+  await require('./test-gpu-info')();
   require('./test-error-report')();
   await require('./test-usage-stats')();
   require('./test-cohere-speed')();

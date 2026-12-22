@@ -496,6 +496,8 @@ async function readModelsHardware() {
     const info = await window.electronAPI.getGpuInfo();
     hw.nvidia = !!info?.available;
     hw.gpuName = info?.available ? info.name || '' : '';
+    hw.syncCpuOnly = !!info?.syncCpuOnly;
+    hw.syncUnsupported = info?.syncUnsupported || [];
   } catch (_e) {
     /* unknown: treated as no NVIDIA card */
   }
@@ -524,20 +526,29 @@ const MODEL_RAM_GB = {
 
 const FIT_KEYS = { good: 'modelFitGood', slow: 'modelFitSlow', tight: 'modelFitTight', short: 'modelFitShort' };
 
+// The Sync engine cannot use an RTX 50 card and runs on the CPU there. The same rule as when it runs (transcription.js):
+// the card picked under Device, else any such card in the PC.
+function syncRunsOnCpu(hw) {
+  const gpuIndex = /^cuda:(\d+)$/.exec(document.getElementById('deviceSelect')?.value || '')?.[1];
+  return gpuIndex === undefined ? !!hw.syncCpuOnly : !!hw.syncUnsupported?.[Number(gpuIndex)];
+}
+
 // The verdict plus the numbers behind it, so the page can say why (fitWhy).
 async function modelFit(m, hw) {
   if (m.syncEngine && !hw.nvidia) return { tone: 'warn', key: 'modelFitNeedNvidia' };
   const needVramGB = parseFloat(String(m.vram).replace(/[^0-9.]/g, '')) || 0;
   const needRamGB = MODEL_RAM_GB[m.id] || (_modelSizeGb(m) >= 3 ? 8 : 4);
   const sizeGB = _modelSizeGb(m);
+  const syncOnCpu = !!m.syncEngine && syncRunsOnCpu(hw);
+  const vramGB = syncOnCpu ? null : hw.vramGB;
   // The card's memory less the 1 GB Windows keeps for the screen: the same answer every time, whatever other programs
   // use at the moment (the translator itself still measures the free memory when it loads a model).
-  const usable = usableVramGB(hw.vramGB);
+  const usable = usableVramGB(vramGB);
   // A shortfall under a quarter GB is inside what the estimate can tell apart; it counts as fitting.
   const SLACK_GB = 0.25;
   const verdict = judgeModelFit({
     id: m.id,
-    vramGB: hw.vramGB,
+    vramGB,
     ramGB: hw.ramGB,
     needVramGB,
     needRamGB,
@@ -551,7 +562,8 @@ async function modelFit(m, hw) {
     needVramGB,
     needRamGB,
     ramGB: hw.ramGB,
-    vramGB: hw.vramGB,
+    vramGB,
+    syncOnCpu,
     // The model plus about 1 GB of working memory: what fits goes into the usable graphics memory, the rest runs
     // from RAM (a speech model on a graphics card keeps only about 1 GB in RAM).
     vramUseGB: Math.min(usable, m.category === 'translation' ? sizeGB + 1 : needVramGB || sizeGB + 1),
@@ -568,6 +580,7 @@ function fitWhy(D, fit) {
   if (!w || w.verdict === 'good') return '';
   const r = (gb) => Math.round(gb);
   if (w.verdict === 'short') return D.fitWhyShort(r(w.needRamGB), r(w.ramGB));
+  if (w.syncOnCpu) return D.deviceSyncBlackwellNote;
   if (!(w.usable > 0)) return D.fitWhyCpu;
   if (w.speech) return D.fitWhySpeechSlow(r(w.usable), r(w.needVramGB));
   if (w.verdict === 'tight') return D.fitWhyTight(r(w.usable), r(w.ramUseGB), r(w.ramGB));

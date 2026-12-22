@@ -9,7 +9,53 @@ const { parseNvidiaSmiGpus, nvidiaVramGB } = require('../src/main/services/trans
 const { judgeHardwareFit, MODELS } = require('../src/main/services/local-translator');
 const { classifyDownloadError } = require('../src/main/services/cuda-pack');
 
-function run() {
+// The Models page says that the Sync engine is slow on a card it cannot use, by the rule the engine itself follows.
+async function testSyncFit() {
+  const device = { value: 'auto' };
+  const renderer = vm.createContext({
+    console,
+    window: {},
+    document: { getElementById: (id) => (id === 'deviceSelect' ? device : null), querySelectorAll: () => [] },
+  });
+  const source = (file) => fs.readFileSync(path.join(__dirname, '../src/renderer', file), 'utf8');
+  vm.runInContext(
+    `${source('recommend.js')}\n${source('features/models.js')}\nthis.__api = { MODEL_CATALOG, modelFit, fitWhy };`,
+    renderer
+  );
+  const { MODEL_CATALOG, modelFit, fitWhy } = renderer.__api;
+  const D = require('../locales/en.json');
+  const fitOn = async (smi, id) => {
+    const info = parseNvidiaSmiGpus(smi);
+    const hw = { ...info, nvidia: true, vramGB: nvidiaVramGB(info, undefined), ramGB: 32 };
+    const fit = await modelFit(
+      MODEL_CATALOG.find((m) => m.id === id),
+      hw
+    );
+    return [fit.tone, fit.key, fitWhy(D, fit)];
+  };
+  const rtx50 = 'NVIDIA GeForce RTX 5070, 12.0, 12288 MiB';
+  const rtx30 = 'NVIDIA GeForce RTX 3060, 8.6, 12288 MiB';
+  const good = ['good', 'modelFitGood', ''];
+  const onCpu = ['warn', 'modelFitSlow', D.deviceSyncBlackwellNote];
+  for (const id of ['whisper-large-v2-sync', 'whisper-large-v2-sync-lite']) {
+    device.value = 'auto';
+    assert.deepStrictEqual(await fitOn(rtx50, id), onCpu, id);
+    assert.deepStrictEqual(await fitOn(rtx30, id), good, id);
+    // Two cards: slow unless the card the engine can use is picked.
+    const both = `${rtx30}\n${rtx50}`;
+    assert.deepStrictEqual(await fitOn(both, id), onCpu, id);
+    device.value = 'cuda:0';
+    assert.deepStrictEqual(await fitOn(both, id), good, id);
+    device.value = 'cuda:1';
+    assert.deepStrictEqual(await fitOn(both, id), onCpu, id);
+  }
+  // The other speech models do use the card.
+  device.value = 'auto';
+  assert.deepStrictEqual(await fitOn(rtx50, 'whisper-large-v3-turbo'), good);
+}
+
+async function run() {
+  await testSyncFit();
   // One NVIDIA card (an AMD/Intel GPU next to it never appears in nvidia-smi): the pack is for it, Vulkan for the rest.
   const one = parseNvidiaSmiGpus('NVIDIA GeForce RTX 2060, 7.5\n');
   assert.strictEqual(one.available, true);
@@ -93,4 +139,8 @@ function run() {
 }
 
 module.exports = run;
-if (require.main === module) run();
+if (require.main === module)
+  run().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
