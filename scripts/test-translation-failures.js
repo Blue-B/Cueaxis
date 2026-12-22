@@ -1104,6 +1104,132 @@ async function runStopKeepsTranslationProgress() {
   console.log('[StopKeepsProgress] Retry after Stop translates only unsaved languages from the transcript (ok)');
 }
 
+// Retry after a failed or stopped translation runs with the settings of the moment (engine, target languages, device,
+// local model, output options); with translation set to None it keeps the ones of the first try. Languages with a saved
+// file are never redone, and the transcript is reused with what is known about it.
+async function runRetryUsesCurrentSettings(dir) {
+  const row = () => ({
+    path: '/v/movie.mp4',
+    status: 'pending',
+    translationInput: '/v/movie.ja.srt', // the transcript moved when Korean was saved as movie.srt
+    outputs: { ko: '/v/movie.srt' },
+    outputPaths: ['/v/movie.srt'],
+    failedLangs: ['en'],
+    pendingLangs: ['en', 'fr'],
+    translationOptions: {
+      method: 'deepl',
+      targetLangs: ['ko', 'en', 'fr'],
+      playerPath: '/v/movie.srt',
+      playerLang: 'ko',
+      transcriptLang: 'ja',
+      sourceLang: 'ja',
+      spokenLang: 'ja',
+      device: 'cpu',
+      localModelId: 'mt3-1.8b',
+      localProcessingMode: 'sequential',
+      speakerDashes: true,
+      outputOptions: { directory: '', policy: 'rename' },
+    },
+  });
+  const retry = async (now, file = row()) => {
+    const requests = [];
+    const context = loadProcessingRenderer({
+      files: [],
+      method: now.method,
+      electronAPI: {
+        translateSubtitle: async (request) => {
+          requests.push(request);
+          return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
+        },
+      },
+    });
+    const values = { translationSelect: now.method, deviceSelect: 'vulkan', localProcessingSelect: 'auto' };
+    Object.assign(context, {
+      document: { getElementById: (id) => ({ value: values[id] || 'auto' }) },
+      getSelectedTargetLangs: () => now.targets,
+      getSelectedLocalModelId: () => 'mt3-7b-q4',
+      getOutputOptions: () => ({ directory: now.directory || '', policy: 'overwrite' }),
+    });
+    context.fileQueue.push(file);
+    await context.continueProcessing();
+    return { request: requests[0], file };
+  };
+
+  const { request } = await retry({ method: 'local', targets: ['ko', 'de', 'fr'] });
+  assert.strictEqual(request.method, 'local');
+  assert.deepStrictEqual(Array.from(request.targetLangs), ['de', 'fr'], 'the current languages without a saved file');
+  assert.strictEqual(request.device, 'vulkan');
+  assert.strictEqual(request.localModelId, 'mt3-7b-q4');
+  assert.strictEqual(request.localProcessingMode, 'auto');
+  assert.strictEqual(request.outputOptions.policy, 'overwrite');
+  // The transcript is the one of the first try: its file, language and speaker dashes stay.
+  assert.strictEqual(request.filePath, '/v/movie.ja.srt');
+  assert.strictEqual(request.sourceLang, 'ja');
+  assert.strictEqual(request.spokenLang, 'ja');
+  assert.strictEqual(request.speakerDashes, true);
+
+  // Every language still selected has its file: the row is done, nothing is sent.
+  const done = await retry({ method: 'local', targets: ['ko'] });
+  assert.strictEqual(done.request, undefined);
+  assert.strictEqual(done.file.status, 'completed');
+
+  // Translation set to None: the settings of the first try.
+  const stored = (await retry({ method: 'none', targets: ['de'] })).request;
+  assert.strictEqual(stored.method, 'deepl');
+  assert.deepStrictEqual(Array.from(stored.targetLangs), ['en', 'fr']);
+  assert.strictEqual(stored.device, 'cpu');
+  assert.strictEqual(stored.localModelId, 'mt3-1.8b');
+  assert.strictEqual(stored.outputOptions.policy, 'rename');
+
+  // The files, through the real handler: a first try to Korean that failed, then Retry with other settings.
+  const translator = quietTranslator();
+  translator.supportsContextAware = () => false;
+  translator.translateBatch = async (texts, _method, lang) => texts.map(() => `text in ${lang}`);
+  const translate = makeIpc(translator);
+  const transcript = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n';
+  const media = path.join(dir, 'retry-media');
+  const oldOut = path.join(dir, 'retry-old');
+  const newOut = path.join(dir, 'retry-new');
+  const names = (at) => fs.readdirSync(at).sort();
+  const failedVideo = async ({ first, targets, from = '', to = '' }) => {
+    for (const at of [media, oldOut, newOut]) {
+      fs.rmSync(at, { recursive: true, force: true });
+      fs.mkdirSync(at);
+    }
+    const srt = path.join(from || media, 'movie.srt');
+    fs.writeFileSync(srt, transcript);
+    let now = { targets: first, directory: from };
+    const renderer = loadRenderer(null);
+    renderer.getSelectedTargetLangs = () => now.targets;
+    renderer.getOutputOptions = () => ({ directory: now.directory, policy: 'rename' });
+    const file = { path: path.join(media, 'movie.mp4'), outputs: {} };
+    renderer.translationRequest(file, srt, 'deepl', 'en', false, { language: 'en' });
+    now = { targets, directory: to };
+    file.pendingLangs = targets;
+    file.retryTranslation = true;
+    const result = await translate(renderer.translationRequest(file, srt, 'claude', 'en', false));
+    assert.strictEqual(result.success, true, result.error);
+  };
+  // Nothing was saved yet: the new first language takes movie.srt, as on a first try.
+  await failedVideo({ first: ['ko'], targets: ['ja', 'fr'] });
+  assert.deepStrictEqual(names(media), ['movie.en.srt', 'movie.fr.srt', 'movie.srt']);
+  assert.match(fs.readFileSync(path.join(media, 'movie.srt'), 'utf8'), /text in ja/);
+  // The spoken language is a target now: the transcript keeps movie.srt and is copied once.
+  await failedVideo({ first: ['ko'], targets: ['en', 'ko'] });
+  assert.deepStrictEqual(names(media), ['movie.en.srt', 'movie.ko.srt', 'movie.srt']);
+  assert.strictEqual(fs.readFileSync(path.join(media, 'movie.srt'), 'utf8'), transcript);
+  // Another output folder: the translation goes there, the transcript stays where it was written.
+  await failedVideo({ first: ['ko'], targets: ['ko'], from: oldOut, to: newOut });
+  assert.deepStrictEqual(names(oldOut), ['movie.srt']);
+  assert.deepStrictEqual(names(newOut), ['movie.ko.srt']);
+  // Back to "next to the video": not next to the transcript in the old folder.
+  await failedVideo({ first: ['ko'], targets: ['ko'], from: oldOut });
+  assert.deepStrictEqual(names(oldOut), ['movie.srt']);
+  assert.deepStrictEqual(names(media), ['movie.ko.srt']);
+  for (const at of [media, oldOut, newOut]) fs.rmSync(at, { recursive: true, force: true });
+  console.log('[RetryCurrentSettings] Retry uses the current settings, only for languages without a file (ok)');
+}
+
 // "Skip if it exists" on a finished video: the languages it lacks are added from its original subtitles
 // (movie.<spoken language>.srt), through the real extraction and translation handlers and the renderer's queue. Nothing
 // is transcribed again and no existing file changes; a language movie.srt may already hold is never made twice.
@@ -2132,6 +2258,7 @@ module.exports = async function runTranslationFailureTests() {
     await runSrtEncodings(dir);
     await runRemovedTranscriptRestoresUserFile(dir);
     await runStopKeepsTranslationProgress();
+    await runRetryUsesCurrentSettings(dir);
     await runSkipAddsMissingLanguages(dir);
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);

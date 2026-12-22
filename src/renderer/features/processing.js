@@ -133,16 +133,66 @@ function keepStoppedTranslation(file, result) {
   updateQueueDisplay(); // the row and the run view show the files it saved
 }
 
-// A row picked up again after Retry (or auto-retry) whose translation already ran: the languages of its last request
-// without a file in the outputs reported so far. null for a row never translated (it starts over).
-function retryLanguagesLeft(file) {
+// A row picked up again after Retry (or auto-retry) whose translation already ran: the languages selected now (method:
+// the engine selected now; with none, the languages of its last request) without a file in the outputs reported so far.
+// null for a row never translated (it starts over).
+function retryLanguagesLeft(file, method = 'none') {
   if (!file.translationInput || !file.translationOptions) return null;
-  const requested = file.pendingLangs?.length
-    ? file.pendingLangs
-    : file.failedLangs?.length
-      ? file.failedLangs
-      : file.translationOptions.targetLangs || [];
+  const requested =
+    method !== 'none'
+      ? getSelectedTargetLangs()
+      : file.pendingLangs?.length
+        ? file.pendingLangs
+        : file.failedLangs?.length
+          ? file.failedLangs
+          : file.translationOptions.targetLangs || [];
   return requested.filter((lang) => !Object.hasOwn(file.outputs || {}, lang));
+}
+
+// The translation settings of the moment.
+function currentTranslationSettings(file, method) {
+  return {
+    method,
+    device: document.getElementById('deviceSelect')?.value || 'auto',
+    // The model fixed when the file started (its download was agreed to then), not the one selected now.
+    localModelId:
+      file.localModelAtStart || (typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null),
+    localProcessingMode: document.getElementById('localProcessingSelect')?.value || 'sequential',
+    outputOptions: getOutputOptions(),
+  };
+}
+
+// A retry translates the languages left, from the transcript of the first try (its language and speaker dashes stay),
+// with the settings selected now: the old engine or folder may be why it failed. method none (translation is off now)
+// keeps the settings of the first try.
+function retryOptions(file, method) {
+  const first = file.translationOptions;
+  const ownTranscript = !!first.playerPath && !first.addLanguages;
+  const options = {
+    ...first,
+    targetLangs: [...(file.pendingLangs?.length ? file.pendingLangs : file.failedLangs)],
+    // The "also save the original" choice as it is now, not as it was on the first try.
+    removeOriginal: ownTranscript && !isSaveOriginalOn(),
+  };
+  if (method === 'none') return options;
+  Object.assign(options, currentTranslationSettings(file, method));
+  if (!ownTranscript) return options;
+  // Which language takes video.srt is decided again while no language has a file; the transcript never moves away from
+  // video.srt once its own language is a target (see translationRequest).
+  const selected = getSelectedTargetLangs();
+  if (!Object.keys(file.outputs || {}).length) {
+    options.playerLang = selected[0];
+    options.transcriptLang = first.spokenLang;
+  }
+  if (selected.includes(options.transcriptLang)) options.transcriptLang = null;
+  if ((options.outputOptions.directory || '') !== (first.outputOptions?.directory || '')) {
+    // The transcript stays in the old folder, so no translation takes its name there. "Next to the video" is spelled
+    // out: main would read it as next to the transcript.
+    options.transcriptLang = null;
+    const videoFolder = file.path.slice(0, Math.max(file.path.lastIndexOf('/'), file.path.lastIndexOf('\\')) + 1);
+    options.outputOptions = { ...options.outputOptions, directory: options.outputOptions.directory || videoFolder };
+  }
+  return options;
 }
 
 // transcript: the extraction result for a video run ({ srtPath, language }); absent for an SRT input.
@@ -156,15 +206,9 @@ function translationRequest(file, input, method, language, speakerDashes, transc
     transcript?.language && !targetLangs.includes(transcript.language) ? transcript.language : null;
   const options =
     file.retryTranslation && file.translationOptions
-      ? {
-          ...file.translationOptions,
-          targetLangs: [...(file.pendingLangs?.length ? file.pendingLangs : file.failedLangs)],
-          // The "also save the original" choice as it is now, not as it was on the first try.
-          removeOriginal:
-            !!file.translationOptions.playerPath && !file.translationOptions.addLanguages && !isSaveOriginalOn(),
-        }
+      ? retryOptions(file, method)
       : {
-          method,
+          ...currentTranslationSettings(file, method),
           targetLangs,
           ...(transcript && { playerPath: input, playerLang: targetLangs[0], transcriptLang }),
           ...(existingSrt && { playerPath: existingSrt, addLanguages: true }),
@@ -179,14 +223,7 @@ function translationRequest(file, input, method, language, speakerDashes, transc
             : existingSrt && language !== 'auto'
               ? language
               : null,
-          device: document.getElementById('deviceSelect')?.value || 'auto',
-          // The model fixed when the file started (its download was agreed to then), not the one selected now.
-          localModelId:
-            file.localModelAtStart ||
-            (typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null),
-          localProcessingMode: document.getElementById('localProcessingSelect')?.value || 'sequential',
           speakerDashes,
-          outputOptions: getOutputOptions(),
         };
   file.translationInput = input;
   file.translationOptions = options;
@@ -305,7 +342,9 @@ async function continueProcessing() {
   // Decided at pick-up, not at the Retry click, so a stopped result that arrived in between counts: a row whose
   // translation already ran translates only the languages without a file, from the transcript. With none left (a
   // stopped run that still saved every language) the row is done, with no request and no transcription.
-  const langsLeft = retryLanguagesLeft(file);
+  // The engine selected now: a retry takes it too, unless translation is off (then the one of the first try).
+  const methodSelected = document.getElementById('translationSelect')?.value || 'none';
+  const langsLeft = retryLanguagesLeft(file, methodSelected);
   file.retryTranslation = !!langsLeft?.length;
   if (file.retryTranslation) file.pendingLangs = langsLeft;
   else if (langsLeft && Object.keys(file.outputs || {}).length) {
@@ -323,16 +362,13 @@ async function continueProcessing() {
   }
 
   // 현재 시작 시점의 번역 사용 여부를 캡쳐 (중간 변경과 무관하게 처리 일관성 확보)
-  const methodAtStart =
-    (file.retryTranslation ? file.translationOptions?.method : null) ||
-    document.getElementById('translationSelect')?.value ||
-    'none';
+  const storedRetry = file.retryTranslation && methodSelected === 'none' ? file.translationOptions : null;
+  const methodAtStart = storedRetry?.method || methodSelected;
   // 화자 '-' 설정도 시작 시점 값을 추출과 번역에 똑같이 쓴다(도중에 토글을 바꿔도 한 작업 안에서는 일관).
   const speakerDashesAtStart = localStorage.getItem('speakerDashes') === 'true';
   // The local model is fixed at the start too: the download question below is about this model.
   file.localModelAtStart =
-    (file.retryTranslation && file.translationOptions?.localModelId) ||
-    (typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null);
+    storedRetry?.localModelId || (typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null);
 
   // A local model that is not installed downloads when translation starts: say so first (one-time download, its
   // size, and a warning when this PC is below the recommended memory), once per model and session.
@@ -431,7 +467,7 @@ async function continueProcessing() {
       addOutput(`${I18N[currentUiLang].translationStarting2(`${translationInfo} → ${targetLangNames}`)}\n`);
 
       const translationResult = await window.electronAPI.translateSubtitle(
-        translationRequest(file, file.translationInput || file.path, methodAtStart, language, speakerDashesAtStart)
+        translationRequest(file, file.translationInput || file.path, methodSelected, language, speakerDashesAtStart)
       );
 
       // 중지 후 재시작된 세션이면 이 결과를 반영하지 않는다 (stale 콜백 방지).
