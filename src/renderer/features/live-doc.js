@@ -578,14 +578,15 @@ function renderLiveDoc() {
   if (!card || onScreen) _liveDocErrorShownFor = card ? file : null;
   const reveal = _liveDocReveal >= 0 ? doc.querySelector(`.cue[data-index="${_liveDocReveal}"]`) : null;
   _liveDocReveal = -1;
-  if (reveal) {
-    reveal.scrollIntoView({ block: 'center' });
+  // While translating, the list stays on the line being translated: it is at the bottom when transcription ends, and an
+  // empty list counts as at the bottom too, so following the end would never show it.
+  const current = translating ? doc.querySelector('.cue.is-current') : null;
+  if (reveal || current) {
+    (reveal || current).scrollIntoView({ block: 'center' });
   } else if (follow || cardAppears) {
     scroller.scrollTop = scroller.scrollHeight;
     // A short list (the smallest window) shows the error card from its title, not only its last lines.
     const above = card ? card.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4 : 0;
     if (above < 0) scroller.scrollTop += above;
-  } else if (translating) {
-    doc.querySelector('.cue.is-current')?.scrollIntoView({ block: 'center' });
   }
 }

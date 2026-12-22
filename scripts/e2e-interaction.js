@@ -1758,6 +1758,43 @@ async function run() {
     );
   }
 
+  // While a file is translated the list stays on the current line, also when it was at the bottom (it is after
+  // transcription, and an empty list counts as at the bottom).
+  {
+    const follow = await w.evaluate(() => {
+      const cues = Array.from({ length: 200 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `line ${i + 1}` }));
+      const file = {
+        path: 'C:\\media\\long.srt',
+        status: 'translating',
+        progress: 0,
+        live: { cues, final: true, trIndex: 9, phase: 'translating' },
+      };
+      clearQueue();
+      window.__E2E_HOOK__.setFileQueue([file]);
+      selectedRunIndex = 0;
+      setWorkspaceMode('progress');
+      setView('workspace');
+      renderRunView();
+      const scroller = document.getElementById('docScroll');
+      const inView = () => {
+        const box = scroller.getBoundingClientRect();
+        const row = document.querySelector('.cue.is-current')?.getBoundingClientRect();
+        return !!row && row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+      };
+      renderLiveDoc();
+      const first = inView();
+      scroller.scrollTop = scroller.scrollHeight;
+      file.live.trIndex = 41;
+      renderLiveDoc();
+      const result = { first, fromBottom: inView(), scrollable: scroller.scrollHeight > scroller.clientHeight * 2 };
+      clearQueue();
+      return result;
+    });
+    if (!follow.first || !follow.fromBottom || !follow.scrollable)
+      fail(`The list left the line being translated: ${JSON.stringify(follow)}`);
+    ok('Subtitle list: stays on the line being translated, also from the bottom of the list');
+  }
+
   // A translated .srt that failed shows its rows from the top: the error card after them is scrolled to when it first
   // appears (and when the failed file is opened again), not on later redraws of the same file.
   {
@@ -2672,6 +2709,11 @@ async function run() {
       const atOnce = rows();
       noteLocalRun(runLine('1 (reduced)'));
       const steppedDown = rows();
+      noteLocalRun(runLine('1')); // another language with few lines: nothing was reduced
+      const short = rows();
+      noteLocalRun('로컬 번역: 병렬 실행 준비에 실패해 같은 GPU에서 하나씩 번역으로 다시 시도합니다');
+      noteLocalRun(runLine('1')); // after a crash the new process does not say it was more
+      const crashed = rows();
       currentProcessingIndex = -1;
       document.getElementById('outputPolicy').value = 'skip';
       applyI18n('ko');
@@ -2693,6 +2735,8 @@ async function run() {
         spoken,
         atOnce,
         steppedDown,
+        short,
+        crashed,
         policy,
         log,
         expected: {
@@ -2702,6 +2746,7 @@ async function run() {
           speech: en.inspSpeech,
           atOnce: en.runAtOnce + en.runAtOnceGroups.replace('{count}', 8),
           steppedDown: `${en.runAtOnce}${en.runAtOnceOne} · ${en.runAtOnceReduced}`,
+          short: en.runAtOnce + en.runAtOnceOne,
           policy: en.outputPolicyHelp.skip,
         },
       };
@@ -2716,6 +2761,8 @@ async function run() {
     if (
       words.atOnce.at(-1) !== words.expected.atOnce ||
       words.steppedDown.at(-1) !== words.expected.steppedDown ||
+      words.short.at(-1) !== words.expected.short ||
+      words.crashed.at(-1) !== words.expected.steppedDown ||
       words.atOnce.some((row) => row.startsWith(words.expected.speech))
     )
       fail(`The run panel shows the wrong count of groups at once: ${JSON.stringify(words)}`);

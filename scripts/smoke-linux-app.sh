@@ -17,8 +17,9 @@ PROFILE="$(mktemp -d)"
 LOG="$PROFILE/app.log"
 PID=""
 cleanup() {
-  if [[ -n "$PID" ]] && kill -0 "$PID" 2>/dev/null; then
-    kill "$PID" 2>/dev/null || true
+  # The whole process group: an AppImage runs the app as a child, which would outlive the AppImage process.
+  if [[ -n "$PID" ]]; then
+    kill -- "-$PID" 2>/dev/null || true
     wait "$PID" 2>/dev/null || true
   fi
   rm -rf "$PROFILE"
@@ -29,7 +30,7 @@ if [[ "$APP" == *.AppImage ]]; then
   export APPIMAGE_EXTRACT_AND_RUN=1
 fi
 
-WHISPER_PORTABLE_DATA="$PROFILE" ELECTRON_DISABLE_SANDBOX=1 "$APP" --no-sandbox "$@" >"$LOG" 2>&1 &
+WHISPER_PORTABLE_DATA="$PROFILE" ELECTRON_DISABLE_SANDBOX=1 setsid "$APP" --no-sandbox "$@" >"$LOG" 2>&1 &
 PID=$!
 
 FOUND=0

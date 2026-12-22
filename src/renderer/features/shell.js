@@ -498,13 +498,16 @@ function _fileLabel(file) {
 }
 
 // The local model says how many subtitle groups it translates at once when it starts on a file, and again when a
-// fallback changes the number (local-translator.js translateLocalBatch).
+// fallback changes the number (local-translator.js translateLocalBatch). After a crash the new process is asked for
+// one at a time and does not know it was more: the retry notice before it tells (local-llama-client.js).
 function noteLocalRun(text) {
+  const info = fileQueue[currentProcessingIndex]?.runInfo;
+  if (!info) return;
+  if (/^로컬 번역: .*하나씩 번역으로 다시 시도/.test(text)) info.steppedDown = true;
   const run = /^로컬 번역: 실행 정보 .*\bworkers=(\d+)( \(reduced\))?/.exec(text);
-  const file = fileQueue[currentProcessingIndex];
-  if (!run || !file?.runInfo) return;
-  file.runInfo.atOnce = Number(run[1]);
-  file.runInfo.reduced = !!run[2];
+  if (!run) return;
+  info.atOnce = Number(run[1]);
+  info.reduced = !!run[2] || !!info.steppedDown;
   updateRunKv();
 }
 

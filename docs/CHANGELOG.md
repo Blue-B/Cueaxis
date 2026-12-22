@@ -66,6 +66,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **Cohere: long files on slow devices could hit the 3-hour limit.** The limit now grows with the audio length, up to 6 hours.
 - **Linux: saved subtitles were readable only by their owner.** They now get the normal file permissions.
 - **A failure with the code `LOCAL_TEXT_TOO_LONG` was counted as `unknown`** in the statistics.
+- **The subtitle list follows the translation:** when the list was at its end, as it is after speech recognition, it stayed there while the file was translated. It now keeps the line being translated in view.
 
 Thanks to @ThorstenWessel for the reports #88 to #95.
 
