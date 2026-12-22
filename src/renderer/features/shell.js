@@ -1335,8 +1335,19 @@ function wispyElement(pose, sizeClass = 'wispy-sm') {
   return box;
 }
 
+// Wispy floats 6 px up and down every 4 s, in 8 small steps a second. The same float as a CSS animation, steps() too,
+// redraws the window on every screen refresh and took 17% of an RTX 2060 that speech recognition and translation need.
+function floatWispy() {
+  if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const y = 3 * Math.cos((performance.now() / 4000) * 2 * Math.PI) - 3;
+  for (const el of document.querySelectorAll('.wispy:not(.wispy-xs)')) {
+    if (el.offsetParent) el.style.translate = `0 ${y.toFixed(1)}px`;
+  }
+}
+
 function initWispy() {
   document.querySelectorAll('.wispy').forEach(fillWispy);
+  setInterval(floatWispy, 125);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

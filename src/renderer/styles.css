@@ -1599,7 +1599,7 @@ textarea:focus-visible {
   overflow: hidden;
 }
 /* Placeholder lines stay still: anything that moves smoothly makes the GPU redraw the window every frame, and speech
-   recognition and local translation need that GPU (one floating Wispy took 17% of an RTX 2060). */
+   recognition and local translation need that GPU (see floatWispy). */
 .cue-tr.is-pending {
   border-radius: var(--r-pill);
 }
@@ -2852,22 +2852,6 @@ textarea:focus-visible {
 .wispy-md {
   --h: 112px;
 }
-.wispy:not(.wispy-xs) {
-  animation: float 4s ease-in-out infinite;
-}
-/* Still while a file is processed: see the placeholder lines. */
-#runWispy {
-  animation: none;
-}
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
 
 /* ---- Stage (empty state) ---- */
 .page-head .wispy {
@@ -3299,7 +3283,6 @@ textarea:focus-visible {
   padding-right: 8px;
 }
 .toast-notification .wispy {
-  animation: none;
   width: 60px;
 }
 .toast-notification button {
@@ -3344,7 +3327,6 @@ textarea:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wispy,
   .cue.is-current .cue-text::after {
     animation: none !important;
   }
@@ -4781,7 +4763,6 @@ button.wiz-row:hover {
 }
 .engine-card-art .wispy {
   --h: 48px;
-  animation: none;
 }
 .engine-card-title {
   font-size: calc(16.5px * var(--text-scale));
@@ -5002,7 +4983,7 @@ button.wiz-row:hover {
 }
 #composeView.drag-active .dropzone.is-empty .wispy-stage,
 .dropzone.is-empty:hover .wispy-stage {
-  animation: none;
+  translate: none !important; /* no float (floatWispy) while it is lifted */
   transform: translateY(-8px);
   transition: transform 0.3s var(--ease);
 }
@@ -5046,7 +5027,6 @@ button.wiz-row:hover {
   .sub-card,
   .wispy-stage {
     transition: none !important;
-    animation: none !important;
   }
 }
 /* Only the front card shows its timecode; the cards behind it show their text line only. */
