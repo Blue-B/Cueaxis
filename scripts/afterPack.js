@@ -14,6 +14,9 @@
  *
  * Electron's DirectX shader compiler (dxcompiler.dll, dxil.dll) is removed: only
  * WebGPU loads it, and the app draws no WebGPU content.
+ *
+ * First, on every platform, app.asar may hold only the app itself. A `files` list under win/linux/mac that has only
+ * exclusions makes electron-builder pack the whole repository beside it (whisper-cpp with its CUDA files included).
  */
 const fs = require('fs');
 const path = require('path');
@@ -28,6 +31,24 @@ async function sha256(file) {
   const hash = createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
+}
+
+const APP_ENTRIES = new Set(['assets', 'build', 'locales', 'node_modules', 'package.json', 'src']);
+
+function assertOnlyAppFiles(asarFile) {
+  const fd = fs.openSync(asarFile, 'r');
+  let header;
+  try {
+    const sizes = Buffer.alloc(16);
+    fs.readSync(fd, sizes, 0, 16, 0);
+    const json = Buffer.alloc(sizes.readUInt32LE(12));
+    fs.readSync(fd, json, 0, json.length, 16);
+    header = JSON.parse(json.toString('utf8'));
+  } finally {
+    fs.closeSync(fd);
+  }
+  const extra = Object.keys(header.files).filter((name) => !APP_ENTRIES.has(name));
+  if (extra.length) throw new Error(`app.asar holds files that are not part of the app: ${extra.join(', ')}`);
 }
 
 // Everything is checked before the first move so a failure leaves the app folder as it was.
@@ -45,6 +66,8 @@ function moveCudaPackOut(resourcesDir, packDir) {
 }
 
 module.exports = async function afterPack(context) {
+  const asarFile = path.join(context.appOutDir, 'resources', 'app.asar');
+  if (fs.existsSync(asarFile)) assertOnlyAppFiles(asarFile);
   if (context.electronPlatformName !== 'win32') return;
   for (const dll of UNUSED_ELECTRON_DLLS) fs.rmSync(path.join(context.appOutDir, dll), { force: true });
   const resourcesDir = path.join(context.appOutDir, 'resources');

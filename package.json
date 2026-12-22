@@ -57,7 +57,13 @@
       "node_modules/**/*",
       "!node_modules/**/{*.md,*.markdown,LICENSE*,test,tests,__tests__,*.map}",
       "!node_modules/node-llama-cpp/llama/gitRelease.bundle",
-      "!node_modules/@node-llama-cpp/**/*.{lib,exp}"
+      "!node_modules/@node-llama-cpp/**/*.{lib,exp}",
+      "!node_modules/@node-llama-cpp/!(${os}-*)/**",
+      "!node_modules/@node-llama-cpp/{linux,win}-arm*/**",
+      "!node_modules/@node-llama-cpp/linux-x64-cuda*/**",
+      "!node_modules/7zip-bin/{linux,mac}/**",
+      "!node_modules/7zip-bin/win/{arm64,ia32}/**",
+      "!node_modules/7zip-bin/!(${os})/**"
     ],
     "extraResources": [
       {
@@ -108,15 +114,6 @@
             "!**/{llama,SDL2,parakeet}.dll"
           ]
         }
-      ],
-      "files": [
-        "!node_modules/@node-llama-cpp/linux-*/**",
-        "!node_modules/@node-llama-cpp/win-arm64/**",
-        "!node_modules/@node-llama-cpp/mac-*/**",
-        "!node_modules/7zip-bin/linux/**",
-        "!node_modules/7zip-bin/mac/**",
-        "!node_modules/7zip-bin/win/arm64/**",
-        "!node_modules/7zip-bin/win/ia32/**"
       ]
     },
     "linux": {
@@ -143,17 +140,6 @@
       "category": "AudioVideo",
       "artifactName": "Cueaxis-${version}-linux-${arch}.${ext}",
       "maintainer": "Blue-B",
-      "files": [
-        "!node_modules/@node-llama-cpp/linux-arm64/**",
-        "!node_modules/@node-llama-cpp/linux-armv7l/**",
-        "!node_modules/@node-llama-cpp/linux-x64-cuda-ext/**",
-        "!node_modules/@node-llama-cpp/linux-x64-cuda/**",
-        "!node_modules/@node-llama-cpp/win-*/**",
-        "!node_modules/@node-llama-cpp/mac-*/**",
-        "!node_modules/7zip-bin/win/**",
-        "!node_modules/7zip-bin/mac/**",
-        "!node_modules/7zip-bin/linux/**"
-      ],
       "syncDesktopName": true,
       "synopsis": "Local AI subtitle extraction and translation",
       "description": "Extract subtitles from video locally with whisper.cpp and translate them with online or on-device models."
@@ -173,15 +159,6 @@
             "*.dylib"
           ]
         }
-      ],
-      "files": [
-        "!node_modules/@node-llama-cpp/linux-*/**",
-        "!node_modules/@node-llama-cpp/win-arm64/**",
-        "!node_modules/@node-llama-cpp/mac-*/**",
-        "!node_modules/7zip-bin/linux/**",
-        "!node_modules/7zip-bin/mac/**",
-        "!node_modules/7zip-bin/win/arm64/**",
-        "!node_modules/7zip-bin/win/ia32/**"
       ]
     },
     "nsis": {
