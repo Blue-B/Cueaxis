@@ -1152,6 +1152,7 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
       try {
         btn.disabled = true;
         if (m.category === 'translation' && window.electronAPI?.localModelCancel) {
+          _localFitAccepted.delete(m.hyId); // the next job asks before it downloads this model again
           await window.electronAPI.localModelCancel(m.hyId);
         } else if ((m.whisperKey || m.syncEngine) && window.electronAPI?.whisperModelCancel) {
           await window.electronAPI.whisperModelCancel(m.syncEngine ? 'sync' : m.whisperKey);
@@ -1175,6 +1176,7 @@ function _paintModels({ installedSet, hw, fits, hyMt2Sizes }) {
         if (m.category === 'translation' && window.electronAPI?.localModelDelete) {
           const removed = await window.electronAPI.localModelDelete(m.hyId);
           if (removed?.success === false) throw new Error(removed.error || 'delete failed');
+          _localFitAccepted.delete(m.hyId); // needs a download again: the next job asks first
         } else if (m.syncEngine && window.electronAPI?.deleteSyncEngine) {
           const removed = await window.electronAPI.deleteSyncEngine();
           if (removed?.success === false) throw new Error(removed.error || 'delete failed');

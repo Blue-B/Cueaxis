@@ -1604,6 +1604,103 @@ async function runSkippedSrtStartsWithATranslator() {
   console.log('[SkippedSrt] an SRT skipped without a translator starts once one is chosen (ok)');
 }
 
+// The download of the local model is cancelled on the Models page while a job waits for it: the batch ends as with
+// Stop, instead of the next file starting the same download, and the model is asked about again. The same after the
+// model was deleted.
+async function runCancelledLocalDownloadEndsTheBatch() {
+  const read = (file) => fs.readFileSync(path.join(__dirname, '../src/renderer/features', file), 'utf8');
+  const models = read('models.js');
+  const from = models.indexOf(`  grid.querySelectorAll('[data-model-action="cancel-download"]')`);
+  assert.ok(from > 0);
+  const wireButtons = `(function (grid, models) {\n${models.slice(from, models.indexOf('\n}\n', from))}\n})`;
+  const requests = [];
+  const asked = [];
+  const timers = [];
+  let onProgress = null;
+  let cancelled = true;
+  const local = { id: 'hy-mt3', hyId: 'mt3', category: 'translation', name: 'MT3', size: '1 GB' };
+  const context = loadProcessingRenderer({
+    files: ['/v/one.srt', '/v/two.srt'],
+    method: 'local',
+    electronAPI: {
+      onTranslationProgress: (handler) => (onProgress = handler),
+      localModelFit: async () => ({}),
+      localModelStatus: async () => ({ installed: false, sizeMB: 1000 }),
+      localModelCancel: async () => true,
+      localModelDelete: async () => true,
+      translateSubtitle: async (request) => {
+        requests.push(request.filePath);
+        const result = cancelled
+          ? { success: false, userStopped: true, error: 'Stopped by user', pendingLangs: ['ko', 'en', 'ja'] }
+          : { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
+        // main sends the event first, then the reply
+        onProgress({ stage: cancelled ? 'error' : 'completed', sessionId: request.sessionId, ...result });
+        return result;
+      },
+    },
+  });
+  Object.assign(context, {
+    setTimeout: (callback) => timers.push(callback),
+    setInterval: () => 0,
+    clearInterval() {},
+    MODEL_CATALOG: [local],
+    getSelectedLocalModelId: () => 'mt3',
+    localModelFitWarning: async () => '',
+    askModelDownload: async (label) => asked.push(label) > 0,
+    AUTO_RETRY_MAX: 2,
+    uiConfirm: async () => true,
+    renderModels() {},
+    _modelDisplayName: () => 'MT3',
+    getLocalizedError: String,
+    _downloadPhase: null,
+    targetText: '',
+  });
+  const stubs = ['updateProgress', 'addOutput', 'setProgressTarget', 'resetProgress', 'stopIndeterminate'];
+  vm.runInContext(read('progress.js'), context);
+  for (const name of stubs) context[name] = () => {};
+  let ended = 0;
+  context.announceBatchEnd = () => ended++;
+  const click = {};
+  const button = (action) => ({
+    getAttribute: () => local.id,
+    addEventListener: (_type, handler) => (click[action] = handler),
+  });
+  const grid = { querySelectorAll: (selector) => [button(/action="([^"]+)"/.exec(selector)[1])] };
+  vm.runInContext(wireButtons, context)(grid, [local]);
+  const settle = async () => {
+    while (timers.length) await timers.shift()();
+  };
+  const start = async () => {
+    context.isProcessing = true;
+    context.fileQueue.forEach((file) => (file.status = 'pending'));
+    await context.continueProcessing();
+    await settle();
+  };
+
+  await start();
+  assert.deepStrictEqual(requests, ['/v/one.srt'], 'the next file does not start the cancelled download again');
+  assert.deepStrictEqual(
+    Array.from(context.fileQueue, (file) => file.status),
+    ['stopped', 'pending']
+  );
+  assert.strictEqual(context.isProcessing, false);
+  assert.strictEqual(ended, 1);
+  assert.strictEqual(asked.length, 1);
+
+  // Started again: asked once more after a cancel and after a delete, not for every file.
+  cancelled = false;
+  await click['cancel-download']();
+  await start();
+  assert.strictEqual(asked.length, 2, 'asked again after a cancel');
+  assert.strictEqual(requests.length, 3, 'both files ran');
+  await start();
+  assert.strictEqual(asked.length, 2, 'once per model');
+  await click.delete();
+  await start();
+  assert.strictEqual(asked.length, 3, 'asked again after a delete');
+  console.log('[CancelledLocalDownload] ends the batch; a cancelled or deleted model is asked about again (ok)');
+}
+
 // Stop and Start again during the 2 s pause after a file without translation: the old loop wakes up in a new run and
 // must not go on next to it (it would process the next file twice and announce the end while that file still runs).
 async function runPauseBetweenFilesChecksTheRun() {
@@ -2336,6 +2433,7 @@ module.exports = async function runTranslationFailureTests() {
     await runRetryUsesCurrentSettings(dir);
     await runSkipAddsMissingLanguages(dir);
     await runSkippedSrtStartsWithATranslator();
+    await runCancelledLocalDownloadEndsTheBatch();
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);
     await runJobIpcArgumentsAreChecked(dir);

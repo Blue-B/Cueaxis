@@ -387,13 +387,15 @@ if (window?.electronAPI) {
                 f.status !== 'translating'
             ).length;
 
-            if (remainingFiles > 0 && !shouldStop) {
+            // The local model download this file waited for was cancelled: the batch ends as with Stop, or the
+            // next file would start the same download again.
+            if (remainingFiles > 0 && !shouldStop && !data.userStopped) {
               addOutput(`${I18N[currentUiLang].processingNext(remainingFiles)}\n\n`);
 
               // 다음 파일 처리 시작
               await continueProcessing();
             } else {
-              if (retryFailedAutomatically()) {
+              if (!data.userStopped && retryFailedAutomatically()) {
                 await continueProcessing();
                 return;
               }

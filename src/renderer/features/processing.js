@@ -291,6 +291,7 @@ function announceBatchEnd() {
   addOutput(`\n${d.allTasksComplete(completedCount, errorCount, stoppedCount)}\n`);
 }
 
+// Local models a job need not ask about again; cancelling a download or deleting the model asks again (models.js).
 const _localFitAccepted = new Set();
 
 async function continueProcessing() {
