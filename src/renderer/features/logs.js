@@ -130,6 +130,11 @@ function _placeToast(toast) {
     const toastBottom = Math.min(top - 12, toast.getBoundingClientRect().bottom);
     if (toastBottom > card.top && toastBottom - toast.offsetHeight < card.bottom) top = Math.max(card.top, list.top);
   }
+  // Never over the start button, which is as wide as the page in a narrow window: the pointer on it would hold the toast.
+  const run = document.getElementById('runBtn')?.getBoundingClientRect();
+  const self = toast.getBoundingClientRect();
+  if (run?.height && self.bottom > run.top && self.top < run.bottom && self.right > run.left && self.left < run.right)
+    top = Math.min(top, run.top);
   if (top >= window.innerHeight) return;
   const bottom = window.innerHeight - top + 12;
   if (window.innerHeight - bottom - toast.offsetHeight < 80) {

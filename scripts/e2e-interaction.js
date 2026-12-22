@@ -2355,6 +2355,22 @@ async function run() {
     setWorkspaceMode('compose');
   });
 
+  // A batch-end toast in the file list never covers the start button, which spans the page in a narrow window.
+  {
+    const covered = await w.evaluate(() => {
+      showToast('1 file finished', { tone: 'success', label: 'Open folder', onClick() {} });
+      const toast = document.querySelector('.toast-notification');
+      const run = document.getElementById('runBtn').getBoundingClientRect();
+      const box = toast.getBoundingClientRect();
+      toast._dismiss();
+      return (
+        !run.height || (box.bottom > run.top && box.top < run.bottom && box.right > run.left && box.left < run.right)
+      );
+    });
+    if (covered) fail('The toast covers the start button');
+    ok('Toast in the file list: above the start button');
+  }
+
   // Settings search finds the API key section and the About card, and says "no results" when the only match is in a
   // hidden section; Save stays off after loading and turns on after "Reset to default prompt".
   {
