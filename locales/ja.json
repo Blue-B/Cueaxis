@@ -207,7 +207,7 @@
   "localProcessingLabel": "ローカル翻訳の処理方式",
   "localProcessingAuto": "自動調整",
   "localProcessingSequential": "1件ずつ翻訳",
-  "localProcessingHint": "字幕の並列処理を自動調整する試験的機能です。常に最速の設定になるとは限りません。問題がある場合は「1件ずつ翻訳」を選択してください。",
+  "localProcessingHint": "NVIDIAグラフィックカードのメモリに余裕があるとき、字幕を最大8グループ同時に翻訳する試験的機能です。メモリが足りないときや短いファイルでは1件ずつ翻訳します。問題がある場合は「1件ずつ翻訳」を選択してください。",
   "toastOpenFolder": "フォルダを開く",
   "downloadingModel": "モデルをダウンロード中",
   "labelTargetLanguage": "翻訳先の言語",

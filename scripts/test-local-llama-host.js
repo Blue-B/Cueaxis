@@ -248,6 +248,22 @@ async function runLocalLlamaHostTests() {
     for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-7b'])) break;
     assert.strictEqual(batchArgs[2], 'auto');
 
+    // A crash with several sequences open: one at a time on the GPU comes next, and only a crash there means the CPU.
+    for (const [sequences, device, concurrency] of [
+      [8, 'auto', 1],
+      [1, 'cpu', 1],
+    ]) {
+      const crash = stallClient.translateLocalBatch([['hang'], 'ko', 'auto', 'mt3-30b', undefined, 4]);
+      const crashNext = crash.next();
+      await tick();
+      await tick();
+      forks.at(-1).emit('message', { type: 'sequences', count: sequences });
+      forks.at(-1).emit('exit', 3221225477);
+      await assert.rejects(crashNext, /LOCAL_MODEL_LOAD/);
+      for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-30b', undefined, 4])) break;
+      assert.deepStrictEqual(batchArgs.slice(2), [device, 'mt3-30b', concurrency, 4], `after ${sequences} sequences`);
+    }
+
     calls.splice(0);
     await client.unloadModel();
     assert.ok(calls.includes('unload'));

@@ -62,6 +62,8 @@ function createLlamaHostClient({
   // Models whose host crashed while translating on the GPU: they run on the CPU from then on, as the host does itself
   // after a failed GPU load, instead of crashing again at every retry. The value says whether the user was told.
   const gpuCrashedModels = new Map();
+  // Models whose host crashed while several sequences were open: one at a time on the GPU is tried before the CPU.
+  const parallelCrashedModels = new Set();
   const gpuEnv = () => `${process.env.CUDA_VISIBLE_DEVICES}|${process.env.CUDA_DEVICE_ORDER}`;
 
   function start() {
@@ -89,6 +91,10 @@ function createLlamaHostClient({
         if (/\bmodel=\S+, backend=/.test(message.message)) current.modelRan = true;
         return onNotify(message.message);
       }
+      if (message.type === 'sequences') {
+        current.sequences = message.count;
+        return;
+      }
       if (message.value?.item) current.modelRan = true;
       if (message.type === 'binding-test') return relayBindingTest(current, message);
       const request = current.pending.get(message.id);
@@ -111,6 +117,13 @@ function createLlamaHostClient({
       if (!current.endedAfterStop) {
         for (const modelId of current.gpuBatchModels) {
           if (gpuCrashedModels.has(modelId)) continue;
+          if (current.sequences > 1 && !parallelCrashedModels.has(modelId)) {
+            parallelCrashedModels.add(modelId);
+            console.warn(
+              `[Local] the translation process stopped with ${current.sequences} sequences (exit code ${code}): ${modelId} runs one at a time`
+            );
+            continue;
+          }
           gpuCrashedModels.set(modelId, false);
           console.warn(
             `[Local] the translation process stopped on the GPU (exit code ${code}): ${modelId} uses the CPU`
@@ -161,9 +174,11 @@ function createLlamaHostClient({
         onNotify('로컬 번역: GPU를 사용할 수 없어 CPU로 진행합니다 (the GPU run of this model stopped unexpectedly)');
       }
     }
+    if (parallelCrashedModels.has(modelId)) args = [...args.slice(0, 4), 1, ...args.slice(5)];
     const gpuModel = args[2] !== 'cpu' && typeof modelId === 'string' ? modelId : null;
     target.openBatches++;
     target.modelRan = false; // this batch may load another model first
+    target.sequences = 1;
     if (gpuModel) target.gpuBatchModels.push(gpuModel);
     let batch = null;
     let done = false;
@@ -211,6 +226,7 @@ function createLlamaHostClient({
     // also lets a model that crashed on the GPU try it again, as the host's own unload does.
     unloadModel: () => {
       gpuCrashedModels.clear();
+      parallelCrashedModels.clear();
       return host ? send(host, 'call', { name: 'unloadModel', args: [] }) : Promise.resolve();
     },
     abortTranslation,

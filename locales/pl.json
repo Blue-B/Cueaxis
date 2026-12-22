@@ -207,7 +207,7 @@
   "localProcessingLabel": "Tryb tłumaczenia lokalnego",
   "localProcessingAuto": "Automatycznie",
   "localProcessingSequential": "Tłumacz pojedynczo",
-  "localProcessingHint": "Funkcja eksperymentalna automatycznie dobierająca równoległe tłumaczenie napisów. Nie gwarantuje najszybszego ustawienia. W razie problemów wybierz „Tłumacz pojedynczo”.",
+  "localProcessingHint": "Funkcja eksperymentalna: gdy karta NVIDIA ma dość wolnej pamięci, tłumaczy do 8 grup napisów naraz. Przy mniejszej ilości pamięci lub krótkim pliku tłumaczy pojedynczo. W razie problemów wybierz „Tłumacz pojedynczo”.",
   "toastOpenFolder": "Otwórz folder",
   "downloadingModel": "Pobieranie modelu",
   "labelTargetLanguage": "Tłumacz na",

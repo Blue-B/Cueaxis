@@ -207,7 +207,7 @@
   "localProcessingLabel": "이 PC 번역 처리",
   "localProcessingAuto": "자동 조절",
   "localProcessingSequential": "하나씩 번역",
-  "localProcessingHint": "여러 자막을 동시에 처리하는 정도를 알아서 조절하는 실험 기능이에요. 늘 가장 빠른 설정이 되지는 않아요. 문제가 있으면 ‘하나씩 번역’을 고르세요.",
+  "localProcessingHint": "NVIDIA 그래픽카드 메모리가 넉넉하면 자막을 최대 8묶음씩 동시에 번역하는 실험 기능이에요. 메모리가 모자라거나 파일이 짧으면 하나씩 번역해요. 문제가 있으면 ‘하나씩 번역’을 고르세요.",
   "toastOpenFolder": "폴더 열기",
   "downloadingModel": "모델 받는 중",
   "labelTargetLanguage": "번역할 언어",

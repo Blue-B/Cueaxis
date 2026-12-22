@@ -20,17 +20,19 @@ function fixture(options = {}) {
     maxActive: 0,
     loads: [],
     contexts: new Set(),
+    // Parallel workers: sequences of the live contexts.
+    warmups: 0,
+    get workers() {
+      return [...this.contexts].reduce((sum, context) => sum + context.totalSequences, 0);
+    },
     attempts: 0,
     starts: [],
     unsafeDisposals: 0,
     notices: [],
     fallbacks: [],
-    clock: 0,
     prompts: [],
     maxTokens: [],
     smiCalls: [],
-    vramTaken: 0,
-    unsafeRetries: 0,
   };
   const native = {
     async getLlama({ gpu }) {
@@ -55,46 +57,41 @@ function fixture(options = {}) {
             gpuLayers: cpu ? 0 : options.partial ? 12 : 33,
             fileInsights: {
               totalLayers: 33,
-              estimateContextResourceRequirements({ flashAttention }) {
+              estimateContextResourceRequirements({ flashAttention, sequences }) {
                 assert.strictEqual(typeof flashAttention, 'boolean', 'the V1 estimator reads "auto" as enabled');
                 if (options.estimateFailure) throw new Error('Unknown model architecture');
-                return { gpuVram: options.contextVram ?? 128 * MiB, cpuRam: 32 * MiB };
+                return { gpuVram: options.contextVram ?? sequences * 64 * MiB, cpuRam: 32 * MiB };
               },
             },
             async dispose() {
               if (state.active) state.unsafeDisposals++;
               assert.strictEqual(state.active, 0, 'model must outlive all evaluations');
             },
-            async createContext({ sequences = 1, createSignal, ignoreMemorySafetyChecks }) {
+            async createContext({ sequences = 1, contextSize, flashAttention, createSignal }) {
               state.attempts++;
-              state.clock += options.setupCost || 0;
-              assert.strictEqual(sequences, 1, 'never share a native context between concurrent cues');
-              if (options.waitForAllocationAbort && state.contexts.size) {
+              assert.strictEqual(
+                contextSize,
+                2048,
+                'each sequence keeps 2048 tokens (node-llama-cpp sizes it per sequence)'
+              );
+              assert.strictEqual(Boolean(flashAttention), sequences > 1, 'flash attention only for batched sequences');
+              if (options.waitForAllocationAbort && sequences > 1) {
                 await new Promise((_resolve, reject) =>
                   createSignal.addEventListener('abort', () => reject(createSignal.reason), { once: true })
                 );
               }
-              if ((options.allocationFailure || options.allocationError) && state.contexts.size) {
-                state.parallelFailed = true;
+              if ((options.allocationFailure || options.allocationError) && sequences > 1) {
                 throw new Error(options.allocationError || 'Insufficient memory for context');
               }
-              // `vramTaken`: once an extra context failed, another process holds the VRAM for that many
-              // later GPU context attempts (the ignoreMemorySafetyChecks retry included).
-              if (!cpu && state.parallelFailed && state.vramTaken < (options.vramTaken || 0)) {
-                state.vramTaken++;
-                state.unsafeRetries += ignoreMemorySafetyChecks ? 1 : 0;
-                throw new Error('A context size of 2048 is too large for the available VRAM');
-              }
-              let assigned = false;
+              let assigned = 0;
               const context = {
                 id: state.attempts,
                 batchSize: 512,
                 flashAttention: options.flashAttention ?? false,
-                busy: false,
+                totalSequences: sequences,
                 getSequence() {
-                  assert.strictEqual(assigned, false, 'one sequence per independent context');
-                  assigned = true;
-                  return context;
+                  assert.ok(assigned < sequences, 'no more sequences than the context was created with');
+                  return { id: context.id * 100 + assigned++, busy: false };
                 },
                 async dispose() {
                   if (state.active) state.unsafeDisposals++;
@@ -125,6 +122,17 @@ function fixture(options = {}) {
         const text = prompt.includes('[Source Text]\n')
           ? prompt.split('[Source Text]\n')[1]
           : prompt.slice(prompt.indexOf('\n\n') + 2);
+        // `parallelErrorAt`: the n-th prompt of the job from which several sequences fail (0: the warm-up).
+        const parallelFails =
+          options.parallelError && state.workers > 1 && state.starts.length >= options.parallelErrorAt;
+        if (text === 'Hello.' && maxTokens === 8) {
+          state.active--;
+          context.busy = false;
+          state.warmups++;
+          if (parallelFails) throw new Error(options.parallelError);
+          if (options.warmFailure) throw new Error('CUDA OOM');
+          return '안녕';
+        }
         state.starts.push(text);
         state.prompts.push(prompt);
         state.maxTokens.push(maxTokens);
@@ -137,13 +145,13 @@ function fixture(options = {}) {
           } else {
             await new Promise((resolve) => setTimeout(resolve, context.id % 4 === 1 ? 5 : 1));
           }
-          if (options.cost) state.clock += options.cost(state.contexts.size) / state.contexts.size;
+          if (parallelFails) throw new Error(options.parallelError);
           // `stall(text, n)`: the n-th prompt for this source outlasts the prompt timeout (a GPU stall).
           if (options.stall?.(text, state.starts.filter((start) => start === text).length)) {
             throw new Error('LOCAL_TIMEOUT: local model operation exceeded 180000ms');
           }
-          if (options.promptFailure && state.contexts.size > 1) throw new Error('CUDA OOM');
-          if (options.mixedFailure && state.contexts.size > 1) {
+          if (options.promptFailure && state.workers > 1) throw new Error('CUDA OOM');
+          if (options.mixedFailure && state.workers > 1) {
             throw new Error(context.id % 2 ? 'LOCAL_UNTRANSLATED: test' : 'Unexpected native failure');
           }
           if (options.genericFailure) throw new Error('Unexpected native failure');
@@ -201,7 +209,7 @@ function fixture(options = {}) {
     setTimeout,
     clearTimeout,
     AbortController,
-    performance: options.cost ? { now: () => state.clock } : performance,
+    performance,
     require(name) {
       if (name === './error-logger')
         return {
@@ -257,7 +265,7 @@ async function until(predicate) {
 async function runLocalBatchTests() {
   const texts = Array.from({ length: 32 }, (_, index) => `sentence number ${index}`);
   for (const [options, expected] of [
-    [{}, 2],
+    [{}, 4],
     [{ device: 'cpu' }, 1],
     [{ partial: true }, 1],
     [{ backend: 'vulkan' }, 1],
@@ -267,12 +275,12 @@ async function runLocalBatchTests() {
     [{ estimateFailure: true }, 1],
     [{ contextVram: NaN }, 1],
     [{ concurrency: 1 }, 1],
-    [{ free: 640 * MiB }, 2],
-    [{ free: 768 * MiB }, 2],
-    [{ concurrency: 4 }, 4],
+    [{ free: 640 * MiB }, 1],
+    [{ free: 768 * MiB }, 4],
+    [{ concurrency: 8 }, 8],
   ]) {
     const { api, state } = fixture(options);
-    const results = await collect(api, texts, options.device, options.concurrency ?? 2);
+    const results = await collect(api, texts, options.device, options.concurrency ?? 4);
     assert.deepStrictEqual(
       results.map((r) => r.index),
       texts.map((_, index) => index)
@@ -293,121 +301,122 @@ async function runLocalBatchTests() {
       'show elapsed time'
     );
     await api.unloadModel();
-    assert.strictEqual(state.contexts.size, 0);
+    assert.strictEqual(state.workers, 0);
   }
-  // Identical policy for short/medium/long jobs: no 32/256-cue cap of two.
-  // Virtual timings exercise selection without host scheduler noise.
-  for (const count of [31, 50, 255, 512])
+  // The count follows the free memory; a job under 16 prompts stays one at a time.
+  for (const count of [15, 16, 50, 512])
     for (const [options, expected] of [
-      [{ cost: () => 10 }, 8],
-      [{ cost: (workers) => workers * 10 }, 1],
-      [{ cost: (workers) => (workers <= 2 ? 10 : workers * 10) }, 2],
-      [{ cost: () => 10, free: 768 * MiB }, 3],
-      [{ cost: () => 10, device: 'cpu' }, 1],
-      [{ cost: () => 10, promptFailure: true }, 1],
-      [{ cost: () => 10, allocationFailure: true }, 1],
+      [{}, 8],
+      [{ free: 1023 * MiB }, 4], // 8 need 512 MiB plus the 512 MiB reserve here
+      [{ free: 767 * MiB }, 1],
+      [{ device: 'cpu' }, 1],
+      [{ backend: 'vulkan' }, 1],
     ]) {
       const { api, state } = fixture(options);
       const long = Array.from({ length: count }, (_, i) => `Sample ${i} ${'word '.repeat(i % 10)}`);
       const results = await collect(api, long, options.device);
-      assert.strictEqual(state.contexts.size, expected, `selected concurrency: ${JSON.stringify(options)}`);
+      const parallel = count >= 16 ? expected : 1;
+      assert.strictEqual(state.maxActive, parallel, `sequences for ${count} cues: ${JSON.stringify(options)}`);
+      assert.strictEqual(state.warmups, parallel > 1 ? parallel : 0, 'only a parallel job warms up');
       assert.deepStrictEqual(
-        results.map((r) => r.index),
-        long.map((_, i) => i)
+        results.map((r) => [r.index, r.translation]),
+        long.map((text, i) => [i, translated(text.trim())])
       );
-      assert.deepStrictEqual(
-        results.map((r) => r.translation),
-        long.map((text) => translated(text.trim()))
-      );
+      assert.strictEqual(state.starts.length, count, 'no cue is translated twice');
       assert.strictEqual(state.unsafeDisposals, 0);
-      assert.strictEqual(state.fallbacks.length, options.promptFailure || options.allocationFailure ? 1 : 0);
-      if (expected === 8) {
-        assert.strictEqual(state.starts.length, count + 1 + 8 * 3, 'reuse baseline results in ordered output');
-      }
+      assert.strictEqual(state.fallbacks.length, 0);
+      if (parallel > 1) assert.strictEqual(state.workers, 0, 'the sequences leave the GPU after the file');
+      await collect(api, long, options.device);
+      assert.strictEqual(state.warmups, parallel > 1 ? parallel : 0, 'the next file needs no warm-up');
+      await api.unloadModel();
+    }
+  // Grouped cues: 60 cues in groups of 4 make 15 prompts, 64 make 16.
+  for (const [count, expected] of [
+    [60, 1],
+    [64, 8],
+  ]) {
+    const { api, state } = fixture();
+    await collect(
+      api,
+      Array.from({ length: count }, (_, i) => `Cue ${i}`),
+      'auto',
+      undefined,
+      4
+    );
+    assert.strictEqual(state.maxActive, expected, `${count} cues in groups of 4`);
+    await api.unloadModel();
+  }
+  // Windows with one NVIDIA card: every job reads the free memory again, after its own context is closed.
+  {
+    const options = { smi: '500, 6144\n' };
+    const { api, state } = fixture(options);
+    await collect(api, texts);
+    assert.strictEqual(state.maxActive, 8);
+    options.smi = '5500, 6144\n'; // Another program took the memory since the model was loaded.
+    state.maxActive = 0;
+    await collect(api, texts);
+    assert.strictEqual(state.maxActive, 1, 'the reading of the model load is not reused');
+    assert.strictEqual(state.fallbacks.length, 0);
+    await api.unloadModel();
+  }
+  // The memory goes away during the job: the shared batch stalls or fails to decode. The cues of that window are redone
+  // one at a time on the same GPU, and nothing already translated is lost.
+  for (const parallelError of [
+    'LOCAL_TIMEOUT: local model operation exceeded 180000ms',
+    'Eval has failed',
+    'could not find a KV slot for the batch (try reducing the size of the batch or increase the context)',
+  ])
+    for (const stage of ['translation', 'warm-up']) {
+      const { api, state } = fixture({ parallelError, parallelErrorAt: stage === 'warm-up' ? 0 : 9 });
+      const results = await collect(api, texts);
+      assert.deepStrictEqual(
+        results.map((r) => [r.index, r.translation]),
+        texts.map((text, i) => [i, translated(text)]),
+        `${stage}: ${parallelError}`
+      );
+      assert.deepStrictEqual(state.loads, ['gpu'], 'no CPU reload');
+      assert.strictEqual(state.fallbacks.length, 1);
+      assert.ok(state.fallbacks[0].message.includes(`stage=${stage},`), state.fallbacks[0].message);
+      assert.ok(state.fallbacks[0].message.includes('attemptedWorkers=8, retryWorkers=1'));
+      assert.strictEqual(state.workers, 1);
+      assert.strictEqual(state.unsafeDisposals, 0);
       await api.unloadModel();
     }
   {
-    const { api, state } = fixture({ cost: () => 10 });
-    const long = Array(512).fill('A sentence to translate');
-    const results = [];
-    for await (const r of api.translateLocalBatch(long, 'ko', 'auto', 'mt3-7b-q6')) results.push(r);
-    assert.strictEqual(results.length, 512);
-    assert.strictEqual(state.contexts.size, 8, '7B uses the same admission and speed policy');
-    await api.unloadModel();
-  }
-  {
     const { api, state } = fixture({ mixedFailure: true });
-    await assert.rejects(collect(api, Array(512).fill('Calibration fatal error')), /Unexpected native failure/);
+    await assert.rejects(collect(api, Array(512).fill('Fatal error while parallel')), /Unexpected native failure/);
     assert.strictEqual(state.unsafeDisposals, 0);
-    assert.strictEqual(state.contexts.size, 0);
+    assert.strictEqual(state.workers, 0);
     await api.unloadModel();
   }
   {
     const { api, state } = fixture({ waitForAbort: true });
-    const work = collect(api, Array(512).fill('Calibration cancellation'));
-    await until(() => state.active === 1);
+    const work = collect(api, Array(512).fill('Cancelled while parallel'));
+    await until(() => state.active === 8);
     api.abortTranslation();
     await assert.rejects(work, /ABORTED/);
-    assert.strictEqual(state.contexts.size, 0);
+    assert.strictEqual(state.workers, 0);
     assert.strictEqual(state.unsafeDisposals, 0);
-    await api.unloadModel();
-  }
-  {
-    const { api, state } = fixture({ cost: () => 10 });
-    const sparse = ['', ...Array(300).fill('x'.repeat(4000)), ...texts.slice(0, 8)];
-    await collect(api, sparse);
-    assert.strictEqual(state.maxActive, 1, 'count valid translatable cues, not input array length');
-    await api.unloadModel();
-  }
-  {
-    const { api, state } = fixture({ cost: (workers) => 5.5 * workers + 4.5, setupCost: 10 });
-    await collect(
-      api,
-      Array.from({ length: 50 }, (_, i) => `Short job ${i}`)
-    );
-    assert.strictEqual(state.contexts.size, 2);
-    assert.strictEqual(state.maxActive, 2, 'weak measured scaling cannot repay a four-context probe');
-    assert.strictEqual(state.starts.length, 59, 'only warmup and the two-context probe add work');
-    await api.unloadModel();
-  }
-  {
-    const { api, state } = fixture({ cost: () => 10 });
-    const sparse = ['', 'x'.repeat(4000), ...texts];
-    const results = await collect(api, sparse);
-    assert.strictEqual(results[0].translation, '');
-    assert.match(results[1].error.message, /LOCAL_TEXT_TOO_LONG/);
-    assert.deepStrictEqual(
-      results.slice(2).map((r) => r.translation),
-      texts.map(translated)
-    );
-    assert.strictEqual(state.contexts.size, 8, 'reused samples retain original indices after invalid cues');
-    await api.unloadModel();
-  }
-  for (const count of [1, 8, 9, 16]) {
-    const { api, state } = fixture({ cost: () => 10 });
-    await collect(api, texts.slice(0, count));
-    assert.strictEqual(state.maxActive, 1, 'skip probes that cannot repay even ideal scaling');
-    assert.strictEqual(state.starts.length, count + (count > 8 ? 1 : 0), 'do not translate the baseline twice');
     await api.unloadModel();
   }
   for (const options of [
     { allocationFailure: true },
     { allocationError: 'Failed to create context' },
-    { promptFailure: true },
+    { warmFailure: true },
   ]) {
     const { api, state } = fixture(options);
     assert.strictEqual((await collect(api, texts)).length, texts.length);
     assert.deepStrictEqual(state.loads, ['gpu'], 'memory downshift must keep the same GPU model');
-    assert.strictEqual(state.contexts.size, 1);
+    assert.strictEqual(state.workers, 1);
     assert.strictEqual(state.fallbacks.length, 1);
     const report = state.fallbacks[0];
     assert.strictEqual(report.scope, 'local:parallel-fallback');
-    assert.ok(report.message.includes(`stage=${options.promptFailure ? 'calibration' : 'context-creation'}`));
+    assert.ok(report.message.includes(`stage=${options.warmFailure ? 'warm-up' : 'context-creation'}`));
     assert.ok(report.message.includes('model=mt3-1.8b, backend=cuda, gpuLayers=33'));
-    assert.ok(report.message.includes('attemptedWorkers=2, retryWorkers=1'));
+    assert.ok(report.message.includes('attemptedWorkers=8, retryWorkers=1'));
     assert.strictEqual(
       report.error.message,
-      options.allocationError || (options.promptFailure ? 'CUDA OOM' : 'Insufficient memory for context')
+      options.allocationError || (options.warmFailure ? 'CUDA OOM' : 'Insufficient memory for context')
     );
     const reason = options.allocationError ? '병렬 실행 준비에 실패해' : '메모리가 부족해';
     assert.ok(state.notices.some((n) => n.includes(reason) && n.includes('같은 GPU에서 하나씩 번역으로 다시 시도')));
@@ -418,22 +427,6 @@ async function runLocalBatchTests() {
     await api.unloadModel();
     await collect(api, texts);
     assert.ok(state.attempts > attempts + 1, 'explicit unload allows a new parallel attempt');
-    assert.strictEqual(state.unsafeDisposals, 0);
-    await api.unloadModel();
-  }
-  // An extra context fails and the VRAM stays taken afterwards: the job keeps its first context on the same GPU
-  // (as 2.6.4 did), with no second GPU attempt, ignoreMemorySafetyChecks retry or CPU reload.
-  {
-    const { api, state } = fixture({ allocationFailure: true, vramTaken: 3 });
-    const results = await collect(api, texts);
-    assert.deepStrictEqual(
-      results.map((r) => r.translation),
-      texts.map(translated)
-    );
-    assert.strictEqual(state.vramTaken, 0);
-    assert.strictEqual(state.unsafeRetries, 0);
-    assert.deepStrictEqual(state.loads, ['gpu']);
-    assert.strictEqual(state.contexts.size, 1);
     assert.strictEqual(state.unsafeDisposals, 0);
     await api.unloadModel();
   }
@@ -450,7 +443,7 @@ async function runLocalBatchTests() {
     logger.setElectronApp({ getPath: () => dir });
     const { api, state } = fixture({ promptFailure: true, logger });
     try {
-      const results = await collect(api, texts, 'auto', 2);
+      const results = await collect(api, texts, 'auto', 4);
       assert.deepStrictEqual(
         results.map((r) => r.translation),
         texts.map(translated)
@@ -460,12 +453,12 @@ async function runLocalBatchTests() {
       assert.match(saved, /\[local:parallel-fallback\]/);
       assert.match(
         saved,
-        /stage=translation, model=mt3-1\.8b, backend=cuda, gpuLayers=33, workersBefore=2, attemptedWorkers=2, retryWorkers=1/
+        /stage=translation, model=mt3-1\.8b, backend=cuda, gpuLayers=33, workersBefore=4, attemptedWorkers=4, retryWorkers=1/
       );
       assert.match(saved, /Error: CUDA OOM\n\s+at/);
       assert.ok(saved.includes('같은 GPU에서 하나씩 번역으로 다시 시도합니다'));
       assert.strictEqual(logger.getDiagnosticSummary().lastFailure, 'gpu');
-      assert.strictEqual(state.contexts.size, 1);
+      assert.strictEqual(state.workers, 1);
       assert.strictEqual(state.unsafeDisposals, 0);
     } finally {
       await api.unloadModel();
@@ -473,20 +466,21 @@ async function runLocalBatchTests() {
     }
   }
   {
-    const { api, state } = fixture({ cost: () => 10 });
+    const { api, state } = fixture();
     await collect(api, texts);
+    state.maxActive = 0;
     await collect(api, texts, 'auto', 1);
-    assert.strictEqual(state.contexts.size, 1, 'switching to sequential frees extra contexts');
+    assert.strictEqual(state.maxActive, 1, 'one at a time uses one sequence');
     await collect(api, texts);
-    assert.strictEqual(state.contexts.size, 8, 'switching back restores eligible contexts');
+    assert.strictEqual(state.maxActive, 8, 'switching back runs in parallel again');
     assert.strictEqual(state.loads.length, 1);
     await api.unloadModel();
   }
   {
     const { api, state } = fixture({ waitForAbort: true });
-    const first = collect(api, texts, 'auto', 2);
-    await until(() => state.active === 2);
-    const waiting = collect(api, texts, 'auto', 2);
+    const first = collect(api, texts, 'auto', 4);
+    await until(() => state.active === 4);
+    const waiting = collect(api, texts, 'auto', 4);
     const unloading = api.unloadModel();
     const finished = Promise.allSettled([first, waiting, unloading]);
     api.abortTranslation();
@@ -496,17 +490,17 @@ async function runLocalBatchTests() {
       ['rejected', 'rejected', 'fulfilled']
     );
     assert.strictEqual(state.active, 0);
-    assert.strictEqual(state.starts.length, 2, 'cancel must not launch the next window or waiting job');
+    assert.strictEqual(state.starts.length, 4, 'cancel must not launch the next window or waiting job');
     assert.strictEqual(state.unsafeDisposals, 0);
   }
   {
     const { api, state } = fixture({ waitForAllocationAbort: true });
-    const work = collect(api, texts, 'auto', 2);
+    const work = collect(api, texts, 'auto', 4);
     await until(() => state.attempts === 2);
     api.abortTranslation();
     await assert.rejects(work, /ABORTED/);
     assert.strictEqual(state.starts.length, 0);
-    assert.strictEqual(state.contexts.size, 0);
+    assert.strictEqual(state.workers, 0);
     assert.strictEqual(state.fallbacks.length, 0, 'cancellation is not a recovered failure');
     await api.unloadModel();
   }
@@ -515,12 +509,12 @@ async function runLocalBatchTests() {
     await assert.rejects(collect(api, texts), /Unexpected native failure/);
     assert.strictEqual(state.attempts, 2, 'unrelated setup errors must still propagate');
     assert.strictEqual(state.fallbacks.length, 0);
-    assert.strictEqual(state.contexts.size, 0);
+    assert.strictEqual(state.workers, 0);
     await api.unloadModel();
   }
   {
     const { api, state } = fixture({ genericFailure: true });
-    await assert.rejects(collect(api, texts, 'auto', 2), /Unexpected native failure/);
+    await assert.rejects(collect(api, texts, 'auto', 4), /Unexpected native failure/);
     assert.strictEqual(state.attempts, 2, 'do not hide unrelated failures as a memory downshift');
     assert.strictEqual(state.fallbacks.length, 0);
     assert.strictEqual(state.active, 0);
@@ -529,12 +523,13 @@ async function runLocalBatchTests() {
   }
   {
     const { api, state } = fixture();
-    for await (const result of api.translateLocalBatch(texts, 'ko', 'auto', 'mt3-1.8b', 2)) {
+    for await (const result of api.translateLocalBatch(texts, 'ko', 'auto', 'mt3-1.8b', 4)) {
       assert.strictEqual(result.index, 0);
       break;
     }
     assert.strictEqual(state.active, 0);
-    assert.strictEqual(state.starts.length, 2, 'bounded window, not background prefetch of the whole file');
+    assert.strictEqual(state.starts.length, 4, 'bounded window, not background prefetch of the whole file');
+    assert.strictEqual(state.workers, 0, 'an early return frees the sequences too');
     assert.strictEqual(await api.translateLocal('after early return', 'ko'), translated('after early return'));
     await api.unloadModel();
   }
@@ -551,7 +546,7 @@ async function runLocalBatchTests() {
   }
   {
     const { api, state } = fixture({ echo: true });
-    const results = await collect(api, texts, 'auto', 2);
+    const results = await collect(api, texts, 'auto', 4);
     assert.ok(results.every((r) => /LOCAL_UNTRANSLATED/.test(r.error?.message)));
     assert.strictEqual(state.starts.length, texts.length * 2, 'one retry per cue in the same independent context');
     // A kana-only sound the model echoes twice (1.8B: 'ちょちょちょちょ') is written in Hangul for Korean, not kept.
@@ -816,19 +811,19 @@ async function runLocalBatchTests() {
     {
       // A stalled speed-probe sample does not fail the job either: it falls back to one worker and is redone in order.
       let prompts = 0;
-      const { api, state } = fixture({ cost: () => 10, stall: () => ++prompts === 1 });
+      const { api, state } = fixture({ stall: () => ++prompts === 1 });
       const long = Array.from({ length: 64 }, (_, i) => `Sample ${i}`);
       const results = await collect(api, long);
       assert.deepStrictEqual(
         results.map((r) => r.translation),
         long.map(translated)
       );
-      assert.strictEqual(state.contexts.size, 1);
+      assert.strictEqual(state.workers, 1);
       await api.unloadModel();
     }
     const { api, state } = fixture({ stall: stalled(1, 2, 3) });
     await assert.rejects(collect(api, cues, 'auto', 1), /LOCAL_TIMEOUT: 3 cues in a row timed out twice/);
-    assert.strictEqual(state.contexts.size, 0, 'a stopped job releases its contexts');
+    assert.strictEqual(state.workers, 0, 'a stopped job releases its contexts');
     assert.strictEqual(state.starts.length, 1 + 3 * 2, 'nothing runs after the third stalled cue');
     await api.unloadModel();
   }
@@ -854,7 +849,7 @@ async function runLocalBatchTests() {
         state.notices.filter((notice) => /GPU 메모리가 부족해 CPU로 진행합니다/.test(notice)).length,
         1
       );
-      assert.strictEqual(state.contexts.size, 1, 'the stalled GPU context is released');
+      assert.strictEqual(state.workers, 1, 'the stalled GPU context is released');
       // Like the other CPU fallbacks, the next job stays on the CPU until the model is unloaded.
       await collect(api, cues.slice(0, 2), 'auto', 1, groupSize);
       assert.deepStrictEqual(state.loads, ['gpu', 'cpu']);
@@ -906,11 +901,15 @@ async function runLocalBatchTests() {
       // An empty cue in a non-first worker slot must stay empty, not take the previous cue's translation.
       const { api, state } = fixture({ flashAttention: 'auto' });
       const results = [];
-      for await (const r of api.translateLocalBatch(['a', '', 'b'], 'ko', 'auto', 'mt3-7b-q4', 2)) results.push(r);
-      assert.strictEqual(state.contexts.size, 2, 'the empty cue runs in the second slot');
+      for await (const r of api.translateLocalBatch(['a', '', 'b', '', 'c'], 'ko', 'auto', 'mt3-7b-q4', 4))
+        results.push(r);
+      assert.ok(
+        state.notices.some((n) => n.includes('workers=4')),
+        'the empty cue runs in the second slot'
+      );
       assert.deepStrictEqual(
         results.map((r) => r.translation),
-        [translated('a'), '', translated('b')]
+        [translated('a'), '', translated('b'), '', translated('c')]
       );
       assert.ok(!state.starts.includes(''), 'no prompt with an empty source');
       await api.unloadModel();
@@ -1208,7 +1207,7 @@ async function runLocalBatchTests() {
     await api.unloadModel();
   }
   console.log(
-    '[LocalBatch] resource/speed selection, Windows VRAM cap, independent contexts, short-job guard, order, fallback, cancellation, cue grouping and lifecycle (ok)'
+    '[LocalBatch] sequence count by free memory, Windows VRAM readings, first-run warm-up, short-job guard, order, fallback, cancellation, cue grouping and lifecycle (ok)'
   );
 }
 

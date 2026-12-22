@@ -207,7 +207,7 @@
   "localProcessingLabel": "本地翻译方式",
   "localProcessingAuto": "自动调整",
   "localProcessingSequential": "逐条翻译",
-  "localProcessingHint": "自动调整字幕并行处理的实验功能，不保证始终选择最快的设置。如遇问题，请选择“逐条翻译”。",
+  "localProcessingHint": "实验功能：NVIDIA 显卡的可用显存充足时，最多同时翻译 8 组字幕；显存不足或文件较短时逐条翻译。如遇问题，请选择“逐条翻译”。",
   "toastOpenFolder": "打开文件夹",
   "downloadingModel": "正在下载模型",
   "labelTargetLanguage": "翻译成",

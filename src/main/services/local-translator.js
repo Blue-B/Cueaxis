@@ -498,9 +498,15 @@ function looksUntranslated(output, source, targetLang) {
 
 let _llama = null;
 let _model = null;
-let _contexts = [];
+// One context; each worker is a chat session on its own sequence, and node-llama-cpp batches their prompts together.
+let _context = null;
 let _sessions = [];
-// Short jobs avoid calibration; long jobs compare resource-admitted candidates.
+let _parallelWarm = false; // whether the loaded model has run its parallel kernels once
+// Sequence counts tried for parallel translation, largest first. RTX 2060, 1.8B, 449 cues: 1: 91-96 s, 4: 78-82 s,
+// 8: 68 s, 12-16: 59-68 s for 1.4-2.3x the memory of 8. Two sequences were no faster than one.
+const PARALLEL_SEQUENCES = [8, 4];
+// Shorter jobs finish in seconds one at a time, and a new driver may first need minutes to compile the parallel kernels.
+const PARALLEL_MIN_PROMPTS = 16;
 const LOCAL_MEMORY_RESERVE = 512 * 1024 ** 2;
 const _parallelUnavailableModels = new Set();
 let _currentGpuMode = null; // 'auto' | 'vulkan' | 'cpu'
@@ -975,7 +981,13 @@ async function capVramToMeasuredFree(llama) {
     }
     return;
   }
-  if (process.platform !== 'win32' || llama.gpu !== 'cuda') return;
+  const measured = await readMeasuredCudaMemory(llama);
+  if (measured) await llama.setVramCap(Math.max(0, measured.free - llama.vramPaddingSize));
+}
+
+// Free VRAM of the only NVIDIA card on Windows, as nvidia-smi measures it; null when it cannot be told.
+async function readMeasuredCudaMemory(llama) {
+  if (process.platform !== 'win32' || llama.gpu !== 'cuda') return null;
   try {
     const { stdout } = await require('util').promisify(require('child_process').execFile)(
       path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'nvidia-smi.exe'),
@@ -984,12 +996,12 @@ async function capVramToMeasuredFree(llama) {
     );
     const rows = stdout.trim().split(/\r?\n/);
     // shortcut: with several GPUs we cannot tell which one llama.cpp fills, so keep its own estimate.
-    if (rows.length !== 1) return;
+    if (rows.length !== 1) return null;
     const [usedMiB, totalMiB] = rows[0].split(',').map(Number);
-    if (!(usedMiB >= 0 && totalMiB > usedMiB)) return;
-    await llama.setVramCap(Math.max(0, (totalMiB - usedMiB) * 1024 ** 2 - llama.vramPaddingSize));
+    return usedMiB >= 0 && totalMiB > usedMiB ? { free: (totalMiB - usedMiB) * 1024 ** 2 } : null;
   } catch (error) {
     console.warn(`[Local] nvidia-smi VRAM reading unavailable, using node-llama-cpp's estimate: ${error.message}`);
+    return null;
   }
 }
 
@@ -1172,8 +1184,17 @@ function isMemoryError(error) {
   );
 }
 
+// With several sequences these say the parallel run does not fit this PC right now (another program took the VRAM, the
+// driver is paging, a decode of the shared batch failed): the same cues are redone one at a time on the same GPU.
+function isParallelFailure(error) {
+  return (
+    _sessions.length > 1 &&
+    (isMemoryError(error) || /LOCAL_TIMEOUT|eval has failed|kv slot/i.test(String(error?.message || error)))
+  );
+}
+
 // ponytail: bounded windows preserve ordering without a background worker queue.
-// Each context owns its KV cache; only the read-only model weights are shared.
+// Each sequence owns its KV cells in the shared context; only the read-only model weights are shared.
 async function* translateLocalBatch(
   texts,
   targetLang,
@@ -1197,7 +1218,6 @@ async function* translateLocalBatch(
     release = await acquireTranslateLock(signal);
     let ready = false;
     let timeoutStreak = 0;
-    const sampled = new Map();
     for (let index = 0; index < texts.length; ) {
       signal.throwIfAborted();
       if (!texts[index]?.trim()) {
@@ -1211,12 +1231,9 @@ async function* translateLocalBatch(
         continue;
       }
       if (!ready) {
-        if (concurrency === undefined) {
-          const translations = await selectLocalConcurrency(texts.slice(index), targetLang, device, modelId, signal);
-          for (const [offset, translation] of translations) sampled.set(index + offset, translation);
-        } else {
-          await prepareLocal(device, modelId, signal, Math.min(texts.length - index, concurrency));
-        }
+        const parallel =
+          concurrency !== 1 && hasPrompts(texts, index, groupSize, targetLang, concurrency ?? PARALLEL_MIN_PROMPTS);
+        await prepareLocal(device, modelId, signal, parallel ? (concurrency ?? PARALLEL_SEQUENCES[0]) : 1);
         if (texts.length > 1) {
           notifyUser(
             `로컬 번역: 실행 정보 (model=${modelId}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}, workers=${_sessions.length}, cues=group${groupSize})`
@@ -1224,18 +1241,17 @@ async function* translateLocalBatch(
         }
         ready = true;
       }
-      // One unit per context: a group of neighbouring cues, or a single cue.
+      // One unit per sequence: a group of neighbouring cues, or a single cue.
       const units = [];
       for (let start = index; units.length < _sessions.length && start < texts.length; ) {
-        const end = cueGroupEnd(texts, start, groupSize, targetLang, sampled);
+        const end = cueGroupEnd(texts, start, groupSize, targetLang);
         units.push({ start, cues: texts.slice(start, end) });
         start = end;
       }
       const results = (
         await Promise.allSettled(
-          units.map(({ start, cues }, slot) => {
+          units.map(({ cues }, slot) => {
             if (cues.length > 1) return translateCuesWithSession(cues, targetLang, _sessions[slot], signal);
-            if (sampled.has(start)) return sampled.get(start);
             return translateCue(cues[0], targetLang, _sessions[slot], signal);
           })
         )
@@ -1260,12 +1276,12 @@ async function* translateLocalBatch(
           ready = false;
           continue;
         }
-        if (_sessions.length > 1 && isMemoryError(fatal.reason)) {
+        if (isParallelFailure(fatal.reason)) {
           _parallelUnavailableModels.add(modelId);
           // All native calls have settled before disposal. Retry on the same GPU,
           // not on CPU, and do not repeat this parallel failure on every subtitle.
           reportParallelFallback(fatal.reason, modelId, 'translation');
-          await disposeContexts();
+          await disposeContext();
           ready = false;
           continue;
         }
@@ -1290,9 +1306,11 @@ async function* translateLocalBatch(
     }
   } catch (error) {
     // A cancelled waiter does not own the active job's contexts.
-    if (release) await disposeContexts();
+    if (release) await disposeContext();
     throw error;
   } finally {
+    // The next file's speech recognition needs this VRAM; opening the sequences again takes under a second.
+    if (release && _sessions.length > 1) await disposeContext();
     release?.();
     _activeAbortControllers.delete(controller);
   }
@@ -1347,12 +1365,11 @@ function approxPromptTokens(prompt) {
 
 // Only plain neighbouring cues join; empty, multi-line, sampled, fixed-interjection or oversized cues stay single.
 // Speaker changes do not split a group: the caller strips and re-adds the '-' per cue.
-function cueGroupEnd(texts, start, groupSize, targetLang, sampled) {
+function cueGroupEnd(texts, start, groupSize, targetLang) {
   const joinable = (i) =>
     i < texts.length &&
     texts[i]?.trim() &&
     !/[|｜\n]/.test(texts[i].trim()) &&
-    !sampled.has(i) &&
     !fixedKoreanInterjection(texts[i].trim(), targetLang);
   let end = start + 1;
   if (!joinable(start)) return end;
@@ -1371,136 +1388,74 @@ function cueGroupEnd(texts, start, groupSize, targetLang, sampled) {
   return end;
 }
 
-// Compare identical length-stratified subtitles, not different consecutive windows.
-// ponytail: per-job sampling avoids stale device/model/workload caches. It is a
-// bounded estimate, not a guarantee of the globally fastest concurrency.
-async function selectLocalConcurrency(texts, targetLang, device, modelId, signal) {
-  const sampled = new Map();
-  const valid = texts
-    .map((text, index) => ({ text, index }))
-    .filter(({ text }) => {
-      if (!text?.trim()) return false;
-      try {
-        checkedPrompt(text.trim(), targetLang);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-  await prepareLocal(device, modelId, signal, 1);
-  const sampleCount = Math.min(valid.length, 32, Math.max(8, Math.floor(valid.length / 64)));
-  // No point benchmarking when the sample would finish the entire job.
-  if (valid.length <= sampleCount) return sampled;
-  const limit = await getLocalConcurrencyLimit(sampleCount, modelId);
-  if (limit <= 1) return sampled;
-  const sorted = [...valid].sort((a, b) => a.text.length - b.text.length);
-  const samples = Array.from(
-    { length: sampleCount },
-    (_, i) => sorted[Math.floor(((i + 0.5) * sorted.length) / sampleCount)]
-  );
-  const started = performance.now();
-  const measure = async (keep = false) => {
-    const start = performance.now();
-    for (let i = 0; i < samples.length; i += _sessions.length) {
-      const results = await Promise.allSettled(
-        samples
-          .slice(i, i + _sessions.length)
-          .map(({ text }, slot) => translateWithSession(text, targetLang, _sessions[slot], signal))
-      );
-      signal.throwIfAborted();
-      const failure =
-        results.find(
-          (r) => r.status === 'rejected' && !/LOCAL_UNTRANSLATED|LOCAL_TEXT_TOO_LONG/.test(String(r.reason?.message))
-        ) || results.find((r) => r.status === 'rejected');
-      if (failure) throw failure.reason;
-      if (keep) results.forEach((result, slot) => sampled.set(samples[i + slot].index, result.value));
-    }
-    return Math.max(0.01, performance.now() - start);
-  };
-  let best = 1;
-  try {
-    // Warm first-use kernels before comparing. The warmup cost still counts below.
-    await translateWithSession(samples[0].text, targetLang, _sessions[0], signal);
-    const baseline = await measure(true);
-    const remaining = valid.length - sampled.size;
-    let bestTime = baseline;
-    let setupPerContext = 0;
-    for (let candidate = 2; candidate <= limit; candidate = Math.min(limit, candidate * 2)) {
-      // Start optimistically, then fit the scalable fraction to measured speedup.
-      // Weak scaling should not trigger another costly probe on a short job.
-      const scalable = best === 1 ? 1 : Math.min(1, Math.max(0, (1 - bestTime / baseline) / (1 - 1 / best)));
-      const predicted = baseline * (1 - scalable + scalable / candidate);
-      const probeCost = predicted + setupPerContext * (candidate - best);
-      if (((bestTime - predicted) * remaining) / sampleCount <= probeCost) break;
-      const before = performance.now();
-      await prepareLocal(device, modelId, signal, candidate);
-      if (_sessions.length < candidate) break;
-      const measured = await measure();
-      const setup = performance.now() - before - measured;
-      const gain = bestTime - measured;
-      const projectedSaving = (gain * remaining) / sampleCount;
-      console.log(
-        `[Local] Auto probe workers=${candidate}, sample=${sampleCount}, ms=${measured.toFixed(1)}, setupMs=${setup.toFixed(1)}`
-      );
-      // Prefer fewer contexts for marginal/noisy gains or unamortized setup.
-      if (gain < bestTime * 0.05 || projectedSaving <= setup + measured) break;
-      setupPerContext = Math.max(0, setup) / (candidate - best);
-      best = candidate;
-      bestTime = measured;
-      if (candidate === limit) break;
-    }
-    // Reuse baseline output. Probe costs are already spent: reverting a measured
-    // faster choice cannot recover them and would only slow the remaining work.
-    const overhead = performance.now() - started - baseline;
-    console.log(`[Local] Auto selection workers=${best}, overheadMs=${overhead.toFixed(1)}`);
-  } catch (error) {
-    signal.throwIfAborted();
-    if (isMemoryError(error)) {
-      _parallelUnavailableModels.add(modelId);
-      reportParallelFallback(error, modelId, 'calibration');
-      await disposeContexts(); // All sample calls settled; retire even the failing first context.
-      best = 1;
-    } else if (/LOCAL_UNTRANSLATED|LOCAL_TEXT_TOO_LONG|LOCAL_TIMEOUT/.test(String(error?.message))) {
-      best = 1; // Leave cue-level errors, a stalled sample included, to the ordered, normal translation path.
-    } else {
-      throw error;
-    }
-  }
-  await prepareLocal(device, modelId, signal, best);
-  return sampled;
+// Whether the rest of the job makes at least `count` prompts.
+function hasPrompts(texts, start, groupSize, targetLang, count) {
+  for (let i = start; i < texts.length && count > 0; count--) i = cueGroupEnd(texts, i, groupSize, targetLang);
+  return count <= 0;
 }
 
-async function getLocalConcurrencyLimit(requested, modelId) {
-  const totalLayers = _model.fileInsights?.totalLayers;
-  if (
-    !Number.isFinite(requested) ||
-    !(requested > 1) ||
-    _llama.gpu !== 'cuda' ||
-    !(_model.gpuLayers > 0 && _model.gpuLayers >= totalLayers) ||
-    _parallelUnavailableModels.has(modelId)
-  )
-    return 1;
+// Only full CUDA offload is measured; Vulkan on AMD and Intel cards is not, so it stays at one.
+function canRunParallel(modelId) {
+  return (
+    _llama.gpu === 'cuda' &&
+    _model.gpuLayers > 0 &&
+    _model.gpuLayers >= _model.fileInsights?.totalLayers &&
+    !_parallelUnavailableModels.has(modelId)
+  );
+}
+
+// The largest sequence count up to `requested` that the free memory holds.
+// Call without an open context, so its memory is not counted as taken.
+async function getLocalConcurrencyLimit(requested) {
   try {
-    const context = _contexts[0];
-    const { cpuRam, gpuVram } = _model.fileInsights.estimateContextResourceRequirements({
-      contextSize: 2048,
-      modelGpuLayers: _model.gpuLayers,
-      sequences: 1,
-      batchSize: context.batchSize,
-      // The deprecated V1 estimator treats any truthy value, including "auto", as enabled.
-      flashAttention: context.flashAttention === true,
-    });
-    const { free } = await _llama.getVramState();
-    if (!Number.isFinite(gpuVram) || gpuVram <= 0 || !Number.isFinite(cpuRam) || cpuRam < 0 || !Number.isFinite(free))
-      return 1;
-    const ramSlots =
-      cpuRam > 0 ? Math.floor((require('os').freemem() - LOCAL_MEMORY_RESERVE) / cpuRam) : Math.floor(requested);
-    // Existing extra contexts already occupy memory. Count them back into the budget.
-    const extra = _contexts.length - 1 + Math.min(ramSlots, Math.floor((free - LOCAL_MEMORY_RESERVE) / gpuVram));
-    return Math.max(1, Math.min(Math.floor(requested), 1 + extra));
+    const { free } = (await readMeasuredCudaMemory(_llama)) || (await _llama.getVramState());
+    const freeRam = require('os').freemem();
+    for (const sequences of PARALLEL_SEQUENCES.filter((count) => count <= requested)) {
+      const { cpuRam, gpuVram } = _model.fileInsights.estimateContextResourceRequirements({
+        contextSize: 2048,
+        modelGpuLayers: _model.gpuLayers,
+        sequences,
+        batchSize: 512, // node-llama-cpp's own size for these contexts
+        flashAttention: true,
+      });
+      if (gpuVram > 0 && gpuVram + LOCAL_MEMORY_RESERVE <= free && cpuRam + LOCAL_MEMORY_RESERVE <= freeRam)
+        return sequences;
+    }
   } catch (error) {
-    console.warn(`[Local] Resource estimate unavailable, using one context: ${error.message}`);
-    return 1;
+    console.warn(`[Local] Resource estimate unavailable, translating one at a time: ${error.message}`);
+  }
+  return 1;
+}
+
+// The first parallel run on a driver compiles its GPU kernels (90-134 s on an RTX 2060) and the driver keeps them.
+// It happens here, with the loading time limit, so it does not run into the time limit of a subtitle.
+async function warmParallelSessions(signal) {
+  if (_parallelWarm) return;
+  const notice = setTimeout(
+    () => notifyUser('로컬 번역: 그래픽카드에서 동시 번역을 처음 준비하고 있습니다 (몇 분 걸릴 수 있습니다)'),
+    8000
+  );
+  try {
+    const results = await withTimeout(
+      (operationSignal) =>
+        Promise.allSettled(
+          _sessions.map((session) =>
+            session.prompt(buildTranslationPrompt('Hello.', 'ko'), {
+              maxTokens: 8,
+              temperature: 0,
+              signal: operationSignal,
+            })
+          )
+        ),
+      LOCAL_LOAD_TIMEOUT_MS,
+      signal
+    );
+    signal.throwIfAborted();
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    _parallelWarm = true;
+  } finally {
+    clearTimeout(notice);
   }
 }
 
@@ -1526,9 +1481,9 @@ async function prepareLocal(device, modelId, signal, concurrency) {
     await withTimeout(
       async (operationSignal) => {
         await loadModelUnlocked(device, modelId, operationSignal);
-        if (!_contexts.length) {
+        if (!_context) {
           try {
-            _contexts.push(await _model.createContext({ contextSize: 2048, createSignal: operationSignal }));
+            _context = await _model.createContext({ contextSize: 2048, createSignal: operationSignal });
           } catch (error) {
             // VRAM이 빠듯한 카드에서는 7B 모델의 부분 오프로드 로드가 성공하고
             // 컨텍스트 생성에서만 VRAM 부족으로 실패한다. 이 단계가 폴백 밖에 있으면
@@ -1543,14 +1498,14 @@ async function prepareLocal(device, modelId, signal, concurrency) {
                 return null;
               });
             if (context) {
-              _contexts.push(context);
+              _context = context;
             } else {
               console.warn(`[Local] GPU 컨텍스트 생성 실패 → CPU로 폴백: ${error.message}`);
               notifyUser(`로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다 (${error.message})`);
               _gpuUnusableModels.add(gpuUnusableKey(_currentGpuMode, modelId));
               await disposeModel();
               await loadModelUnlocked('cpu', modelId, operationSignal);
-              _contexts.push(await _model.createContext({ contextSize: 2048, createSignal: operationSignal }));
+              _context = await _model.createContext({ contextSize: 2048, createSignal: operationSignal });
             }
           }
         }
@@ -1559,32 +1514,55 @@ async function prepareLocal(device, modelId, signal, concurrency) {
       signal
     );
     const { LlamaChatSession } = await import('node-llama-cpp');
-    if (!_sessions.length) {
-      _sessions.push(new LlamaChatSession({ contextSequence: _contexts[0].getSequence(), chatWrapper: 'auto' }));
+    const addSessions = () => {
+      while (_sessions.length < _context.totalSequences) {
+        _sessions.push(new LlamaChatSession({ contextSequence: _context.getSequence(), chatWrapper: 'auto' }));
+      }
+    };
+    addSessions();
+    let limit = 1;
+    if (concurrency > 1 && canRunParallel(modelId)) {
+      await disposeContext(); // The free memory is read without it.
+      limit = await getLocalConcurrencyLimit(concurrency);
     }
-    const limit = await getLocalConcurrencyLimit(concurrency, modelId);
-    await disposeContexts(limit);
-    while (_contexts.length < limit) {
+    if (limit !== _sessions.length) {
+      // The sequence count is fixed when a context is created; contextSize is per sequence (3.22: contextSize * sequences cells).
+      // One compute buffer for all workers instead of one per context; flash attention keeps the batched sequences as fast
+      // as separate contexts (without it 4 sequences took 1.8x as long on CUDA). One sequence stays as evaluated, without it.
       signal.throwIfAborted();
-      try {
-        const context = await withTimeout(
-          (operationSignal) => _model.createContext({ contextSize: 2048, createSignal: operationSignal }),
+      await disposeContext();
+      const createContext = (sequences) => {
+        // A crash of this process is told apart by it: with several sequences, one at a time is tried next.
+        process.parentPort?.postMessage({ type: 'sequences', count: sequences });
+        return withTimeout(
+          (operationSignal) =>
+            _model.createContext({
+              contextSize: 2048,
+              sequences,
+              flashAttention: sequences > 1,
+              createSignal: operationSignal,
+            }),
           LOCAL_LOAD_TIMEOUT_MS,
           signal
         );
-        _contexts.push(context);
-        _sessions.push(new LlamaChatSession({ contextSequence: context.getSequence(), chatWrapper: 'auto' }));
+      };
+      try {
+        _context = await createContext(limit);
+        addSessions();
+        if (limit > 1) await warmParallelSessions(signal);
       } catch (error) {
         // Native init can erase the allocation reason into this exact wrapper error.
-        if (signal.aborted || (!isMemoryError(error) && error.message !== 'Failed to create context')) throw error;
-        console.warn(`[Local] Additional context failed; keeping one context: ${error.message}`);
+        const recoverable =
+          isMemoryError(error) || isParallelFailure(error) || error.message === 'Failed to create context';
+        if (signal.aborted || limit === 1 || !recoverable) throw error;
         _parallelUnavailableModels.add(modelId);
-        reportParallelFallback(error, modelId, 'context-creation', limit);
-        await disposeContexts(1);
-        break;
+        reportParallelFallback(error, modelId, _context ? 'warm-up' : 'context-creation', limit);
+        await disposeContext();
+        _context = await createContext(1);
+        addSessions();
       }
     }
-    console.log(`[Local] contexts=${_contexts.length}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}`);
+    console.log(`[Local] sequences=${_sessions.length}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}`);
   } catch (error) {
     await disposeModel();
     throw error;
@@ -1651,7 +1629,13 @@ async function translateCue(text, targetLang, session, signal) {
     try {
       return await translateWithSession(text, targetLang, session, signal);
     } catch (error) {
-      if (signal.aborted || !/LOCAL_TIMEOUT/.test(String(error?.message)) || isPartialOffloadStall(error)) throw error;
+      if (
+        signal.aborted ||
+        !/LOCAL_TIMEOUT/.test(String(error?.message)) ||
+        isPartialOffloadStall(error) ||
+        isParallelFailure(error)
+      )
+        throw error;
       const source = text.trim().substring(0, 40);
       if (attempt === 2) {
         throw Object.assign(new Error(`LOCAL_UNTRANSLATED: timed out twice for "${source}"`), { cueTimeout: true });
@@ -1781,7 +1765,13 @@ async function translateCuesWithSession(cues, targetLang, session, signal) {
   } catch (error) {
     // A group writes several cues in one prompt; on a slow CPU (7B Q6) it can outlast the per-prompt timeout
     // that a single cue fits in, so only this group is redone per cue instead of failing the file.
-    if (signal.aborted || !/LOCAL_TIMEOUT/.test(String(error?.message)) || isPartialOffloadStall(error)) throw error;
+    if (
+      signal.aborted ||
+      !/LOCAL_TIMEOUT/.test(String(error?.message)) ||
+      isPartialOffloadStall(error) ||
+      isParallelFailure(error)
+    )
+      throw error;
     console.warn(`[Local] 묶음 번역 시간 초과 (${sources.length}줄) → 한 줄씩 재번역`);
   }
   // Grouped cues are single-line, so text before a blank line is the instruction echoed back (en→ar/zh/ko).
@@ -1819,19 +1809,19 @@ async function translateCuesWithSession(cues, targetLang, session, signal) {
   return results;
 }
 
-async function disposeContexts(keep = 0) {
-  _sessions.splice(keep);
-  for (const context of _contexts.splice(keep)) {
-    try {
-      await context.dispose();
-    } catch {
-      /* Preserve the original operation error during best-effort cleanup. */
-    }
+async function disposeContext() {
+  const context = _context;
+  _sessions = [];
+  _context = null;
+  try {
+    await context?.dispose();
+  } catch {
+    /* Preserve the original operation error during best-effort cleanup. */
   }
 }
 
 async function disposeModel() {
-  await disposeContexts();
+  await disposeContext();
   try {
     if (_model) await _model.dispose();
   } catch {
@@ -1842,6 +1832,7 @@ async function disposeModel() {
   } catch {
     /* ignore */
   }
+  _parallelWarm = false;
   _model = null;
   _llama = null;
   _currentGpuMode = null;

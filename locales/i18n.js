@@ -234,7 +234,7 @@ const I18N = {
     localProcessingAuto: '자동 조절',
     localProcessingSequential: '하나씩 번역',
     localProcessingHint:
-      '여러 자막을 동시에 처리하는 정도를 알아서 조절하는 실험 기능이에요. 늘 가장 빠른 설정이 되지는 않아요. 문제가 있으면 ‘하나씩 번역’을 고르세요.',
+      'NVIDIA 그래픽카드 메모리가 넉넉하면 자막을 최대 8묶음씩 동시에 번역하는 실험 기능이에요. 메모리가 모자라거나 파일이 짧으면 하나씩 번역해요. 문제가 있으면 ‘하나씩 번역’을 고르세요.',
     toastOpenFolder: '폴더 열기',
     downloadingModel: '모델 받는 중',
     labelTargetLanguage: '번역할 언어',
@@ -1077,7 +1077,7 @@ const I18N = {
     localProcessingAuto: 'Automatic',
     localProcessingSequential: 'One at a time',
     localProcessingHint:
-      'An experimental feature that automatically adjusts parallel subtitle translation. It does not guarantee the fastest setting. If problems occur, select “One at a time”.',
+      'An experimental feature that translates up to 8 groups of subtitles at once when an NVIDIA graphics card has enough free memory. With less memory or a short file, it translates one at a time. If problems occur, select “One at a time”.',
     toastOpenFolder: 'Open folder',
     downloadingModel: 'Downloading model',
     labelTargetLanguage: 'Translate into',
@@ -1931,7 +1931,7 @@ const I18N = {
     localProcessingAuto: '自動調整',
     localProcessingSequential: '1件ずつ翻訳',
     localProcessingHint:
-      '字幕の並列処理を自動調整する試験的機能です。常に最速の設定になるとは限りません。問題がある場合は「1件ずつ翻訳」を選択してください。',
+      'NVIDIAグラフィックカードのメモリに余裕があるとき、字幕を最大8グループ同時に翻訳する試験的機能です。メモリが足りないときや短いファイルでは1件ずつ翻訳します。問題がある場合は「1件ずつ翻訳」を選択してください。',
     toastOpenFolder: 'フォルダを開く',
     downloadingModel: 'モデルをダウンロード中',
     labelTargetLanguage: '翻訳先の言語',
@@ -2761,7 +2761,8 @@ const I18N = {
     localProcessingLabel: '本地翻译方式',
     localProcessingAuto: '自动调整',
     localProcessingSequential: '逐条翻译',
-    localProcessingHint: '自动调整字幕并行处理的实验功能，不保证始终选择最快的设置。如遇问题，请选择“逐条翻译”。',
+    localProcessingHint:
+      '实验功能：NVIDIA 显卡的可用显存充足时，最多同时翻译 8 组字幕；显存不足或文件较短时逐条翻译。如遇问题，请选择“逐条翻译”。',
     toastOpenFolder: '打开文件夹',
     downloadingModel: '正在下载模型',
     labelTargetLanguage: '翻译成',
@@ -3596,7 +3597,7 @@ const I18N = {
     localProcessingAuto: 'Automatycznie',
     localProcessingSequential: 'Tłumacz pojedynczo',
     localProcessingHint:
-      'Funkcja eksperymentalna automatycznie dobierająca równoległe tłumaczenie napisów. Nie gwarantuje najszybszego ustawienia. W razie problemów wybierz „Tłumacz pojedynczo”.',
+      'Funkcja eksperymentalna: gdy karta NVIDIA ma dość wolnej pamięci, tłumaczy do 8 grup napisów naraz. Przy mniejszej ilości pamięci lub krótkim pliku tłumaczy pojedynczo. W razie problemów wybierz „Tłumacz pojedynczo”.',
     toastOpenFolder: 'Otwórz folder',
     downloadingModel: 'Pobieranie modelu',
     labelTargetLanguage: 'Tłumacz na',

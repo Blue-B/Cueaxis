@@ -207,7 +207,7 @@
   "localProcessingLabel": "Local translation mode",
   "localProcessingAuto": "Automatic",
   "localProcessingSequential": "One at a time",
-  "localProcessingHint": "An experimental feature that automatically adjusts parallel subtitle translation. It does not guarantee the fastest setting. If problems occur, select “One at a time”.",
+  "localProcessingHint": "An experimental feature that translates up to 8 groups of subtitles at once when an NVIDIA graphics card has enough free memory. With less memory or a short file, it translates one at a time. If problems occur, select “One at a time”.",
   "toastOpenFolder": "Open folder",
   "downloadingModel": "Downloading model",
   "labelTargetLanguage": "Translate into",
