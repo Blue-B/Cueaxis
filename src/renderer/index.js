@@ -239,6 +239,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 새 배치 시작 시 상태 완전 리셋 (이전 중지로 인한 잔존 값 제거)
     shouldStop = false;
     _stoppedAt = 0;
+    _languageWarning = '';
     _maxTranslatedCurrent = 0;
     translationSessionActive = false;
     currentProcessingIndex = -1;

@@ -253,8 +253,10 @@ if (window?.electronAPI) {
   if (typeof origOnOutput === 'function') {
     window.electronAPI.onOutputUpdate((text) => {
       if (typeof noteLocalRun === 'function') noteLocalRun(text);
-      if (COHERE_LANGUAGE_WARNING.test(text.trim())) notice(localizeLog(text).trim());
-      else addOutputLocalized(text);
+      if (COHERE_LANGUAGE_WARNING.test(text.trim())) {
+        _languageWarning = localizeLog(text).trim();
+        notice(_languageWarning);
+      } else addOutputLocalized(text);
     });
   }
   const origOnTranslation = window.electronAPI.onTranslationProgress;

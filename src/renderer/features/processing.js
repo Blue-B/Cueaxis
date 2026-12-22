@@ -286,7 +286,12 @@ function announceBatchEnd() {
     const _k = getAllDoneKey(document.getElementById('translationSelect')?.value);
     summary(_k);
     setProgressTarget(100, d[_k]);
-    showToast(d[_k], { tone: 'success', label: d.toastOpenFolder, onClick: openOutputFolder });
+    // This toast takes the place of the language warning, which may have come seconds ago: it says it instead.
+    showToast(_languageWarning || d[_k], {
+      tone: _languageWarning ? 'warn' : 'success',
+      label: d.toastOpenFolder,
+      onClick: openOutputFolder,
+    });
     try {
       playCompletionSound();
     } catch (error) {

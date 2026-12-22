@@ -70,6 +70,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **Linux: saved subtitles were readable only by their owner.** They now get the normal file permissions.
 - **A failure with the code `LOCAL_TEXT_TOO_LONG` was counted as `unknown`** in the statistics.
 - **The subtitle list follows the translation:** when the list was at its end, as it is after speech recognition, it stayed there while the file was translated. It now keeps the line being translated in view, in every target language and in subtitles with speaker dashes.
+- **A notice did not show while the Activity log was folded:** it was written only to the folded log. It is now a toast as well.
 - **Local translation ended with “Failed to create context” when the graphics driver refused the memory** after the model had loaded. It now tries once more and then goes on with the CPU, as it did for the other out-of-memory messages.
 
 Thanks to @ThorstenWessel for the reports #88 to #95.

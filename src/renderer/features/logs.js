@@ -287,7 +287,8 @@ function _initLogPinning(output) {
 // compose view, or the log folded shut).
 function notice(message) {
   addOutput(`${message}\n`);
-  if (!document.getElementById('output')?.getClientRects().length) showToast(message, { tone: 'warn' });
+  // Not getClientRects: Chromium keeps the box of a folded <details>.
+  if (!document.getElementById('output')?.checkVisibility()) showToast(message, { tone: 'warn' });
 }
 
 function addOutput(text) {

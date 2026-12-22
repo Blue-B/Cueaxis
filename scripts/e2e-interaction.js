@@ -1547,6 +1547,44 @@ async function run() {
     ok('Finished batch: the header shows the batch summary until a file is selected');
   }
 
+  // Cohere's language warning: a toast while the Activity log is folded (none while it is open), and again as the
+  // toast at the end of the batch, which would cover it.
+  {
+    const line =
+      '[Warning] "one.mp4": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose a Whisper model for this file.\n';
+    const seen = {};
+    const toast = () => w.evaluate(() => document.querySelector('.toast-notification span')?.textContent || '');
+    for (const open of [true, false]) {
+      await w.evaluate((open) => {
+        document.querySelector('.toast-notification')?._dismiss();
+        const runEpoch = _processingEpoch;
+        window.__E2E_HOOK__.setFileQueue([
+          { path: 'C:/fake/one.mp4', name: 'one.mp4', status: 'completed', progress: 100, runEpoch },
+        ]);
+        setWorkspaceMode('progress');
+        document.getElementById('activityPanel').open = open;
+      }, open);
+      await app.evaluate(
+        ({ BrowserWindow }, line) => BrowserWindow.getAllWindows()[0].webContents.send('output-update', line),
+        line
+      );
+      await w.waitForTimeout(300);
+      seen[open ? 'open' : 'folded'] = await toast();
+    }
+    seen.end = await w.evaluate(() => {
+      announceBatchEnd();
+      const text = document.querySelector('.toast-notification span')?.textContent || '';
+      _languageWarning = '';
+      document.querySelector('.toast-notification')?._dismiss();
+      window.__E2E_HOOK__.setFileQueue([]);
+      setWorkspaceMode('compose');
+      return text;
+    });
+    if (seen.open || !/Whisper/.test(seen.folded) || seen.end !== seen.folded)
+      fail(`Cohere language warning: ${JSON.stringify(seen)}`);
+    ok('Cohere language warning: a toast when the log is folded, and at the end of the batch');
+  }
+
   // Inspector "also save the original subtitles": plain line without translation, a real toggle with it, mirrored in Settings.
   {
     const original = await w.evaluate(async () => {

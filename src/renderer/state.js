@@ -17,6 +17,7 @@ let _currentPhase = null;
 let translationSessionActive = false; // translation in progress (번역 진행 상태)
 let _translationProgressFromZero = false; // 추출 없이 번역만 하는(SRT 단독) 세션이면 0-100 그대로 사용
 let _stoppedAt = 0; // timestamp when stopProcessing() was called
+let _languageWarning = ''; // Cohere's language warning of this batch: the toast at its end shows it again
 // 세션 epoch: startProcessing 진입 시 증가. 이전 세션의 비동기 콜백/이벤트는
 // 캠처한 epoch와 현재 epoch가 다르면 무시한다 (중지 후 재시작 stale 이벤트 방지).
 let _processingEpoch = 0;

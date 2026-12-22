@@ -971,6 +971,7 @@ function loadProcessingRenderer({ files, method, electronAPI, sleep = async () =
     _processingEpoch: 1,
     _outputBatchId: 'batch-1',
     _stoppedAt: 0,
+    _languageWarning: '',
     lastProgress: 0,
     fileQueue: files.map((file) => ({ path: file, status: 'pending' })),
     currentUiLang: 'en',
@@ -1740,6 +1741,13 @@ async function runBatchEndCountsThisRun() {
   assert.deepStrictEqual(toasts, [en.allDoneNoTr]);
   assert.ok(log.join('').includes(en.allTasksComplete(2, 0, 0)), log.join(''));
   assert.strictEqual(context._batchSummary.failed, 0);
+
+  // The end toast takes the place of Cohere's language warning, so it shows that warning.
+  context._languageWarning = 'maybe not a language of Cohere';
+  toasts.length = 0;
+  context.announceBatchEnd();
+  assert.deepStrictEqual(toasts, ['maybe not a language of Cohere']);
+  context._languageWarning = '';
 
   // A run whose only file fails: that file's reason, not "some files failed" because of files done before.
   context.fileQueue.push({ path: '/v/broken.mp4', status: 'pending' });
