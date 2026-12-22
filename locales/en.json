@@ -526,7 +526,7 @@
   "wizChange": "Change",
   "wizReasonPack": "Lets this app use your NVIDIA graphics card for speed",
   "wizReasonChosen": "A model you picked yourself",
-  "frReasonSpeechGpu": "You have a graphics card, so this is the fastest and most accurate model",
+  "frReasonSpeechGpu": "A fast, accurate model that suits this graphics card",
   "frReasonSpeechCpu": "Runs comfortably without a graphics card",
   "frReasonSpeechLowRam": "This PC has little memory, so the lightest model was chosen",
   "frReasonTrBig": "Plenty of graphics memory, so a larger translation model was chosen",

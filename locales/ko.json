@@ -526,7 +526,7 @@
   "wizChange": "바꾸기",
   "wizReasonPack": "NVIDIA 그래픽카드를 더 빠르게 쓰게 해 줘요",
   "wizReasonChosen": "직접 고른 모델이에요",
-  "frReasonSpeechGpu": "그래픽카드가 있어서 가장 빠르고 정확한 모델로 골랐어요",
+  "frReasonSpeechGpu": "이 그래픽카드에 잘 맞는, 빠르고 정확한 모델로 골랐어요",
   "frReasonSpeechCpu": "그래픽카드 없이도 무리 없이 돌아가는 모델이에요",
   "frReasonSpeechLowRam": "메모리가 적어서 가장 가벼운 모델로 골랐어요",
   "frReasonTrBig": "그래픽 메모리가 넉넉해서 더 큰 번역 모델로 골랐어요",

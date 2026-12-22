@@ -526,7 +526,7 @@
   "wizChange": "変更",
   "wizReasonPack": "NVIDIAのグラフィックカードを使って速く動かします",
   "wizReasonChosen": "自分で選んだモデルです",
-  "frReasonSpeechGpu": "グラフィックカードがあるので、最速で高精度なモデルを選びました",
+  "frReasonSpeechGpu": "このグラフィックカードに合う、速くて高精度なモデルを選びました",
   "frReasonSpeechCpu": "グラフィックカードがなくても無理なく動くモデルです",
   "frReasonSpeechLowRam": "メモリが少ないため、いちばん軽いモデルを選びました",
   "frReasonTrBig": "グラフィックメモリに余裕があるので、大きめの翻訳モデルを選びました",

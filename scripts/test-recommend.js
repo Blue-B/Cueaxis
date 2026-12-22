@@ -51,6 +51,12 @@ function run() {
     for (const id of [r.speech.id, r.translation.id]) assert.ok(models.includes(`id: '${id}'`), id);
   }
 
+  // The Models page rates other speech models more accurate, so the reason for turbo claims no first place.
+  for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
+    const text = require(`../locales/${lang}.json`).frReasonSpeechGpu;
+    assert.ok(text && !/가장|제일|most|fastest|best|最|いちばん|一番|naj/i.test(text), `${lang}: ${text}`);
+  }
+
   // Fit: usable video memory first, then RAM. A 6 GB card with plenty of RAM: the small tiers fit, bigger ones run slowly.
   const fit = (id, vramGB, ramGB, needVramGB, needRamGB) => judgeModelFit({ id, vramGB, ramGB, needVramGB, needRamGB });
   assert.strictEqual(fit('hy-mt-mt3-1.8b', 6, 62, 2, 4), 'good');

@@ -526,7 +526,7 @@
   "wizChange": "Zmień",
   "wizReasonPack": "Pozwala aplikacji korzystać z karty graficznej NVIDIA, aby działać szybciej",
   "wizReasonChosen": "Model wybrany przez Ciebie",
-  "frReasonSpeechGpu": "Masz kartę graficzną, więc wybrano najszybszy i najdokładniejszy model",
+  "frReasonSpeechGpu": "Wybrano szybki i dokładny model, dobrze dopasowany do tej karty graficznej",
   "frReasonSpeechCpu": "Działa swobodnie także bez karty graficznej",
   "frReasonSpeechLowRam": "Ten komputer ma mało pamięci, więc wybrano najlżejszy model",
   "frReasonTrBig": "Pamięci graficznej jest dużo, więc wybrano większy model tłumaczenia",

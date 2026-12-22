@@ -526,7 +526,7 @@
   "wizChange": "更换",
   "wizReasonPack": "让应用用上 NVIDIA 显卡，速度更快",
   "wizReasonChosen": "这是你自己选的模型",
-  "frReasonSpeechGpu": "这台电脑有显卡，所以选了速度最快、最准确的模型",
+  "frReasonSpeechGpu": "选了适合这张显卡的模型，速度快，准确度也高",
   "frReasonSpeechCpu": "没有显卡也能顺畅运行的模型",
   "frReasonSpeechLowRam": "内存较少，所以选了最轻量的模型",
   "frReasonTrBig": "显存充足，所以选了更大的翻译模型",
