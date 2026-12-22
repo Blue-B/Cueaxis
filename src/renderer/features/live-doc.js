@@ -241,6 +241,7 @@ function liveDocTranslationProgress(data) {
   if (!file || data?.stage !== 'translating' || !file.live?.cues.length) return;
   const live = file.live;
   live.phase = 'translating';
+  if (data.current === 0) live.trIndex = -1; // each target language (and a retry) starts at the first line again
   let index = -1;
   const probe = String(data.currentText || '')
     .replace(/\.\.\.$/, '')
@@ -248,7 +249,9 @@ function liveDocTranslationProgress(data) {
   if (probe) {
     const from = Math.max(0, live.trIndex);
     for (let i = from; i < live.cues.length; i++) {
-      if (live.cues[i].text.startsWith(probe) || live.cues[i].text.replace(/\s+/g, ' ').startsWith(probe)) {
+      // Sent without the speaker dashes, and a cue with two speakers as one text for each.
+      const lines = live.cues[i].text.split('\n').map((line) => line.trim().replace(/^-\s*/, ''));
+      if ([lines.join(' '), ...lines].some((text) => text.startsWith(probe))) {
         index = i;
         break;
       }

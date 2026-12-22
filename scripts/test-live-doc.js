@@ -66,7 +66,7 @@ async function run() {
     source +
       '\nthis.__api = { parseTranscriptLine, parseSrtCues, formatCueTime, liveDocPushTranscript, liveDocExtractionDone,' +
       ' liveDocSetQuery, resetLiveDocSearch, liveDocText, copyLiveDoc, _matchingIndexes, _pendingRows, _cueRow,' +
-      ' errorTextParts, _errorLine,' +
+      ' errorTextParts, _errorLine, liveDocTranslationProgress,' +
       ' select: (index) => (selectedRunIndex = index) };',
     context
   );
@@ -95,6 +95,42 @@ async function run() {
     ])
   );
   assert.strictEqual(formatCueTime(3725.9), '01:02:05');
+  // While a file is translated the marker is on the line whose text was sent, in every target language and with the
+  // speaker dashes the translator removes before sending.
+  {
+    const live = {
+      cues: ['-오늘 어디 가?', '-네', '-집에\n-나도', '네, 알겠어요', 'Bye'].map((text, i) => ({
+        start: i,
+        end: i + 1,
+        text,
+      })),
+      final: true,
+      trIndex: -1,
+      phase: 'translating',
+    };
+    vm.runInContext('currentProcessingIndex = 0', context);
+    context.fileQueue.splice(0, context.fileQueue.length, { path: 'a.srt', status: 'translating', live });
+    const sent = ['오늘 어디 가?', '네', '집에', '나도', '네, 알겠어요', 'Bye'];
+    for (const lang of ['en', 'ja']) {
+      const marked = [];
+      context.__api.liveDocTranslationProgress({ stage: 'translating', lang, current: 0, total: sent.length });
+      sent.forEach((text, i) => {
+        const currentText = `${text}...`;
+        context.__api.liveDocTranslationProgress({
+          stage: 'translating',
+          lang,
+          current: i + 1,
+          total: sent.length,
+          currentText,
+        });
+        marked.push(live.trIndex);
+      });
+      assert.deepStrictEqual(marked, [0, 1, 2, 2, 3, 4], lang);
+    }
+    context.fileQueue.length = 0;
+    vm.runInContext('currentProcessingIndex = -1', context);
+  }
+
   console.log('[LiveDoc] transcript lines and .srt files parse to cues, malformed input is ignored (ok)');
 
   const {
