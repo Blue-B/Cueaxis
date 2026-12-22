@@ -1518,9 +1518,16 @@ async function run() {
         meta: document.getElementById('runPair').textContent,
         pipeline: document.getElementById('pipeline').hidden,
       });
+      const runEpoch = _processingEpoch; // the summary counts the files of this run
       window.__E2E_HOOK__.setFileQueue([
-        { path: 'C:/fake/one.mp4', name: 'one.mp4', status: 'completed', progress: 100 },
-        { path: 'C:/fake/two.mp4', name: 'two.mp4', status: 'error', lastError: 'Audio conversion failed (code: 1)' },
+        { path: 'C:/fake/one.mp4', name: 'one.mp4', status: 'completed', progress: 100, runEpoch },
+        {
+          path: 'C:/fake/two.mp4',
+          name: 'two.mp4',
+          status: 'error',
+          lastError: 'Audio conversion failed (code: 1)',
+          runEpoch,
+        },
       ]);
       isProcessing = false;
       setWorkspaceMode('progress');
@@ -2652,6 +2659,7 @@ async function run() {
         },
         { path: 'C:/fake/two.mp4', name: 'two.mp4', status: 'error', lastError: 'Audio conversion failed (code: 1)' },
       ]);
+      fileQueue.forEach((file) => (file.runEpoch = _processingEpoch)); // the summary counts the files of this run
       isProcessing = false;
       selectedRunIndex = 0;
       setWorkspaceMode('progress');

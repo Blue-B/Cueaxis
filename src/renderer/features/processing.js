@@ -105,12 +105,17 @@ function endWithNothingToAdd(file) {
   setTimeout(() => continueProcessing(), 100);
 }
 
+// The rows picked up since Start: rows an earlier run left in the list (stopped, failed, done) are not among them.
+function filesOfThisRun() {
+  return fileQueue.filter((f) => f.runEpoch === _processingEpoch);
+}
+
 // Every file of the batch failed: one failed file says what failed in a short title (its error card on screen holds the
 // reason); failures in translation say what to check for the translation engine; otherwise a plain "none of the files
 // could be made".
 function allFailedMessage() {
   const d = I18N[currentUiLang] || I18N.ko;
-  const failed = fileQueue.filter((f) => f.status === 'error');
+  const failed = filesOfThisRun().filter((f) => f.status === 'error');
   const inTranslation = failed.length > 0 && failed.every((f) => f.translationInput);
   if (failed.length === 1 && failed[0].lastError) {
     const { title, text } = describeError(failed[0].lastError);
@@ -239,10 +244,11 @@ function outputBatch() {
 // The end of a batch: the toast, the log line and, when files were made, the batch summary the header shows until a
 // file is selected (a stopped or all-failed batch keeps the file's own view).
 function announceBatchEnd() {
-  const completedCount = fileQueue.filter((f) => f.status === 'completed').length;
-  const errorCount = fileQueue.filter((f) => f.status === 'error').length;
-  const stoppedCount = fileQueue.filter((f) => f.status === 'stopped').length;
-  const skippedCount = fileQueue.filter((f) => f.status === 'skipped').length;
+  const rows = filesOfThisRun();
+  const completedCount = rows.filter((f) => f.status === 'completed').length;
+  const errorCount = rows.filter((f) => f.status === 'error').length;
+  const stoppedCount = rows.filter((f) => f.status === 'stopped').length;
+  const skippedCount = rows.filter((f) => f.status === 'skipped').length;
 
   const d = I18N[currentUiLang];
   // Kept as a key and numbers: the header reads it in the interface language of the moment (a language switch).
@@ -342,6 +348,7 @@ async function continueProcessing() {
   // 단일 파일 처리
   const i = fileIndex;
   const file = fileToProcess;
+  file.runEpoch = _processingEpoch;
 
   // Decided at pick-up, not at the Retry click, so a stopped result that arrived in between counts: a row whose
   // translation already ran translates only the languages without a file, from the transcript. With none left (a

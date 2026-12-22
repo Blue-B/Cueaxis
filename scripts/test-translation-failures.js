@@ -1701,6 +1701,66 @@ async function runCancelledLocalDownloadEndsTheBatch() {
   console.log('[CancelledLocalDownload] ends the batch; a cancelled or deleted model is asked about again (ok)');
 }
 
+// The end of a batch is about the files of that run: a row an earlier run left stopped or failed does not turn a
+// successful run into "Processing stopped" or "some files failed".
+async function runBatchEndCountsThisRun() {
+  const context = loadProcessingRenderer({
+    files: ['/v/one.mp4', '/v/two.mp4'],
+    method: 'none',
+    electronAPI: {
+      extractSubtitles: async ({ filePath }) =>
+        filePath === '/v/broken.mp4'
+          ? { success: false, error: 'boom', results: [] }
+          : { success: true, srtFile: filePath.replace('.mp4', '.srt'), results: [] },
+    },
+  });
+  const toasts = [];
+  const log = [];
+  Object.assign(context, {
+    _batchSummary: null,
+    openOutputFolder() {},
+    showToast: (text) => toasts.push(text),
+    addOutput: (text) => log.push(text),
+    describeError: () => ({ title: 'why it failed', text: 'boom' }),
+    setTimeout: (callback) => callback(),
+  });
+  const en = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`).en;
+  context.I18N = { en, ko: en };
+  const run = async () => {
+    toasts.length = log.length = 0;
+    context._processingEpoch++; // startProcessing begins a new run
+    context.isProcessing = true;
+    await context.continueProcessing();
+  };
+  // Left by an earlier run: one stopped, one failed, one done.
+  context.fileQueue.unshift(
+    { path: '/v/old1.mp4', status: 'stopped', runEpoch: 1 },
+    { path: '/v/old2.mp4', status: 'error', runEpoch: 1, lastError: 'x' },
+    { path: '/v/old3.mp4', status: 'completed', runEpoch: 1 }
+  );
+  await run();
+  assert.deepStrictEqual(toasts, [en.allDoneNoTr]);
+  assert.ok(log.join('').includes(en.allTasksComplete(2, 0, 0)), log.join(''));
+  assert.strictEqual(context._batchSummary.failed, 0);
+
+  // A run whose only file fails: that file's reason, not "some files failed" because of files done before.
+  context.fileQueue.push({ path: '/v/broken.mp4', status: 'pending' });
+  await run();
+  assert.deepStrictEqual(toasts, ['why it failed']);
+
+  // The old stopped row, retried, belongs to the run again.
+  context.retryQueueItem(0);
+  await run();
+  assert.deepStrictEqual(toasts, [en.allDoneNoTr]);
+  assert.ok(log.join('').includes(en.allTasksComplete(1, 0, 0)), log.join(''));
+  // Stopped in this run (the model download was cancelled): said so.
+  context.fileQueue[0].status = 'stopped';
+  toasts.length = 0;
+  context.announceBatchEnd();
+  assert.deepStrictEqual(toasts, [en.allStopped]);
+  console.log('[BatchEnd] counts only the files of this run (ok)');
+}
+
 // Stop and Start again during the 2 s pause after a file without translation: the old loop wakes up in a new run and
 // must not go on next to it (it would process the next file twice and announce the end while that file still runs).
 async function runPauseBetweenFilesChecksTheRun() {
@@ -2434,6 +2494,7 @@ module.exports = async function runTranslationFailureTests() {
     await runSkipAddsMissingLanguages(dir);
     await runSkippedSrtStartsWithATranslator();
     await runCancelledLocalDownloadEndsTheBatch();
+    await runBatchEndCountsThisRun();
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);
     await runJobIpcArgumentsAreChecked(dir);
