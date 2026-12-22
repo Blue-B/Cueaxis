@@ -214,7 +214,7 @@ Before downloading, Cueaxis warns if the model may not fit your PC. It checks th
 
 Local translation selects CUDA, Vulkan, Metal or CPU according to availability, separately from speech recognition. Other GPU workloads can slow it down. A timed-out, partly offloaded model can fall back to CPU until restart.
 
-**One at a time** is the default and can still use the GPU. **Automatic** is an opt-in experimental mode that adjusts parallel translation when the model is fully loaded on CUDA and memory permits. It can be slower, especially on short jobs. If problems occur, select One at a time. Recoverable parallel setup or memory failures announce a one-at-a-time retry on the same GPU and record the original cause in `errors.log`; this is separate from device-auto CPU fallback and does not guarantee success.
+**One at a time** is the default and can still use the GPU. **Automatic** is an opt-in experimental mode that translates up to 8 groups of subtitles at once in one context when the model is fully loaded on an NVIDIA (CUDA) card: 8 when free memory allows, otherwise 4, otherwise one at a time. Short files are always translated one at a time. The first run on a PC or after a driver update can take a few minutes longer, because the graphics driver compiles code for it. If problems occur, select One at a time. If the parallel setup fails, runs out of memory or stops responding, the app announces a one-at-a-time retry on the same GPU and records the original cause in `errors.log`; this is separate from device-auto CPU fallback and does not guarantee success.
 
 ### Translation quality (offline engine)
 

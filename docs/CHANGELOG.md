@@ -4,7 +4,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 
 ## [2.6.5] - 2026-12-21
 
-The subtitle list on the processing view can be searched, copied and folded, problems reported in #88 to #95 are fixed, and the Windows download is about 32 MB smaller. Linux packages (AppImage, .deb) can be built from source. Local translation moves to node-llama-cpp 3.22.4, a failed file says more plainly what went wrong, and an experimental time left shows while files are processed.
+The subtitle list on the processing view can be searched, copied and folded, problems reported in #88 to #95 are fixed, and the Windows download is about 32 MB smaller. Linux packages (AppImage, .deb) can be built from source. Local translation moves to node-llama-cpp 3.22.4, a failed file says more plainly what went wrong, and an experimental time left shows while files are processed. Local translation is faster: the app window no longer takes graphics card time during a job, and Automatic mode translates up to 8 groups at once.
 
 ### Added
 
@@ -28,6 +28,10 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **Vulkan on a PC with an integrated and a discrete GPU:** whisper.cpp and CrispASR get `-dev` with the first discrete GPU from the Vulkan probe's device list. Both used the first Vulkan device, which can be the integrated GPU. With one device, or one kind only, nothing changes.
 - **Faster missed-speech checks:** the long-gap and the skipped-speech checks transcribe all their clips in one whisper-cli run (one `-f` and `-of` per clip) instead of loading the model again for each clip. In one measurement, 6 clips on an RTX 2060 took about 5 s instead of about 16 s, with the same subtitles. The clip cap and the time budget per file stay.
 - **Speaker change marks finish sooner on a graphics card:** when speech recognition runs on CUDA or Vulkan, speakers are detected while the file is transcribed instead of after it. On an RTX 2060 a 5.5-minute clip took about 28 s instead of about 41 s and a 36-minute one about 165 s instead of about 236 s, with the same subtitles. On the CPU the two would share the cores, so they still run one after the other.
+- **Local translation in Automatic mode runs in parallel inside the engine:** when a local model is fully on an NVIDIA card, up to 8 groups of subtitles are translated at once as sequences of one llama.cpp context. The number is 8, 4 or one at a time by the memory that is free when the job starts; the speed probe that chose it before is gone. Fewer than 16 groups run one at a time. When the parallel context runs out of memory, fails or stops responding, the job goes on one at a time on the same GPU. On an RTX 2060 with Hy-MT3 1.8B a 120-line file took about 25 % less time than one at a time. The first use on a PC can take a few minutes longer while the driver compiles its GPU code; the Activity log says so. “One at a time” stays the default.
+- **The app window leaves the graphics card to the job:** the floating Wispy and the breathing placeholder lines made the GPU redraw the window on every frame while a file was processed (17 % of an RTX 2060). They now stay still during a job. Local translation of a 120-line file, one at a time, took about 14 % less time.
+- **Long files on CUDA:** the 5-second pause between the 31-minute parts is gone.
+- **First-run setup:** the recommended speech model is described as a fast, accurate model that suits the card, no longer as the fastest and most accurate one. The sync engine is marked as slow on graphics cards it cannot use.
 - **Sync engine line width:** Faster-Whisper-XXL uses `--standard` (42 characters a line) when the spoken language is set and is not Korean, Japanese, Chinese, Cantonese or Thai. It used `--standard_asia` (16 characters a line) for every language, so English and European cues came out as 1 to 2 second fragments. Those languages and Auto keep `--standard_asia`.
 - **Sync engine threads:** Faster-Whisper-XXL gets at most as many threads as the CPU has physical cores (4 to 8 by logical CPUs as before), read with one PowerShell query on Windows when the sync engine is about to run. A 6-core, 12-thread CPU now gets 6 threads instead of 8.
 - **Packaging excludes follow the platform that is built** (`${os}` in the shared `build.files` list), so the Linux package can include the files the Windows package leaves out. The build stops when `app.asar` holds anything but the app itself.
@@ -51,6 +55,15 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **A chosen output folder that was gone (deleted, or on a disconnected drive) was reported as a missing video.** The message now names the output folder and how to choose another one.
 - **In a narrow window the batch-end toast could cover the start button,** and stayed while the pointer was on it. It now sits above the button.
 - **Korean text in the error card could wrap inside a word;** it now wraps at spaces only. At the smallest window the batch-end toast no longer covers the error card.
+- **Retry used the settings of the first run.** It now uses the engine, languages, device, local model and output options that are selected now; languages that already have a saved file are not translated again. An existing transcript is reused, also after the speech model was changed.
+- **The PC could go to sleep during a long job.** The app now prevents this while a file is transcribed or translated; the screen can still turn off.
+- **Closing the window during a job stopped it without asking.** The app now asks first.
+- **An .srt skipped because no translator was chosen could not be started afterwards.** It now starts once a translator is chosen, and a batch that made nothing says so.
+- **Cancelling the download of the local translation model let the batch go on without it.** The batch now ends, and the next one asks again.
+- **The message at the end of a batch counted files of earlier runs.** It counts only the files of this run. When only stopped or failed files are left, the start area points to Retry.
+- **An unreadable `history.json` was overwritten by the next save.** It is now kept under a backup name first. Clear history deletes these copies too.
+- **Cohere: long files on slow devices could hit the 3-hour limit.** The limit now grows with the audio length, up to 6 hours.
+- **Linux: saved subtitles were readable only by their owner.** They now get the normal file permissions.
 - **A failure with the code `LOCAL_TEXT_TOO_LONG` was counted as `unknown`** in the statistics.
 
 Thanks to @ThorstenWessel for the reports #88 to #95.
