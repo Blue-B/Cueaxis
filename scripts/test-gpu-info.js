@@ -98,7 +98,7 @@ async function run() {
   // The nvidia-smi number gives the same fit verdicts and first-run picks as the llama.cpp numbers it replaces.
   // RTX 2060 (6 GB), measured: nvidia-smi 6144 MiB, CUDA total 6442123264 B, Vulkan total - unified 6468665344 B.
   // Other cards use the same offsets from their nominal size (CUDA 0.3 MiB under, Vulkan 25.3 MiB over).
-  const renderer = vm.createContext({ console, navigator: undefined });
+  const renderer = vm.createContext({ console, navigator: {}, document: { getElementById: () => null } });
   vm.runInContext(
     `${fs.readFileSync(path.join(__dirname, '../src/renderer/recommend.js'), 'utf8')}\nthis.__api = { recommendModels, judgeModelFit, FIT_USABLE_GB };`,
     renderer

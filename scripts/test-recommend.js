@@ -6,15 +6,22 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
+// What recommendModels reads from the page.
+const languageSelect = { value: 'auto' };
+const navigator = { platform: 'Win32' };
+
 function load(file, expose) {
-  const context = vm.createContext({ console, navigator: undefined });
+  const context = vm.createContext({ console, navigator, document: { getElementById: () => languageSelect } });
   const source = fs.readFileSync(path.join(__dirname, '../src/renderer', file), 'utf8');
   vm.runInContext(`${source}\nthis.__api = { ${expose} };`, context);
   return context.__api;
 }
 
 function run() {
-  const { recommendModels, judgeModelFit } = load('recommend.js', 'recommendModels, judgeModelFit');
+  const { recommendModels, judgeModelFit, COHERE_SPOKEN } = load(
+    'recommend.js',
+    'recommendModels, judgeModelFit, COHERE_SPOKEN'
+  );
   const pick = (vramGB, ramGB) => {
     const r = recommendModels({ vramGB, ramGB });
     return [r.speech.id, r.translation.id];
@@ -28,6 +35,28 @@ function run() {
   assert.deepStrictEqual(pick(null, 4)[0], 'whisper-base');
   assert.deepStrictEqual(pick(2, 4)[0], 'whisper-base');
   assert.deepStrictEqual(pick(null, null)[0], 'whisper-small', 'unknown RAM is not treated as too little');
+  // Speech with a chosen language: Cohere Transcribe 2 when it supports the language, on Windows, with >= 3 GB usable.
+  const speechFor = (language, vramGB, platform = 'Win32') => {
+    languageSelect.value = language;
+    navigator.platform = platform;
+    const { id } = recommendModels({ vramGB, ramGB: 16 }).speech;
+    languageSelect.value = 'auto';
+    navigator.platform = 'Win32';
+    return id;
+  };
+  assert.strictEqual(speechFor('ko', 6), 'cohere-transcribe-2');
+  assert.strictEqual(speechFor('ko', 3.996), 'cohere-transcribe-2', 'a 4 GB card: 3 GB usable');
+  assert.strictEqual(speechFor('ko', 3), 'whisper-large-v3-turbo', '2 GB usable is too little for Cohere');
+  assert.strictEqual(speechFor('ko', 2), 'whisper-small');
+  assert.strictEqual(speechFor('ko', null), 'whisper-small', 'no graphics card');
+  for (const language of ['auto', '', 'ru', 'hu', 'uk'])
+    assert.strictEqual(speechFor(language, 24), 'whisper-large-v3-turbo', language);
+  for (const platform of ['Linux x86_64', 'MacIntel'])
+    assert.strictEqual(speechFor('ko', 24, platform), 'whisper-large-v3-turbo', platform);
+  // The renderer's list of languages is the one the engine checks before a run.
+  const transcription = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
+  const engineLanguages = transcription.match(/const COHERE_LANGUAGES = new Set\(\[([^\]]+)\]\)/)[1].match(/\w+/g);
+  assert.deepStrictEqual([...COHERE_SPOKEN].sort(), engineLanguages.sort());
   // Translation: boundaries on the usable memory (card - 1 GB), cards report slightly under nominal.
   assert.strictEqual(pick(24, 64)[1], 'hy-mt-mt3-30b-q4'); // 24 GB: 23 usable >= 22
   assert.strictEqual(pick(23.9, 64)[1], 'hy-mt-mt3-30b-q4'); // reports a little under 24
@@ -46,15 +75,17 @@ function run() {
   assert.strictEqual(pick(null, null)[1], 'hy-mt-mt3-1.8b');
   // Every id exists in the catalogue.
   const models = fs.readFileSync(path.join(__dirname, '../src/renderer/features/models.js'), 'utf8');
+  assert.ok(models.includes("id: 'cohere-transcribe-2'"));
   for (const vram of [null, 3, 6, 7, 8, 10, 12, 16, 24]) {
     const r = recommendModels({ vramGB: vram, ramGB: 16 });
     for (const id of [r.speech.id, r.translation.id]) assert.ok(models.includes(`id: '${id}'`), id);
   }
 
-  // The Models page rates other speech models more accurate, so the reason for turbo claims no first place.
+  // The Models page rates other speech models more accurate, so the reason for turbo and Cohere claims no first place and
+  // gives no accuracy figure.
   for (const lang of ['ko', 'en', 'ja', 'zh', 'pl']) {
     const text = require(`../locales/${lang}.json`).frReasonSpeechGpu;
-    assert.ok(text && !/가장|제일|most|fastest|best|最|いちばん|一番|naj/i.test(text), `${lang}: ${text}`);
+    assert.ok(text && !/가장|제일|most|fastest|best|最|いちばん|一番|naj|\d|%/i.test(text), `${lang}: ${text}`);
   }
 
   // Fit: usable video memory first, then RAM. A 6 GB card with plenty of RAM: the small tiers fit, bigger ones run slowly.
