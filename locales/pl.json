@@ -479,6 +479,7 @@
   "errorOutOfMemory": "Zabrakło pamięci. Zamknij inne programy lub użyj mniejszego modelu.",
   "errorGenericFriendly": "Nie udało się przetworzyć tego pliku. Szczegóły poniżej.",
   "errorWorkdirBlocked": "Windows nie pozwolił Cueaxis utworzyć folderu roboczego w folderze docelowym. Zwykle blokuje to program antywirusowy albo „Dostęp kontrolowany do folderów” w Zabezpieczeniach Windows. Zezwól tam na Cueaxis albo wybierz inny folder przez Folder docelowy → Wybierz folder.",
+  "errorOutputFolderMissing": "Nie znaleziono folderu docelowego. Sprawdź, czy nie został przeniesiony, usunięty lub przemianowany i czy jego dysk jest podłączony, albo wybierz inny folder przez Folder docelowy → Wybierz folder.",
   "errorLocalModelCrash": "Lokalny model tłumaczenia zatrzymał się podczas działania na tym komputerze. Sam plik modelu jest w porządku, więc ponowne pobranie nie pomoże. Wybierz mniejszy model w „Używany model” albo przełącz Urządzenie między GPU a CPU.",
   "errorDetails": "Szczegóły",
   "errorTitleEngineStart": "Nie można uruchomić rozpoznawania mowy",

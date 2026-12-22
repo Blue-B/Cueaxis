@@ -46,7 +46,7 @@ const {
   SYNC_ENGINE_EXTRACTED_BYTES,
   SYNC_ENGINE_EXTRACTION_PEAK_BYTES,
 } = require('../src/main/services/disk-space');
-const { isCompleteWavFile } = require('../src/main/services/file-safety');
+const { isCompleteWavFile, outputDestination } = require('../src/main/services/file-safety');
 const { downloadVerifiedFile, getDownloadUrls } = require('../src/main/services/verified-downloader');
 const runAfterPack = require('./afterPack');
 const { PACK_WHISPER_FILES, PACK_LLAMA_PACKAGES } = require('../src/main/services/cuda-pack-layout');
@@ -162,6 +162,25 @@ async function runAfterPackSharedCudaRuntime() {
     assert.deepStrictEqual(fs.readdirSync(bareDir).sort(), ['Cueaxis.exe', 'dxcompiler.dll', 'dxil.dll']);
     await runAfterPack({ electronPlatformName: 'win32', appOutDir: bareDir, outDir: path.dirname(bareDir) });
     assert.deepStrictEqual(fs.readdirSync(bareDir), ['Cueaxis.exe'], 'dxcompiler.dll and dxil.dll are removed');
+    // app.asar with anything but the app itself stops the build.
+    const strayDir = path.join(root, 'stray', 'out');
+    fs.mkdirSync(path.join(strayDir, 'resources'), { recursive: true });
+    for (const [files, stray] of [
+      [{ src: { files: {} }, 'package.json': {} }, false],
+      [{ src: { files: {} }, 'whisper-cpp': { files: {} } }, true],
+    ]) {
+      const json = Buffer.from(JSON.stringify({ files }));
+      const sizes = Buffer.alloc(16);
+      sizes.writeUInt32LE(json.length, 12);
+      fs.writeFileSync(path.join(strayDir, 'resources', 'app.asar'), Buffer.concat([sizes, json]));
+      const packed = runAfterPack({
+        electronPlatformName: 'linux',
+        appOutDir: strayDir,
+        outDir: path.dirname(strayDir),
+      });
+      if (stray) await assert.rejects(packed, /not part of the app: whisper-cpp/);
+      else await packed;
+    }
     for (const [name, presentDestinations, missingSource, differentCopy, withGgmlCuda] of [
       ['both', ['core', 'fallback'], null, false, true],
       ['core-only', ['core'], null, false, true],
@@ -478,6 +497,9 @@ function runRefactoredLayout() {
   }
   assert.strictEqual(pkg.main, 'src/main/index.js');
   assert.ok(pkg.build.files.includes('src/**'), 'electron-builder must package the src tree');
+  // electron-builder reads a platform list as a file set of its own: with exclusions only, it packs the whole repository.
+  for (const platform of ['win', 'linux', 'mac'])
+    assert.ok(!('files' in pkg.build[platform]), `build.${platform}.files: put exclusions in build.files`);
   const mainEntry = fs.readFileSync(path.join(root, 'src/main/index.js'), 'utf8');
   const portableSetup = mainEntry.indexOf("app.setPath('userData', portableDirectory)");
   const serviceLoad = mainEntry.indexOf("require('./services/transcription')");
@@ -4746,6 +4768,16 @@ async function runNoSpeechWritesNoFile() {
         logs.getLocalizedError("EPERM: operation not permitted, mkdtemp 'D:\\Videos\\.wst-extract-a1b2c3'"),
         I18N[lang].errorWorkdirBlocked
       );
+      // The chosen output folder is gone: the message is about the folder, not about the media file.
+      assert.ok(I18N[lang].errorOutputFolderMissing, `${lang}: errorOutputFolderMissing`);
+      let folderError;
+      try {
+        outputDestination(input, { directory: path.join(dir, 'gone') });
+      } catch (error) {
+        folderError = logs.describeError(error.message);
+      }
+      assert.strictEqual(folderError?.text, I18N[lang].errorOutputFolderMissing);
+      assert.strictEqual(folderError.title, I18N[lang].errorTitleOutputFolder);
     }
     console.log('[NoSpeech] no speech: no file written, existing file kept, NO_SPEECH explained (ok)');
   } finally {

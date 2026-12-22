@@ -1036,6 +1036,7 @@ function getLocalizedErrorWithCommands(errorMessage) {
   }
   // Windows refused the job's working folder (.wst-extract-*) in the output folder: antivirus or Controlled folder access.
   if (/\b(?:EPERM|EACCES)\b[^\n]*\bmkdtemp\b/.test(errorMessage)) return lang.errorWorkdirBlocked || errorMessage;
+  if (/Output directory not found/.test(errorMessage)) return lang.errorOutputFolderMissing || errorMessage;
   // The local translator crashed after its model ran: the file is fine, so not the re-download advice of errorModelLoad.
   if (errorMessage.includes('LOCAL_MODEL_CRASH')) return lang.errorLocalModelCrash || errorMessage;
   if (errorMessage.includes('NO_DIALOGUE')) return lang.errorNoDialogue || errorMessage;
@@ -1197,7 +1198,7 @@ const JOB_FAILURE_CODES = [
   [/Audio conversion failed|ffmpeg/i, 'FFMPEG_FAILED'],
   [/Model not found/, 'MODEL_MISSING'],
   [/SRT file path missing/, 'SRT_PATH_MISSING'],
-  [/Invalid output (?:directory|policy)/, 'OUTPUT_INVALID'],
+  [/Invalid output (?:directory|policy)|Output directory not found/, 'OUTPUT_INVALID'],
   [/Invalid subtitle path|Invalid target language code/, 'INVALID_REQUEST'],
   [/unsupported format/, 'FORMAT_UNSUPPORTED'],
   [/Failed to load model|model load|invalid model/i, 'MODEL_LOAD'],

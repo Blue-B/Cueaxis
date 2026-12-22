@@ -1759,7 +1759,7 @@ async function run() {
   // A translated .srt that failed shows its rows from the top: the error card after them is scrolled to when it first
   // appears (and when the failed file is opened again), not on later redraws of the same file.
   {
-    const scroll = await w.evaluate(() => {
+    const scroll = await w.evaluate(async () => {
       const cues = Array.from({ length: 200 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `line ${i + 1}` }));
       const failed = {
         path: 'C:\\media\\talk.srt',
@@ -1813,6 +1813,20 @@ async function run() {
       renderLiveDoc();
       results.staysFolded = scroller.hidden;
       toggle.click();
+      // The file fails while Settings or History is open: the card is there on the way back.
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      results.afterView = {};
+      for (const view of ['history', 'settings']) {
+        failed.status = 'translating';
+        renderLiveDoc();
+        scroller.scrollTop = 0;
+        setView(view);
+        failed.status = 'error';
+        renderLiveDoc();
+        setView('workspace');
+        await frame();
+        results.afterView[view] = currentView() === 'workspace' && cardShown();
+      }
       clearQueue();
       setWorkspaceMode('compose');
       return results;
@@ -1822,6 +1836,8 @@ async function run() {
       fail(`Error card after a long list is not scrolled to once: ${JSON.stringify(scroll)}`);
     if (!scroll.unfolded || !scroll.staysFolded)
       fail(`Error card in a folded subtitle list is not shown once: ${JSON.stringify(scroll)}`);
+    if (!scroll.afterView.history || !scroll.afterView.settings)
+      fail(`Error card is out of sight after a file failed behind another page: ${JSON.stringify(scroll)}`);
     ok(
       'Failed .srt translation: the error card after 200 rows is scrolled to when it appears and on reopening, not on later redraws'
     );

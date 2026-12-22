@@ -91,6 +91,7 @@ function setView(view) {
     if (document.getElementById('viewWorkspace')?.dataset.mode === 'progress' && !isProcessing && !_hasRunResults()) {
       setWorkspaceMode('compose');
     }
+    scheduleLiveDocRender(); // an error card drawn while another page was open is scrolled to now
   } else {
     container.setAttribute('data-view', view);
     shell?.setAttribute('data-view', view);

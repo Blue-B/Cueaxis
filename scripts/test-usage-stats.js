@@ -53,6 +53,7 @@ function runJobFailureCodes(dir) {
     ['[ERROR] Model not found: large-v3-turbo\nExpected path: /x', 'MODEL_MISSING'],
     ['Segment processing produced an incomplete/truncated SRT (code: 0)', 'SRT_TRUNCATED'],
     ['Invalid output directory', 'OUTPUT_INVALID'],
+    ['Output directory not found', 'OUTPUT_INVALID'],
     ['unsupported format', 'FORMAT_UNSUPPORTED'],
     ["ENOENT: no such file or directory, open 'C:\\Users\\someone\\clip.mp4'", 'ENOENT'],
     // A missing file whose name matches another rule is still a missing file.

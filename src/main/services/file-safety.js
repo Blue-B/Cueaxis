@@ -34,6 +34,8 @@ function writeFileAtomic(destination, data, policy = 'overwrite') {
 
 function outputDestination(input, options = {}, suffix = '') {
   const directory = options.directory || path.dirname(input);
+  // A chosen output folder that is gone is its own error; without one, a missing folder means the input is gone too.
+  if (options.directory && !fs.existsSync(options.directory)) throw new Error('Output directory not found');
   if (typeof directory !== 'string' || !path.isAbsolute(directory) || !fs.statSync(directory).isDirectory()) {
     throw new Error('Invalid output directory');
   }

@@ -526,6 +526,8 @@ const I18N = {
     errorGenericFriendly: '이 파일을 처리하지 못했어요. 자세한 내용은 아래에서 볼 수 있어요.',
     errorWorkdirBlocked:
       "Windows가 저장 폴더에 작업 폴더를 만들지 못하게 막았어요. 보통 백신 프로그램이나 Windows 보안의 '제어된 폴더 액세스' 때문이에요. 거기서 Cueaxis를 허용하거나, 저장 폴더의 '폴더 선택'으로 다른 폴더를 골라 주세요.",
+    errorOutputFolderMissing:
+      "저장 폴더를 찾을 수 없어요. 폴더를 옮기거나 지웠는지, 드라이브 연결이 끊겼는지 확인하거나, 저장 폴더의 '폴더 선택'으로 다른 폴더를 골라 주세요.",
     errorLocalModelCrash:
       "로컬 번역 모델이 이 PC에서 실행되다가 멈췄어요. 모델 파일은 문제가 없어서 다시 받아도 해결되지 않아요. '지금 쓰는 모델'에서 더 작은 모델을 고르거나, 장치를 GPU와 CPU 중 다른 쪽으로 바꿔 보세요.",
     errorDetails: '자세히 보기',
@@ -1369,6 +1371,8 @@ const I18N = {
     errorGenericFriendly: "This file couldn't be processed. Details are below.",
     errorWorkdirBlocked:
       "Windows did not let Cueaxis create a working folder in the output folder. This is usually antivirus or Windows Security's “Controlled folder access”. Allow Cueaxis there, or pick another folder with Output folder → Choose folder.",
+    errorOutputFolderMissing:
+      "The output folder couldn't be found. Check whether it was moved, renamed or deleted, or its drive was disconnected, or pick another folder with Output folder → Choose folder.",
     errorLocalModelCrash:
       "The local translation model stopped while it was running on this PC (the model file itself is fine, so downloading it again won't help). Choose a smaller model in Model in use, or switch Device between GPU and CPU.",
     errorDetails: 'Details',
@@ -2221,6 +2225,8 @@ const I18N = {
     errorGenericFriendly: 'このファイルを処理できませんでした。詳細は下で確認できます。',
     errorWorkdirBlocked:
       'Windows が保存先フォルダーに作業用フォルダーを作ることを許可しませんでした。多くはウイルス対策ソフトか、Windows セキュリティの「コントロールされたフォルダー アクセス」が原因です。そこで Cueaxis を許可するか、保存先フォルダーの「フォルダーを選択」で別のフォルダーを選んでください。',
+    errorOutputFolderMissing:
+      '保存先フォルダーが見つかりません。移動や削除をしていないか、ドライブの接続が切れていないか確認するか、保存先フォルダーの「フォルダーを選択」で別のフォルダーを選んでください。',
     errorLocalModelCrash:
       'ローカル翻訳モデルがこの PC で実行中に停止しました。モデルファイル自体は問題ないため、ダウンロードし直しても直りません。「使用中のモデル」でより小さいモデルを選ぶか、デバイスを GPU と CPU のもう一方に切り替えてください。',
     errorDetails: '詳細',
@@ -3042,6 +3048,8 @@ const I18N = {
     errorGenericFriendly: '无法处理此文件。详情见下方。',
     errorWorkdirBlocked:
       'Windows 不允许 Cueaxis 在保存文件夹中创建工作文件夹，通常是杀毒软件或 Windows 安全中心的“受控制文件夹的访问权限”所致。请在那里允许 Cueaxis，或通过保存文件夹的“选择文件夹”换一个文件夹。',
+    errorOutputFolderMissing:
+      '找不到保存文件夹。请检查它是否被移动、重命名或删除，或者所在的驱动器是否已断开连接，也可以通过保存文件夹的“选择文件夹”换一个文件夹。',
     errorLocalModelCrash:
       '本地翻译模型在此电脑上运行时停止了。模型文件本身没有问题，重新下载也无法解决。请在“当前模型”中选择更小的模型，或将设备在 GPU 和 CPU 之间切换。',
     errorDetails: '详情',
@@ -3885,6 +3893,8 @@ const I18N = {
     errorGenericFriendly: 'Nie udało się przetworzyć tego pliku. Szczegóły poniżej.',
     errorWorkdirBlocked:
       'Windows nie pozwolił Cueaxis utworzyć folderu roboczego w folderze docelowym. Zwykle blokuje to program antywirusowy albo „Dostęp kontrolowany do folderów” w Zabezpieczeniach Windows. Zezwól tam na Cueaxis albo wybierz inny folder przez Folder docelowy → Wybierz folder.',
+    errorOutputFolderMissing:
+      'Nie znaleziono folderu docelowego. Sprawdź, czy nie został przeniesiony, usunięty lub przemianowany i czy jego dysk jest podłączony, albo wybierz inny folder przez Folder docelowy → Wybierz folder.',
     errorLocalModelCrash:
       'Lokalny model tłumaczenia zatrzymał się podczas działania na tym komputerze. Sam plik modelu jest w porządku, więc ponowne pobranie nie pomoże. Wybierz mniejszy model w „Używany model” albo przełącz Urządzenie między GPU a CPU.',
     errorDetails: 'Szczegóły',

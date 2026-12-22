@@ -30,7 +30,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **Speaker change marks finish sooner on a graphics card:** when speech recognition runs on CUDA or Vulkan, speakers are detected while the file is transcribed instead of after it. On an RTX 2060 a 5.5-minute clip took about 28 s instead of about 41 s and a 36-minute one about 165 s instead of about 236 s, with the same subtitles. On the CPU the two would share the cores, so they still run one after the other.
 - **Sync engine line width:** Faster-Whisper-XXL uses `--standard` (42 characters a line) when the spoken language is set and is not Korean, Japanese, Chinese, Cantonese or Thai. It used `--standard_asia` (16 characters a line) for every language, so English and European cues came out as 1 to 2 second fragments. Those languages and Auto keep `--standard_asia`.
 - **Sync engine threads:** Faster-Whisper-XXL gets at most as many threads as the CPU has physical cores (4 to 8 by logical CPUs as before), read with one PowerShell query on Windows when the sync engine is about to run. A 6-core, 12-thread CPU now gets 6 threads instead of 8.
-- **Platform-specific packaging excludes** moved from the shared `build.files` list into the `win`, `mac` and `linux` lists, so the Linux package can include the files the Windows package leaves out. The Windows package holds the same files as before.
+- **Packaging excludes follow the platform that is built** (`${os}` in the shared `build.files` list), so the Linux package can include the files the Windows package leaves out. The build stops when `app.asar` holds anything but the app itself.
 
 ### Fixed
 
@@ -47,7 +47,8 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **Cohere: a CrispASR segment without word timestamps was dropped.** Its text is now kept as one cue over the segment's times.
 - **The progress of parallel translation batches jumped back and forth:** it sent each line's index; it now counts the finished lines.
 - **A media file that was moved, renamed or deleted after it was added, or whose drive was disconnected, was reported as possibly damaged.** It is now reported as not found. A missing .srt gets the same message; one with a number such as 429 in its name was reported as another error.
-- **The error card was out of sight** when the subtitle list was folded, or when a translated .srt failed while the list stood at its first line. The list now opens and scrolls to the card once, when the file fails.
+- **The error card was out of sight** when the subtitle list was folded, or when a translated .srt failed while the list stood at its first line. The list now opens and scrolls to the card once, when the file fails, or on the way back when Settings, Models or History was open.
+- **A chosen output folder that was gone (deleted, or on a disconnected drive) was reported as a missing video.** The message now names the output folder and how to choose another one.
 - **In a narrow window the batch-end toast could cover the start button,** and stayed while the pointer was on it. It now sits above the button.
 - **Korean text in the error card could wrap inside a word;** it now wraps at spaces only. At the smallest window the batch-end toast no longer covers the error card.
 - **A failure with the code `LOCAL_TEXT_TOO_LONG` was counted as `unknown`** in the statistics.
