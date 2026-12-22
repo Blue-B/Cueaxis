@@ -203,6 +203,7 @@
   "apiKeyMissingFallback": "API 키가 없어 “번역 안함”으로 전환했어요.",
   "allFailed": "모든 작업이 실패했어요. 아래 작업 기록에서 이유를 확인하세요",
   "allDoneWithErrors": "완료, 일부 파일은 실패했어요. 실패한 파일을 눌러 이유를 확인하세요",
+  "allSkipped": "만든 자막이 없어요. 모든 파일을 건너뛰었어요",
   "labelLocalModel": "지금 쓰는 모델",
   "localProcessingLabel": "이 PC 번역 처리",
   "localProcessingAuto": "자동 조절",

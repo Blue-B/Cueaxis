@@ -255,6 +255,7 @@ function announceBatchEnd() {
         return (I18N[currentUiLang] || I18N.ko).batchSummaryCounts(completedCount, errorCount, skippedCount);
       },
       failed: errorCount,
+      nothingMade: skippedCount > 0 && completedCount === 0,
     };
   };
   if (stoppedCount > 0 || (_stoppedAt && Date.now() - _stoppedAt < 10000)) {
@@ -264,8 +265,10 @@ function announceBatchEnd() {
     showToast(allFailedMessage(), { tone: 'error' });
   } else if (skippedCount > 0 && completedCount === 0) {
     // 전부 skip: '완료' 토스트는 오해를 부르므로 생략 (출력 로그에 skip 사유가 이미 남음)
-    summary('allDoneNoTr');
-    setProgressTarget(100, d.allDoneNoTr || 'All files completed!');
+    summary('allSkipped');
+    setProgressTarget(100, d.allSkipped);
+    addOutput(`\n${d.allSkipped}\n`); // instead of the "All tasks complete!" line below: nothing was made
+    return;
   } else if (errorCount > 0) {
     summary('allDoneWithErrors');
     setProgressTarget(100, d.allDoneWithErrors || `Done with ${errorCount} error(s)`);
@@ -410,6 +413,7 @@ async function continueProcessing() {
     // SRT 파일은 번역만 수행 - 번역 방법이 선택되지 않으면 스킵
     if (methodAtStart === 'none') {
       file.status = 'skipped';
+      file.needsTranslator = true; // waits again once a translator is chosen (queueSrtsForTranslator)
       updateQueueDisplay();
       const d = I18N[currentUiLang] || I18N.ko;
       addOutput(`${d.srtSkippedNoTranslation || 'SRT file skipped (no translation settings)'}: ${fileName}\n`);

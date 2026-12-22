@@ -768,6 +768,7 @@ function initTranslationSelect() {
   };
   translationSelect.addEventListener('change', () => {
     update();
+    if (translationSelect.value !== 'none') queueSrtsForTranslator();
     // 혼합 모드 경고 업데이트 (SRT 스킵 예고)
     if (typeof updateUIMode === 'function') {
       updateUIMode();

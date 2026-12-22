@@ -346,6 +346,17 @@ function retryQueueItem(index) {
   }
 }
 
+// A translator was chosen: the SRT files skipped only because there was none can start now.
+function queueSrtsForTranslator() {
+  const waiting = fileQueue.filter((file) => file.status === 'skipped' && file.needsTranslator);
+  if (!waiting.length) return;
+  for (const file of waiting) {
+    file.status = 'pending';
+    file.needsTranslator = false;
+  }
+  updateQueueDisplay();
+}
+
 function retryFailedAutomatically() {
   if (shouldStop || localStorage.getItem('autoRetryFailed') !== 'true') return false;
   let retried = false;

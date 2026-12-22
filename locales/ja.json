@@ -203,6 +203,7 @@
   "apiKeyMissingFallback": "APIキーがないため「翻訳なし」に切り替えました。",
   "allFailed": "すべて失敗しました。下のアクティビティで原因を確認してください",
   "allDoneWithErrors": "完了、一部のファイルは失敗しました。失敗したファイルを選ぶと原因が分かります",
+  "allSkipped": "字幕は作成されていません。すべてのファイルをスキップしました",
   "labelLocalModel": "使用中のモデル",
   "localProcessingLabel": "ローカル翻訳の処理方式",
   "localProcessingAuto": "自動調整",

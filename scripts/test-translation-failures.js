@@ -1529,6 +1529,81 @@ async function runSkipAddsMissingLanguages(dir) {
   console.log('[SkipAddsLanguages] "Skip" adds the missing languages from the original subtitles (ok)');
 }
 
+// An SRT skipped because translation was None waits again once a translator is chosen, and a batch that made nothing
+// does not say that all files are completed.
+async function runSkippedSrtStartsWithATranslator() {
+  const settings = fs.readFileSync(path.join(__dirname, '../src/renderer/features/settings.js'), 'utf8');
+  const from = settings.indexOf('function initTranslationSelect() {');
+  const initTranslationSelect = settings.slice(from, settings.indexOf('\n}\n', from) + 2);
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const requests = [];
+  const context = loadProcessingRenderer({
+    files: ['/v/talk.srt'],
+    method: 'none',
+    electronAPI: {
+      translateSubtitle: async (request) => {
+        requests.push(request);
+        return { success: true, outputs: {}, failedLangs: [], pendingLangs: [] };
+      },
+    },
+  });
+  let onChange = null;
+  const select = { value: 'none', addEventListener: (_type, handler) => (onChange = handler) };
+  const group = { classList: { toggle() {} } };
+  const timers = [];
+  const shown = [];
+  Object.assign(context, {
+    document: {
+      getElementById: (id) =>
+        ({
+          translationSelect: select,
+          targetLanguageGroup: group,
+          modelSelect: { value: 'base' },
+          languageSelect: { value: 'auto' },
+          deviceSelect: { value: 'auto' },
+        })[id] || null,
+    },
+    I18N,
+    _batchSummary: null,
+    closeLangPanel() {},
+    initLangMultiSelect() {},
+    restoreTargetLangs() {},
+    updateLangSummary() {},
+    addOutput: (text) => shown.push(text),
+    showToast: (text) => shown.push(text),
+    setProgressTarget: (_value, text) => shown.push(text),
+    setTimeout: (callback) => timers.push(callback),
+  });
+  vm.runInContext(`${initTranslationSelect}\ninitTranslationSelect();`, context);
+  await context.continueProcessing();
+  // A file skipped for another reason (its subtitles are there already) stays skipped.
+  context.fileQueue.push({ path: '/v/done.mp4', status: 'skipped' });
+  while (timers.length) await timers.shift()();
+  const [talk, done] = context.fileQueue;
+  assert.strictEqual(talk.status, 'skipped');
+  for (const lang of Object.keys(I18N)) {
+    context.currentUiLang = lang;
+    shown.length = 0;
+    context.announceBatchEnd();
+    assert.strictEqual(context._batchSummary.title, I18N[lang].allSkipped, lang);
+    assert.ok(I18N[lang].allSkipped, lang);
+    assert.ok(!shown.join('').includes(I18N[lang].allDoneNoTr), lang);
+    assert.ok(!shown.join('').includes(I18N[lang].allTasksComplete(0, 0, 0)), lang);
+  }
+  assert.strictEqual(context._batchSummary.nothingMade, true, 'the header chip says Skipped, not Complete');
+
+  onChange(); // still None
+  assert.strictEqual(talk.status, 'skipped');
+  select.value = 'claude';
+  onChange();
+  assert.strictEqual(talk.status, 'pending');
+  assert.strictEqual(done.status, 'skipped');
+  await context.continueProcessing();
+  assert.strictEqual(requests.length, 1);
+  assert.strictEqual(requests[0].method, 'claude');
+  console.log('[SkippedSrt] an SRT skipped without a translator starts once one is chosen (ok)');
+}
+
 // Stop and Start again during the 2 s pause after a file without translation: the old loop wakes up in a new run and
 // must not go on next to it (it would process the next file twice and announce the end while that file still runs).
 async function runPauseBetweenFilesChecksTheRun() {
@@ -2260,6 +2335,7 @@ module.exports = async function runTranslationFailureTests() {
     await runStopKeepsTranslationProgress();
     await runRetryUsesCurrentSettings(dir);
     await runSkipAddsMissingLanguages(dir);
+    await runSkippedSrtStartsWithATranslator();
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);
     await runJobIpcArgumentsAreChecked(dir);

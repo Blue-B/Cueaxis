@@ -203,6 +203,7 @@
   "apiKeyMissingFallback": "API key missing, switched to “No translation”.",
   "allFailed": "All tasks failed. See the activity log below for why",
   "allDoneWithErrors": "Done, some files failed. Select a failed file to see why",
+  "allSkipped": "No subtitles were made: every file was skipped",
   "labelLocalModel": "Model in use",
   "localProcessingLabel": "Local translation mode",
   "localProcessingAuto": "Automatic",

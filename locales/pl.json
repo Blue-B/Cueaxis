@@ -203,6 +203,7 @@
   "apiKeyMissingFallback": "Brak klucza API, przełączono na „Bez tłumaczenia”.",
   "allFailed": "Wszystko się nie powiodło. Przyczynę znajdziesz poniżej, w sekcji Aktywność",
   "allDoneWithErrors": "Gotowe, część plików się nie powiodła. Wybierz taki plik, aby zobaczyć przyczynę",
+  "allSkipped": "Nie utworzono napisów: wszystkie pliki pominięto",
   "labelLocalModel": "Używany model",
   "localProcessingLabel": "Tryb tłumaczenia lokalnego",
   "localProcessingAuto": "Automatycznie",

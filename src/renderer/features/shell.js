@@ -643,9 +643,16 @@ function renderRunView() {
           ? ''
           : 'chip-accent';
   // A batch with a failed file says so in the chip too, never a plain "Complete!".
-  title.className = `chip ${summary ? (summary.failed ? 'chip-error' : 'chip-success') : chip}`;
+  // Nor does a batch where every file was skipped.
+  title.className = `chip ${summary ? (summary.failed ? 'chip-error' : summary.nothingMade ? '' : 'chip-success') : chip}`;
   if (!active)
-    title.textContent = summary ? (summary.failed ? d.batchPartialChip : d.progressComplete) : _runFileSteps(file);
+    title.textContent = summary
+      ? summary.failed
+        ? d.batchPartialChip
+        : summary.nothingMade
+          ? d.qSkipped
+          : d.progressComplete
+      : _runFileSteps(file);
   document.getElementById('progressContainer').style.display = active || isProcessing ? '' : 'none';
   // Stop belongs to the file that is being worked on; a finished or failed file offers Retry / Remove instead.
   // The batch summary offers Retry for its failed files right away; a single file offers it for itself.

@@ -203,6 +203,7 @@
   "apiKeyMissingFallback": "缺少API密钥，已切换为“不翻译”。",
   "allFailed": "全部失败。请在下方的活动中查看原因",
   "allDoneWithErrors": "完成，部分文件失败。点击失败的文件查看原因",
+  "allSkipped": "没有生成字幕：所有文件都已跳过",
   "labelLocalModel": "当前模型",
   "localProcessingLabel": "本地翻译方式",
   "localProcessingAuto": "自动调整",
