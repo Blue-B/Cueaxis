@@ -88,6 +88,7 @@ async function runLateChildProcessTests() {
         isCompleteSrt: () => true,
         applyTokenTightTiming() {},
         addSpeakerDashes: async () => {},
+        removeOwnWav() {},
         mediaDurationSec: 0,
         outputBase: '/fixture',
         srtPath: '/fixture.srt',

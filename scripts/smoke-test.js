@@ -54,6 +54,7 @@ const runTranslationConfigTests = require('./test-translation-config');
 const windowLifecycleTests = require('./test-window-lifecycle');
 const runLateChildProcessTests = require('./test-late-child-process');
 const runSpeakerDashTests = require('./test-speaker-dashes');
+const runSpeakerParallelTests = require('./test-speaker-parallel');
 
 function runBundledCudaDetectionPath() {
   const source = fs.readFileSync(path.join(__dirname, '../src/main/services/local-translator.js'), 'utf8');
@@ -1424,9 +1425,11 @@ function runSegmentLoopStopCleansWav() {
     loop.indexOf('if (isUserStopped) {'),
     loop.indexOf("return reject(new Error('Stopped by user'));")
   );
+  assert.match(stopBranch, /removeOwnWav\(\);/);
   assert.match(
-    stopBranch,
-    /wavPath !== filePath && !wavReused && fs\.existsSync\(wavPath\)[\s\S]*fs\.unlinkSync\(wavPath\)/
+    source,
+    /const removeOwnWav = \(\) => \{\s*if \(wavPath !== filePath && !wavReused\) removeJobWav\(wavPath\);/,
+    'the input file and a reused WAV are never removed'
   );
   assert.match(loop, /chosenDevice === 'cuda' && i < segments\.length - 1 && !isUserStopped/);
   console.log('[SegmentLoopStop] Stop between segments removes the temp WAV and skips the CUDA wait (ok)');
@@ -4469,6 +4472,7 @@ async function runCohereProgressKeepsMoving() {
       sendToRenderer() {},
       sendExtractionProgress: (percent) => sent.push(percent),
       extractionTimeLeft: null,
+      _vulkanAvailableCache: true,
       childProcessIds: new Set(),
       STDERR_TAIL_CHARS: 8192,
       userVisibleWhisperStderr: (text) => text,
@@ -4929,6 +4933,9 @@ function sandboxMainFunction(name, stubs) {
   });
   return vm.runInContext(
     `let isUserStopped = false; let detectedLanguage = null; let currentProcess = null; let speakerDashes = false;
+     let speakerRun = null; const startSpeakerRun = () => {};
+     const removeJobWav = (wavPath) => fs.rmSync(wavPath, { force: true });
+     const isSpeakerDetectionStopped = () => isUserStopped;
      let _gpuWarningShown = false; let lastRun = { device: null, audioSec: 0, startedAt: 0 };
      ${grab('clipLanguage')}
      ${grab(name)}
@@ -6901,6 +6908,7 @@ async function run() {
   await require('./test-ipc-window')();
   await runLateChildProcessTests();
   await runSpeakerDashTests();
+  await runSpeakerParallelTests();
   runBundledCudaDetectionPath();
   await runGpuContextFallback();
   runCpuFallbackIsVisible();

@@ -516,6 +516,12 @@ let childProcessIds = new Set();
 // Archive extraction of a model install (speaker marks, Sync, Cohere). A job's cleanup and Stop leave these alone: they
 // belong to another flow, which ends them through its own cancel. Only quit kills them (killInstallProcesses).
 const installProcessIds = new Set();
+// Speaker detection processes. Not in childProcessIds: the clean-up after a transcription must not end a detection that
+// still runs. Stop, quit and the end of the file's job (endSpeakerRun) kill them.
+const speakerProcessIds = new Set();
+// The speaker detection running next to a GPU transcription: { turns, cancelled, wavs }. One per file, so a device
+// fallback uses the one already running. null: detection runs after the transcription (CPU).
+let speakerRun = null;
 
 // ===== Download cancellation state (모델 다운로드 취소 관리) =====
 let activeDownloads = new Set(); // { controller, writer, destPath, cancelled }
@@ -1548,7 +1554,7 @@ async function splitAudioToSegments(wavPath, duration) {
 
     try {
       // Stop (also one that killed the quiet-point probe above) ends the split; the caller does not go on.
-      if (isUserStopped) throw new Error('Stopped by user');
+      if (isSpeakerDetectionStopped()) throw new Error('Stopped by user');
       await new Promise((res, rej) => {
         const args = [
           '-y',
@@ -2920,6 +2926,50 @@ async function downloadSpeakerDiarization() {
   }
 }
 
+function isSpeakerDetectionStopped() {
+  return isUserStopped || !!speakerRun?.cancelled;
+}
+
+// Runs detect() (it resolves to the speaker turns or null) next to the transcription. The file's job ends it.
+function startSpeakerRun(detect) {
+  if (!speakerDashes || speakerRun || isUserStopped) return;
+  speakerRun = { cancelled: false, wavs: new Set() };
+  speakerRun.turns = detect().catch((error) => {
+    if (!isSpeakerDetectionStopped())
+      sendToRenderer(
+        'output-update',
+        `[Warning] Speaker change detection failed; saving subtitles without '-' marks (${error.message})\n`
+      );
+    return null;
+  });
+}
+
+// End of the file's job: a detection still running (Stop, failed transcription) is killed and awaited, so it can never
+// reach the next file, and then the WAVs it may have been reading are removed.
+async function endSpeakerRun() {
+  if (!speakerRun) return;
+  speakerRun.cancelled = true;
+  killTrackedChildProcesses(speakerProcessIds);
+  killTrackedChildProcesses(); // the audio split of a long file
+  await speakerRun.turns;
+  const { wavs } = speakerRun;
+  speakerRun = null;
+  for (const wavPath of wavs) removeJobWav(wavPath);
+}
+
+// Removes a WAV this job made; while a detection may still read it, at the end of the job.
+function removeJobWav(wavPath) {
+  if (speakerRun) {
+    speakerRun.wavs.add(wavPath);
+    return;
+  }
+  try {
+    fs.rmSync(wavPath, { force: true });
+  } catch (error) {
+    console.log(`[Cleanup] Failed to remove WAV: ${error.message}`);
+  }
+}
+
 // 화자 구간(절대 초)을 돌려준다. 실패·미설치·중지는 null: 자막은 '-' 없이 그대로 저장된다.
 async function detectSpeakerTurns(
   wavPath,
@@ -2940,10 +2990,9 @@ async function detectSpeakerTurns(
     return null;
   }
   // The hash check takes about a second; a Stop during it must not start the detector.
-  if (isUserStopped) return null;
+  if (isSpeakerDetectionStopped()) return null;
   sendToRenderer('output-update', `Detecting speaker changes${label}...\n`);
   const started = Date.now();
-  let child = null;
   let loggedStep = 0;
   try {
     const turns = await speakerDiarization.runSpeakerDiarization(wavPath, {
@@ -2952,10 +3001,8 @@ async function detectSpeakerTurns(
       // 측정 속도는 오디오 길이의 약 0.14배. 느린 PC를 감안해 오디오 길이만큼(최소 10분) 기다린다.
       timeoutMs: Math.max(10 * 60 * 1000, durationSec * 1000),
       onSpawn: (spawned) => {
-        child = spawned;
-        currentProcess = spawned;
-        if (spawned.pid) childProcessIds.add(spawned.pid);
-        spawned.once('close', () => childProcessIds.delete(spawned.pid));
+        if (spawned.pid) speakerProcessIds.add(spawned.pid);
+        spawned.once('close', () => speakerProcessIds.delete(spawned.pid));
       },
       onProgress: (percent) => {
         const step = Math.floor(percent / 10) * 10;
@@ -2971,15 +3018,13 @@ async function detectSpeakerTurns(
     );
     return speakerDiarization.offsetSpeakerTurns(turns, offsetSec, offsetSec, toSec, prefix);
   } catch (error) {
-    if (isUserStopped) return null;
+    if (isSpeakerDetectionStopped()) return null;
     console.warn(`[Speaker] diarization failed: ${error.message}`);
     sendToRenderer(
       'output-update',
       `[Warning] Speaker change detection failed; saving subtitles without '-' marks (${error.message})\n`
     );
     return null;
-  } finally {
-    if (child && currentProcess === child) currentProcess = null;
   }
 }
 
@@ -2994,30 +3039,35 @@ function markSpeakerChangesInText(srtText, turns) {
   }
 }
 
+// 30분 조각마다 찾는다. 한 조각이라도 실패하면 null(표시 없이 저장).
+async function detectSpeakerTurnsInSegments(segments) {
+  let turns = [];
+  for (let i = 0; i < segments.length && turns && !isSpeakerDetectionStopped(); i++) {
+    const found = await detectSpeakerTurns(segments[i].path, {
+      durationSec: SEGMENT_DURATION,
+      offsetSec: segments[i].startTime,
+      toSec: segments[i + 1]?.startTime ?? Infinity,
+      prefix: `${i}:`,
+      label: ` (part ${i + 1}/${segments.length})`,
+    });
+    turns = found ? turns.concat(found) : null;
+  }
+  return isSpeakerDetectionStopped() ? null : turns;
+}
+
 // 31분이 넘는 WAV(싱크 엔진 경로, 분할 실패 뒤 일반 경로)도 whisper.cpp 분할 경로처럼 30분 조각마다 찾는다.
-// 한 조각이라도 실패하면 null(표시 없이 저장).
-async function detectSpeakerTurnsInChunks(wavPath, durationSec) {
+async function detectSpeakerTurnsInWav(wavPath, durationSec) {
+  if (durationSec <= SEGMENT_DURATION + 60) return detectSpeakerTurns(wavPath, { durationSec });
   let segments;
   try {
     segments = await splitAudioToSegments(wavPath, durationSec);
   } catch (error) {
-    if (!isUserStopped)
+    if (!isSpeakerDetectionStopped())
       sendToRenderer('output-update', `[Warning] Speaker change detection skipped: ${error.message}\n`);
     return null;
   }
   try {
-    let turns = [];
-    for (let i = 0; i < segments.length && turns && !isUserStopped; i++) {
-      const found = await detectSpeakerTurns(segments[i].path, {
-        durationSec: SEGMENT_DURATION,
-        offsetSec: segments[i].startTime,
-        toSec: segments[i + 1]?.startTime ?? Infinity,
-        prefix: `${i}:`,
-        label: ` (part ${i + 1}/${segments.length})`,
-      });
-      turns = found ? turns.concat(found) : null;
-    }
-    return isUserStopped ? null : turns;
+    return await detectSpeakerTurnsInSegments(segments);
   } finally {
     for (const segment of segments) if (!segment.isOriginal) fs.rmSync(segment.path, { force: true });
   }
@@ -3026,14 +3076,11 @@ async function detectSpeakerTurnsInChunks(wavPath, durationSec) {
 async function addSpeakerDashes(srtPath, wavPath, durationSec) {
   if (!speakerDashes || isUserStopped) return;
   // 길이를 모르면 제한 시간을 정할 수 없다(긴 파일이 10분 동안 CPU만 쓰고 실패한다).
-  if (!(durationSec > 0)) {
+  if (!speakerRun && !(durationSec > 0)) {
     sendToRenderer('output-update', '[Warning] Speaker change marks skipped: could not read the audio length.\n');
     return;
   }
-  const turns =
-    durationSec > SEGMENT_DURATION + 60
-      ? await detectSpeakerTurnsInChunks(wavPath, durationSec)
-      : await detectSpeakerTurns(wavPath, { durationSec });
+  const turns = await (speakerRun ? speakerRun.turns : detectSpeakerTurnsInWav(wavPath, durationSec));
   if (!turns) return;
   try {
     fs.writeFileSync(srtPath, markSpeakerChangesInText(fs.readFileSync(srtPath, 'utf8'), turns), 'utf8');
@@ -3443,6 +3490,7 @@ async function runFasterWhisperExtraction(
   const runOnce = (attempt) =>
     new Promise((resolve, reject) => {
       const useGpu = attempt.useGpu;
+      if (useGpu && durationSec > 0) startSpeakerRun(() => detectSpeakerTurnsInWav(wavPath, durationSec));
       const args = buildFasterWhisperArgs(
         wavPath,
         outputDir,
@@ -3884,6 +3932,9 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
 
   const runOnce = (useGpu) =>
     new Promise((resolve, reject) => {
+      // Auto also tries the GPU build on a PC without a usable GPU, where it runs on the CPU.
+      if (useGpu && durationSec > 0 && _vulkanAvailableCache !== false)
+        startSpeakerRun(() => detectSpeakerTurnsInWav(wavPath, durationSec));
       const cwd = path.dirname(exePath);
       const args = buildCrispArgs(model, wavPath, outBase, lang, useGpu, cwd);
       sendToRenderer('output-update', `Starting Cohere Transcribe 2 (${useGpu ? 'GPU' : 'CPU'})\n`);
@@ -4099,12 +4150,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
       // Removes the WAV this run made: a temp WAV or the sibling movie.wav next to an ASCII input. A reused sibling
       // may be the user's own file and stays.
       const removeOwnWav = () => {
-        if (wavPath === filePath || wavReused || !fs.existsSync(wavPath)) return;
-        try {
-          fs.unlinkSync(wavPath);
-        } catch (_e) {
-          /* ignore */
-        }
+        if (wavPath !== filePath && !wavReused) removeJobWav(wavPath);
       };
 
       // WAV 변환 후 사용자 중지 체크
@@ -4129,40 +4175,25 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
           );
           if (speakerDashes)
             await addSpeakerDashes(finalSrtPath, wavPath, await getMediaDuration(wavPath).catch(() => 0));
-          if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) {
-            try {
-              fs.unlinkSync(wavPath);
-            } catch (_e) {
-              /* ignore */
-            }
-          }
+          removeOwnWav();
           if (isUserStopped) return reject(new Error('Stopped by user'));
           return resolve(finalSrtPath);
         } catch (fwErr) {
-          if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) {
-            try {
-              fs.unlinkSync(wavPath);
-            } catch (_e) {
-              /* ignore */
-            }
-          }
+          removeOwnWav();
           return reject(fwErr);
         }
       }
 
       if (isCohereModel(model)) {
-        const cleanupWav = () => {
-          if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) fs.rmSync(wavPath, { force: true });
-        };
         try {
           const finalSrtPath = await runCohereExtraction(model, filePath, wavPath, language, device, srtOutputOverride);
           if (speakerDashes)
             await addSpeakerDashes(finalSrtPath, wavPath, await getMediaDuration(wavPath).catch(() => 0));
-          cleanupWav();
+          removeOwnWav();
           if (isUserStopped) return reject(new Error('Stopped by user'));
           return resolve(finalSrtPath);
         } catch (cohereErr) {
-          cleanupWav();
+          removeOwnWav();
           return reject(cohereErr);
         }
       }
@@ -4266,28 +4297,17 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
           const srtContents = [];
           let segmentLanguage = null; // the language segment 1 detected, once it had real dialogue
           const startTimes = [];
-          // 30분 조각마다 화자를 나눈다(조각 WAV를 지우기 전). 한 조각이라도 실패하면 표시 없이 저장한다.
-          let speakerTurns = speakerDashes ? [] : null;
+          if (chosenDevice !== 'cpu') startSpeakerRun(() => detectSpeakerTurnsInSegments(segments));
+          // CPU: 30분 조각마다 받아쓴 뒤 화자를 나눈다(조각 WAV를 지우기 전). 한 조각이라도 실패하면 표시 없이 저장한다.
+          let speakerTurns = speakerDashes && !speakerRun ? [] : null;
 
           for (let i = 0; i < segments.length; i++) {
             // 세그먼트 간 사용자 중지 체크(긴 무음 확인 중 중지는 processSegment가 resolve해서 여기로 온다)
             if (isUserStopped) {
               for (const seg of segments) {
-                if (!seg.isOriginal && fs.existsSync(seg.path)) {
-                  try {
-                    fs.unlinkSync(seg.path);
-                  } catch (_e) {
-                    /* ignore */
-                  }
-                }
+                if (!seg.isOriginal) removeJobWav(seg.path);
               }
-              if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) {
-                try {
-                  fs.unlinkSync(wavPath);
-                } catch (_e) {
-                  /* ignore */
-                }
-              }
+              removeOwnWav();
               return reject(new Error('Stopped by user'));
             }
 
@@ -4337,13 +4357,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             }
 
             // 세그먼트 임시 파일 정리
-            if (!segment.isOriginal && fs.existsSync(segment.path)) {
-              try {
-                fs.unlinkSync(segment.path);
-              } catch (_e) {
-                /* ignore */
-              }
-            }
+            if (!segment.isOriginal) removeJobWav(segment.path);
 
             // 메모리 정리
             await forceMemoryCleanup(chosenDevice, true);
@@ -4357,15 +4371,10 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             }
           }
 
+          if (speakerRun) speakerTurns = await speakerRun.turns;
           // 마지막 조각의 화자 분리 중에 중지됐으면 저장하지 않는다.
           if (isUserStopped) {
-            if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) {
-              try {
-                fs.unlinkSync(wavPath);
-              } catch (_e) {
-                /* ignore */
-              }
-            }
+            removeOwnWav();
             return reject(new Error('Stopped by user'));
           }
 
@@ -4381,25 +4390,13 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
           sendToRenderer('output-update', `Subtitle merge completed!\n`);
 
           // WAV 임시 파일 정리 (재사용된 형제 WAV는 삭제하지 않는다 — F3)
-          if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) {
-            try {
-              fs.unlinkSync(wavPath);
-            } catch (_e) {
-              /* ignore */
-            }
-          }
+          removeOwnWav();
 
           return resolve(originalSrtPath);
         } catch (segErr) {
           // 세그먼트 임시 파일 정리
           for (const seg of segments) {
-            if (!seg.isOriginal && fs.existsSync(seg.path)) {
-              try {
-                fs.unlinkSync(seg.path);
-              } catch (_e) {
-                /* ignore */
-              }
-            }
+            if (!seg.isOriginal) removeJobWav(seg.path);
           }
           // A stop is not a failure: no single-pass rerun of the whole file.
           if (isUserStopped) {
@@ -4468,6 +4465,9 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
         sendToRenderer('output-update', 'Starting extraction with whisper.cpp (CPU mode)...\n');
       }
 
+      // Not for a long file whose split failed: the clean-up after whisper-cli would kill the detection's own split.
+      if (chosenDevice !== 'cpu' && mediaDurationSec > 0 && mediaDurationSec <= SEGMENT_DURATION + 60)
+        startSpeakerRun(() => detectSpeakerTurns(wavPath, { durationSec: mediaDurationSec }));
       const mainSpawnEnv = getWhisperSpawnEnv(chosenDevice, exeCwd);
       let stderrTail = ''; // the end of whisper-cli's stderr, read when it exits with an error
       let whisperStderr = ''; // 전체 stderr: VAD 구간 줄(applyTokenTightTiming)
@@ -4538,14 +4538,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
 
         // WAV 임시 파일 정리 (원본이 WAV가 아닌 경우). 재사용된 형제 WAV는
         // 앱이 만든 게 아닐 수 있으므로 삭제하지 않는다 (F3).
-        if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) {
-          try {
-            fs.unlinkSync(wavPath);
-            console.log(`[Cleanup] Removed temporary WAV: ${path.basename(wavPath)}`);
-          } catch (e) {
-            console.log(`[Cleanup] Failed to remove WAV: ${e.message}`);
-          }
-        }
+        removeOwnWav();
 
         if (isUserStopped) {
           // 화자 구분 중 중지하면 whisper가 이미 temp에 쓴 SRT가 남는다.
@@ -4678,11 +4671,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
 
         // 임시 WAV/SRT 잔재 정리 (spawn 자체 실패: ENOENT/EACCES 등).
         // 재사용된 형제 WAV는 삭제하지 않는다 (F3).
-        if (wavPath !== filePath && !wavReused && fs.existsSync(wavPath)) {
-          try {
-            fs.unlinkSync(wavPath);
-          } catch (_e) {}
-        }
+        removeOwnWav();
         if (usingSafeTemp && fs.existsSync(srtPath)) {
           try {
             fs.unlinkSync(srtPath);
@@ -4783,6 +4772,7 @@ async function extractSingleFile(filePath, model, language, device, srtOutputOve
     });
     return srtPath;
   } finally {
+    await endSpeakerRun();
     extractionsRunning--;
     extractionTimeLeft = null;
     whisperCpuRun = null;
@@ -4897,6 +4887,7 @@ function stop() {
   isUserStopped = true;
   terminateCurrentProcess();
   killTrackedChildProcesses();
+  killTrackedChildProcesses(speakerProcessIds);
   translator.abort?.();
   cancelJobDownloads();
 }

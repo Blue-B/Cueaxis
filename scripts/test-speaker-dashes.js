@@ -243,7 +243,7 @@ async function runDiarizationProcess() {
 // The production glue in transcription.js: Stop kills the engine, and any failure leaves the SRT without dashes.
 async function runTranscriptionGlue() {
   const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
-  const start = source.indexOf('// 화자 구간(절대 초)을 돌려준다.');
+  const start = source.indexOf('function isSpeakerDetectionStopped()');
   const end = source.indexOf('function getFasterWhisperModelsDir()');
   assert.ok(start > 0 && end > start);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-diar-glue-'));
@@ -262,8 +262,8 @@ async function runTranscriptionGlue() {
         console: { warn() {} },
         speakerDashes: true,
         isUserStopped: false,
-        currentProcess: null,
-        childProcessIds: new Set(),
+        speakerRun: null, // detection after the transcription; next to it: test-speaker-parallel.js
+        speakerProcessIds: new Set(),
         SPEAKER_NO_PRIVATE_DIR: 'no private folder',
         SEGMENT_DURATION: 1800,
         splitAudioToSegments: split || (() => assert.fail('short audio is not split')),
@@ -279,11 +279,10 @@ async function runTranscriptionGlue() {
       vm.runInContext(source.slice(start, end), context);
       const pending = vm.runInContext('addSpeakerDashes', context)(srtPath, '/in.wav', durationSec);
       if (stop) {
-        // What transcription.stop() does: flag, then kill the current process.
-        while (!context.currentProcess) await new Promise((resolve) => setImmediate(resolve));
-        assert.ok(context.childProcessIds.has(context.currentProcess.pid), 'engine pid is tracked for Stop');
+        // What transcription.stop() does: flag, then kill the tracked detection.
+        while (!context.speakerProcessIds.size) await new Promise((resolve) => setImmediate(resolve));
         context.isUserStopped = true;
-        context.currentProcess.kill('SIGKILL');
+        for (const pid of context.speakerProcessIds) process.kill(pid, 'SIGKILL');
       }
       await pending;
       return { sent, srt: fs.readFileSync(srtPath, 'utf8'), context };
@@ -298,8 +297,7 @@ async function runTranscriptionGlue() {
 
     const stopped = await run({ engine: slowEngine, stop: true });
     assert.strictEqual(stopped.srt, original);
-    assert.strictEqual(stopped.context.currentProcess, null);
-    assert.strictEqual(stopped.context.childProcessIds.size, 0, 'killed engine is untracked');
+    assert.strictEqual(stopped.context.speakerProcessIds.size, 0, 'killed engine is untracked');
     assert.ok(!stopped.sent.some((m) => m.includes('[Warning]')), 'Stop is not reported as a failure');
 
     const missing = await run({ installed: false, engine: () => assert.fail('must not run') });
