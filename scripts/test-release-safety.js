@@ -1467,11 +1467,15 @@ function loadMainProcess({
   platform = 'darwin',
   isPackaged = false,
   yieldToRunningSwap = () => assert.fail('only packaged Windows looks for a running swap'),
+  timers = { setTimeout, clearTimeout },
 }) {
   const file = path.join(__dirname, '../src/main/index.js');
   const events = {};
   const calls = [];
   const windows = [];
+  const handlers = {}; // the registered IPC handlers, as the renderer reaches them
+  const jobs = {}; // what a job channel runs, set by the test
+  const awake = new Set(); // power save blockers held
   let applying = false;
   const stub = new Proxy(function () {}, {
     get: (_target, key) => (key === 'then' ? undefined : stub),
@@ -1497,12 +1501,33 @@ function loadMainProcess({
     windows.push(window);
     return window;
   };
+  const registerJob = (channel) => (ipc) => ipc.handle(channel, () => jobs[channel]());
   const modules = {
-    electron: { app, BrowserWindow: { getAllWindows: () => windows }, ipcMain: { handle() {} }, session: stub },
+    electron: {
+      app,
+      BrowserWindow: { getAllWindows: () => windows },
+      ipcMain: { handle: (channel, handler) => (handlers[channel] = handler) },
+      powerSaveBlocker: {
+        start(type) {
+          assert.strictEqual(type, 'prevent-app-suspension');
+          const id = calls.push('awake');
+          awake.add(id);
+          return id;
+        },
+        stop: (id) => assert.ok(awake.delete(id), 'only a held blocker is stopped'),
+      },
+      session: stub,
+    },
+    '../shared/ipc-channels': C,
+    './ipc/transcription': { registerTranscriptionHandlers: registerJob(C.EXTRACT_SUBTITLES) },
+    './ipc/translation': { registerTranslationHandlers: registerJob(C.TRANSLATE_SUBTITLE) },
+    './services/cuda-pack': { configure: () => ({ onStatus() {}, runJob: (job) => job() }) },
+    './services/cuda-pack-manifest.json': {},
     './window': { createWindow, isTrustedIpcSender: () => true },
     './ipc/models': { registerModelHandlers() {}, cleanupModels },
     './services/app-updater': {
       isApplying: () => applying,
+      runJob: (job) => job(),
       async applyUpdate(restart) {
         calls.push(['applyUpdate', restart]);
         applying = true;
@@ -1524,9 +1549,68 @@ function loadMainProcess({
     process: { platform, env: {}, execPath: process.execPath, on() {} },
     console: { log() {}, warn() {}, error() {} },
     __dirname: path.dirname(file),
-    setTimeout,
+    ...timers,
   });
-  return { events, calls, windows };
+  return { events, calls, windows, handlers, jobs, awake };
+}
+
+// The PC may not sleep while an extraction or translation runs, nor in the short pause between two files of a batch.
+async function runSleepBlockerTests() {
+  let pendingRelease = null;
+  const timers = {
+    setTimeout: (fn, ms) => {
+      assert.ok(ms > 2000, 'longer than the pause between two files (processing.js)');
+      return (pendingRelease = fn);
+    },
+    clearTimeout: (fn) => {
+      if (fn && pendingRelease === fn) pendingRelease = null;
+    },
+  };
+  const release = () => {
+    const fn = pendingRelease;
+    pendingRelease = null;
+    fn();
+  };
+  const main = loadMainProcess({ applyUpdate: async () => false, timers });
+  const begin = (channel) => {
+    let end;
+    main.jobs[channel] = () => new Promise((resolve, reject) => (end = { resolve, reject }));
+    const done = main.handlers[channel]({});
+    return { done, end };
+  };
+  assert.strictEqual(main.awake.size, 0, 'an idle app lets the PC sleep');
+
+  // Overlapping jobs share one block, held until the last one has ended.
+  const first = begin(C.EXTRACT_SUBTITLES);
+  const second = begin(C.TRANSLATE_SUBTITLE);
+  assert.strictEqual(main.awake.size, 1);
+  first.end.resolve({ success: true });
+  await first.done;
+  assert.ok(main.awake.size === 1 && !pendingRelease, 'the other job still runs');
+  second.end.resolve({ success: false, userStopped: true });
+  await second.done;
+  // Between two files: still held, and the next job keeps it.
+  assert.ok(main.awake.size === 1 && pendingRelease, 'released a little after the last job');
+  const next = begin(C.EXTRACT_SUBTITLES);
+  assert.ok(main.awake.size === 1 && !pendingRelease, 'the next file cancels the release');
+  // A job that throws releases it as well.
+  next.end.reject(new Error('engine failed'));
+  await assert.rejects(next.done, /engine failed/);
+  release();
+  assert.strictEqual(main.awake.size, 0, 'released after a failure');
+
+  // Quit during a job releases it at once; the job ending afterwards changes nothing.
+  const last = begin(C.EXTRACT_SUBTITLES);
+  assert.strictEqual(main.awake.size, 1, 'a later job blocks sleep again');
+  main.events['before-quit']({ preventDefault() {} });
+  assert.strictEqual(main.awake.size, 0, 'released on quit');
+  last.end.resolve({ success: false, userStopped: true });
+  await last.done;
+  release();
+  assert.strictEqual(main.awake.size, 0);
+  console.log(
+    '[SleepBlocker] the PC stays awake during jobs and between files, released after the last or on quit (ok)'
+  );
 }
 
 async function runAppLifecycleTests() {
@@ -1902,6 +1986,7 @@ async function runPartialUpdateTests() {
 async function run() {
   await runAppUpdaterTests();
   await runAppLifecycleTests();
+  await runSleepBlockerTests();
   await runPostinstallVadTests();
   runPostinstallEngineVersionTests();
   await runPartialUpdateTests();

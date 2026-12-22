@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, powerSaveBlocker, session } = require('electron');
 
 const SOURCE_ROOT = path.resolve(__dirname, '../..');
 let mainWindow = null;
@@ -111,6 +111,32 @@ const JOB_CHANNELS = new Set([
   C.LOCAL_MODEL_DOWNLOAD,
 ]);
 
+// Idle sleep would stop a long batch halfway, so the PC stays awake while an extraction or translation runs (the
+// screen may still turn off). The block outlasts a job by some seconds: the renderer waits up to 2 s between two files
+// of a batch, and a PC that has been idle for hours may suspend the moment nothing holds it awake.
+const SLEEP_RELEASE_DELAY_MS = 10_000;
+let runningJobs = 0;
+let sleepBlocker = null;
+let sleepReleaseTimer = null;
+
+function allowSleep() {
+  clearTimeout(sleepReleaseTimer);
+  if (sleepBlocker !== null) powerSaveBlocker.stop(sleepBlocker);
+  sleepBlocker = null;
+}
+
+async function runAwake(job) {
+  runningJobs++;
+  try {
+    clearTimeout(sleepReleaseTimer);
+    sleepBlocker ??= powerSaveBlocker.start('prevent-app-suspension');
+    return await job();
+  } finally {
+    runningJobs--;
+    if (!runningJobs) sleepReleaseTimer = setTimeout(allowSleep, SLEEP_RELEASE_DELAY_MS);
+  }
+}
+
 // Development only: WST_DEV_PACK=1 together with WST_CUDA_PACK_ORIGIN=http://127.0.0.1:<port> serves the pack from a
 // local mock server (see docs/CUDA-PACK-DEV.md). Without the flag, or with anything but a loopback http address, the
 // origin is ignored.
@@ -169,7 +195,7 @@ const trustedIpcMain = {
       // still cancel it, so the handler can ask whether a Stop came in since the request arrived.
       const stopsAtRequest = transcription.getStopGeneration();
       event.stoppedSinceRequest = () => transcription.getStopGeneration() !== stopsAtRequest;
-      return appUpdater.runJob(() => cudaPackInstance().runJob(() => handler(event, ...args)));
+      return runAwake(() => appUpdater.runJob(() => cudaPackInstance().runJob(() => handler(event, ...args))));
     }),
 };
 
@@ -263,6 +289,7 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   if (cleaningUp) return;
   cleaningUp = true;
+  allowSleep();
   transcription.stop();
   transcription.killInstallProcesses(); // archive extraction of a model install, which a job Stop leaves running
   Promise.allSettled([cleanupModels(), transcription.forceMemoryCleanup('cuda', true)])
