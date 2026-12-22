@@ -380,9 +380,84 @@ async function runUnchangedSubtitlesAreSavedOnceTheEngineTranslates(dir) {
   }
   // A target other than English is checked with the English sentence.
   const toKorean = (text) => (/^The weather is nice/.test(text) ? '오늘은 날씨가 좋으니 산책하러 가요.' : text);
-  const korean = await run('deepl', toKorean, 'ko', srtOf(['오늘은 어떻게 지내세요?', '이제 가야 할 것 같아요.']));
-  assert.deepStrictEqual(Array.from(korean.result.unchangedLangs), ['ko']);
-  assert.match(korean.sent.at(-1), /^The weather is nice today/);
+  const german = await run('deepl', toKorean, 'de', srtOf(['Wie geht es dir heute?', 'Ich glaube, wir gehen jetzt.']));
+  assert.deepStrictEqual(Array.from(german.result.unchangedLangs), ['de']);
+  assert.match(german.sent.at(-1), /^The weather is nice today/);
+
+  // Hangul and kana name their language: such lines are kept for that target and never sent. A whole file of them is
+  // saved unchanged, and a file in two languages has only its other lines translated.
+  const koreanLines = ['오늘은 어떻게 지내세요?', '이제 가야 할 것 같아요'];
+  for (const method of Object.keys(engines)) {
+    const korean = await run(method, () => assert.fail('nothing is sent'), 'ko', srtOf(koreanLines));
+    assert.deepStrictEqual(Array.from(korean.result.unchangedLangs), ['ko'], method);
+    assert.strictEqual(korean.saved, srtOf(koreanLines), method);
+    const mixed = await run(method, () => '번역한 줄', 'ko', srtOf([...koreanLines, 'I think we should leave.']));
+    assert.deepStrictEqual(mixed.sent, ['I think we should leave.'], method);
+    assert.strictEqual(mixed.saved, srtOf([...koreanLines, '번역한 줄']), method);
+    assert.deepStrictEqual(Array.from(mixed.result.unchangedLangs), [], method);
+  }
+  // The other lines still have to be translated: an engine that echoes them fails the file.
+  const echoed = await run('deepl', (text) => text, 'ko', srtOf([...koreanLines, ...english, ...english]));
+  assert.match(String(echoed.result.error), /^TRANSLATION_PASSTHROUGH: 6\/6 /);
+
+  // Latin letters do not name a language. In a file of English and Korean lines into English every line is sent, the
+  // English ones may come back unchanged, and only the Korean ones show whether the engine translates.
+  const both = srtOf([...english, ...english, ...koreanLines]);
+  const toEnglish = await run('deepl', (text) => (/[가-힣]/.test(text) ? 'Translated.' : text), 'en', both);
+  assert.strictEqual(toEnglish.sent.length, 8);
+  assert.strictEqual(toEnglish.saved, srtOf([...english, ...english, 'Translated.', 'Translated.']));
+  const untranslated = await run('deepl', (text) => text, 'en', both);
+  assert.match(String(untranslated.result.error), /^TRANSLATION_PASSTHROUGH: 8\/8 /);
+  // One foreign word beside lines that were not sent: kept when the engine translates the check sentence.
+  const word = srtOf([...koreanLines, 'Okay.']);
+  assert.strictEqual((await run('deepl', toKorean, 'ko', word)).result.success, true);
+  assert.match(
+    String((await run('deepl', (text) => text, 'ko', word)).result.error),
+    /^TRANSLATION_PASSTHROUGH: 1\/1 /
+  );
+
+  // The local model refuses a line it gave back unchanged. The same files, with the real batch loop.
+  const localBatch = localTranslator.translateLocalBatch;
+  const runLocal = async (texts, lang, answer) => {
+    localTranslator.translateLocalBatch = async function* (lines) {
+      for (const [index, line] of lines.entries()) {
+        const translation = answer(line);
+        yield translation === line
+          ? { index, error: new Error('LOCAL_UNTRANSLATED: same text') }
+          : { index, translation };
+      }
+    };
+    const translator = quietTranslator();
+    try {
+      return { translator, saved: await translator.translateSRTContent(srtOf(texts), 'local', lang) };
+    } finally {
+      localTranslator.translateLocalBatch = localBatch;
+    }
+  };
+  const korean = [...koreanLines, ...koreanLines, ...koreanLines];
+  const intoKorean = await runLocal([...korean, ...english], 'ko', () => '번역한 줄');
+  assert.strictEqual(intoKorean.saved, srtOf([...korean, '번역한 줄', '번역한 줄', '번역한 줄']));
+  assert.strictEqual(intoKorean.translator.untranslatedLines, 0);
+  const oneWord = await runLocal([...korean, 'Okay.'], 'ko', (text) => text);
+  assert.strictEqual(oneWord.saved, srtOf([...korean, 'Okay.']));
+  assert.strictEqual(oneWord.translator.untranslatedLines, 1, 'the word is reported as left as it is');
+  await assert.rejects(
+    () => runLocal([...koreanLines, ...english, ...english], 'ko', (text) => text),
+    /^Error: TRANSLATION_PASSTHROUGH/
+  );
+  // Into English: the English lines come back unchanged, first and most of the file, and are no failures.
+  const onlyKorean = (text) => (/[가-힣]/.test(text) ? 'Translated.' : text);
+  const intoEnglish = await runLocal([...english, ...english, koreanLines[0]], 'en', onlyKorean);
+  assert.strictEqual(intoEnglish.saved, srtOf([...english, ...english, 'Translated.']));
+  assert.strictEqual(intoEnglish.translator.untranslatedLines, 0);
+  await assert.rejects(
+    () => runLocal([...english, ...english, koreanLines[0]], 'en', (text) => text),
+    /^Error: TRANSLATION_PASSTHROUGH/
+  );
+  // A Spanish file with one Korean line and one failed line: that line is still reported.
+  const spanish = ['Hola, buenos días.', 'Gracias por venir.', 'Hasta mañana entonces.', koreanLines[0]];
+  const oneFailed = await runLocal(spanish, 'en', (text) => (/^Gracias/.test(text) ? text : 'Translated.'));
+  assert.strictEqual(oneFailed.translator.untranslatedLines, 1);
   // Text in another writing system than the target's is not "already in that language", whatever the engine does with
   // the check sentence: English lines for Korean, Thai lines for English, Chinese lines for Japanese and the reverse.
   for (const [lang, lines] of [

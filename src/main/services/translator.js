@@ -291,6 +291,20 @@ function isWrittenLikeLanguage(texts, targetLang) {
   return letters.filter((char) => script.test(char)).length / letters.length >= 0.8;
 }
 
+// A line that already is in the target language (a video in two languages): Hangul and kana each name one language.
+// Such a line is kept and not sent, so no engine rewords it or is paid for it.
+function isAlreadyTranslated(text, targetLang) {
+  return /^(ko|ja)\b/i.test(targetLang || '') && isWrittenLikeLanguage([text], targetLang);
+}
+
+// Other writing systems do not name a language. In a file that mixes them, the lines in the target's own one may come
+// back unchanged because they are done already; whether the engine translates shows in the other lines.
+function maybeAlreadyTranslated(texts, targetLang) {
+  const like = texts.map((text) => isWrittenLikeLanguage([text], targetLang));
+  const mixed = texts.some((text, i) => !like[i] && /\p{L}/u.test(text));
+  return like.map((line) => mixed && line);
+}
+
 // Lines in a row that the engine refused with the same HTTP status before the job stops with ENGINE_REJECTED. A shorter
 // file stops too when every one of its lines was refused that way.
 const ENGINE_REJECTED_LINES = 10;
@@ -424,6 +438,7 @@ class EnhancedSubtitleTranslator {
     this.cacheMisses = 0;
     // Lines of the last translateSRTContent that kept their source text because translating them failed.
     this.untranslatedLines = 0;
+    this.keptLines = 0; // see maybeAlreadyTranslated
     // The last translateSRTContent found the subtitles already in the target language (the engine returned every line
     // unchanged and does translate, see engineTranslates): their text was kept as it is.
     this.alreadyInTargetLanguage = false;
@@ -1762,6 +1777,7 @@ ${lines}`;
       const results = [];
       let localProcessed = 0;
       let localUntranslated = 0;
+      const maybeDone = localResults ? maybeAlreadyTranslated(texts, targetLang || 'ko') : [];
       try {
         for (let i = 0; i < texts.length; i++) {
           if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
@@ -1808,14 +1824,20 @@ ${lines}`;
               // 모델 로드/추론 실패와 사용자 중지는 모든 세그먼트에서 반복하지 말고 즉시 알린다.
               // 컨텍스트 초과(LOCAL_TEXT_TOO_LONG)는 원문 유지로 처리해 파일 전체 중단을 막는다.
               if (!message.includes('LOCAL_UNTRANSLATED') && !message.includes('LOCAL_TEXT_TOO_LONG')) throw error;
+              // Not a failure yet: translateSRTContent judges these lines together at the end.
+              if (maybeDone[i] && message.includes('LOCAL_UNTRANSLATED')) {
+                this.keptLines++;
+                results.push(texts[i]);
+                continue;
+              }
 
               localProcessed++;
               localUntranslated++;
               if (message.includes('LOCAL_TEXT_TOO_LONG')) {
                 console.warn(`[Local] segment too long for context, keeping original: ${i + 1}/${texts.length}`);
               }
-              const failureSample = Math.min(5, texts.length);
-              if (localProcessed >= failureSample && localUntranslated / localProcessed >= 0.8) {
+              // Fewer than 5 lines are judged by translateSRTContent, which knows the lines that were not sent.
+              if (localProcessed >= 5 && localUntranslated / localProcessed >= 0.8) {
                 throw new Error(
                   `TRANSLATION_PASSTHROUGH: ${localUntranslated}/${localProcessed} local segments were untranslated.`
                 );
@@ -2025,6 +2047,7 @@ ${lines}`;
     sourceLang = null
   ) {
     this.untranslatedLines = 0;
+    this.keptLines = 0; // see maybeAlreadyTranslated
     this.alreadyInTargetLanguage = false;
     // Hy-MT cannot translate into every language the UI offers: refuse before any prompt is sent.
     if (method === 'local' && !localTranslator.isSupportedTargetLang(targetLang || 'ko'))
@@ -2044,6 +2067,7 @@ ${lines}`;
     const textIndices = [];
     // 큐 맨 앞의 '-'는 떼고 번역한 뒤 다시 붙인다. 화자 표시 설정은 추출 때 '-'를 넣을지만 정하고, 이미 있는 '-'는 설정과 상관없이 지킨다.
     const speakerStarts = new Set();
+    let alreadyTranslated = 0;
 
     let i = 0;
 
@@ -2102,6 +2126,9 @@ ${lines}`;
         if (/^[\d\s]+$/.test(speaker.text) || this.isNonDialogue(speaker.text)) {
           translatedLines.push(turn);
           console.log('[Non-Dialogue] Skipping translation');
+        } else if (isAlreadyTranslated(speaker.text, targetLang)) {
+          translatedLines.push(turn);
+          alreadyTranslated++;
         } else {
           if (speaker.dash) speakerStarts.add(textsToTranslate.length);
           // 번역 대상에 추가. 화면 줄바꿈(한 큐 안 여러 줄)은 하나의 발화이므로
@@ -2181,6 +2208,9 @@ ${lines}`;
     // 정상 번역은 원문과 정규화 결과가 달라 이 비율에 도달하지 않는다.
     let unchanged = 0;
     let rewritten = 0; // lines the engine answered with other text
+    const maybeDone = maybeAlreadyTranslated(textsToTranslate, targetLang);
+    const done = { lines: 0, unchanged: 0 }; // lines that may already have been in the target language
+    const others = { lines: 0, unchanged: 0 };
     for (let k = 0; k < translatedTexts.length; k++) {
       const src = (textsToTranslate[k] || '').trim();
       const out = (translatedTexts[k] || '').trim();
@@ -2193,18 +2223,27 @@ ${lines}`;
         /^[A-Z]{2,}$/.test(src) ||
         /^[A-Z][A-Za-z'’.-]*\p{N}/u.test(src);
       if (isProperNounOnly) continue;
-      if (src && localTranslator.isEffectivelySameText(out, src, 1)) unchanged++;
-      else if (out !== src) rewritten++;
+      const group = maybeDone[k] ? done : others;
+      group.lines++;
+      if (src && localTranslator.isEffectivelySameText(out, src, 1)) {
+        unchanged++;
+        group.unchanged++;
+      } else if (out !== src) rewritten++;
     }
+    // Two languages in one file, and the lines that surely needed it were translated: the engine works.
+    const translatedOthers = done.lines > 0 && others.lines > 0 && others.unchanged / others.lines < 0.8;
+    // A few lines beside more that were not sent: left unchanged, they are names or a word like "Okay".
+    const fewBesideDone = textsToTranslate.length < 5 && alreadyTranslated > textsToTranslate.length;
     const unchangedRatio = translatedTexts.length > 0 ? unchanged / translatedTexts.length : 0;
     const passthroughDetected =
-      method === 'local'
-        ? translatedTexts.length > 0 && unchangedRatio >= 0.8
+      !translatedOthers &&
+      (method === 'local'
+        ? translatedTexts.length > 0 && unchangedRatio >= 0.8 && !fewBesideDone
         : // 온라인: 1줄부터 전체 echo(ratio 1.0)면 무성 실패로 본다 (짧은 SRT도 보호).
           // 부분 echo(0.9 이상)는 기존 5줄 조건 유지 — 한두 줄만 미번역된 건
           // 고유명사/반복 발화일 수 있어 덜 엄격하게 판정한다.
           (translatedTexts.length >= 1 && unchangedRatio === 1) ||
-          (translatedTexts.length >= 5 && unchangedRatio >= 0.9);
+          (translatedTexts.length >= 5 && unchangedRatio >= 0.9));
     if (passthroughDetected) {
       // An online engine that answered every line itself, each with the text it was sent: either the subtitles already
       // are in the target language (an English video translated into English with "Auto", where no spoken language is
@@ -2218,7 +2257,7 @@ ${lines}`;
         (!sourceLang || sourceLang === 'auto') &&
         rewritten === 0 &&
         this.untranslatedLines === 0 &&
-        isWrittenLikeLanguage(textsToTranslate, targetLang);
+        (fewBesideDone || isWrittenLikeLanguage(textsToTranslate, targetLang));
       if (!everyLineEchoed || !(await this.engineTranslates(engine, targetLang))) {
         throw new Error(
           `TRANSLATION_PASSTHROUGH: ${unchanged}/${translatedTexts.length} segments were left untranslated ` +
@@ -2227,6 +2266,9 @@ ${lines}`;
       }
       this.alreadyInTargetLanguage = true;
     }
+    if (alreadyTranslated && !textsToTranslate.length) this.alreadyInTargetLanguage = true;
+    // Most of the lines that may have been done were rewritten: the few that were not are failed lines after all.
+    if (done.unchanged * 2 < done.lines) this.untranslatedLines += this.keptLines;
     // Fewer failures than that still save the file, but the lines that kept their source text are counted and reported
     // so a partly translated file does not look fully done.
     if (this.untranslatedLines > 0) console.warn(`[Translate] ${this.untranslatedLines} lines left untranslated`);

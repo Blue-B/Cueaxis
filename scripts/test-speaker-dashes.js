@@ -173,7 +173,7 @@ async function runTranslationRoundTrip() {
   for (const [lang, expected] of [
     ['en', '- yes'],
     ['fr', '- yes'],
-    ['ja', '-yes'],
+    ['ja', '-はい'], // already Japanese: kept as it is
     ['zh', '-yes'],
   ]) {
     const translator = new EnhancedSubtitleTranslator();
