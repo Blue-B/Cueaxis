@@ -67,8 +67,17 @@ function fixture(options = {}) {
               if (state.active) state.unsafeDisposals++;
               assert.strictEqual(state.active, 0, 'model must outlive all evaluations');
             },
-            async createContext({ sequences = 1, contextSize, flashAttention, createSignal }) {
+            async createContext({
+              sequences = 1,
+              contextSize,
+              flashAttention,
+              createSignal,
+              ignoreMemorySafetyChecks,
+            }) {
               state.attempts++;
+              // `singleCheckFailure`: another program took the memory; the library's check refuses, the card still has room.
+              if (options.singleCheckFailure && sequences === 1 && !ignoreMemorySafetyChecks)
+                throw new Error('A context size of 2048 is too large for the available VRAM');
               assert.strictEqual(
                 contextSize,
                 2048,
@@ -403,6 +412,7 @@ async function runLocalBatchTests() {
     { allocationFailure: true },
     { allocationError: 'Failed to create context' },
     { warmFailure: true },
+    { allocationFailure: true, singleCheckFailure: true },
   ]) {
     const { api, state } = fixture(options);
     assert.strictEqual((await collect(api, texts)).length, texts.length);
@@ -426,7 +436,7 @@ async function runLocalBatchTests() {
     assert.strictEqual(state.attempts, attempts, 'remember a failed parallel attempt until explicit unload');
     await api.unloadModel();
     await collect(api, texts);
-    assert.ok(state.attempts > attempts + 1, 'explicit unload allows a new parallel attempt');
+    assert.ok(state.attempts > attempts, 'explicit unload allows a new parallel attempt');
     assert.strictEqual(state.unsafeDisposals, 0);
     await api.unloadModel();
   }
@@ -496,7 +506,7 @@ async function runLocalBatchTests() {
   {
     const { api, state } = fixture({ waitForAllocationAbort: true });
     const work = collect(api, texts, 'auto', 4);
-    await until(() => state.attempts === 2);
+    await until(() => state.attempts === 1);
     api.abortTranslation();
     await assert.rejects(work, /ABORTED/);
     assert.strictEqual(state.starts.length, 0);
@@ -507,7 +517,7 @@ async function runLocalBatchTests() {
   {
     const { api, state } = fixture({ allocationError: 'Unexpected native failure' });
     await assert.rejects(collect(api, texts), /Unexpected native failure/);
-    assert.strictEqual(state.attempts, 2, 'unrelated setup errors must still propagate');
+    assert.strictEqual(state.attempts, 1, 'unrelated setup errors must still propagate');
     assert.strictEqual(state.fallbacks.length, 0);
     assert.strictEqual(state.workers, 0);
     await api.unloadModel();
@@ -515,7 +525,7 @@ async function runLocalBatchTests() {
   {
     const { api, state } = fixture({ genericFailure: true });
     await assert.rejects(collect(api, texts, 'auto', 4), /Unexpected native failure/);
-    assert.strictEqual(state.attempts, 2, 'do not hide unrelated failures as a memory downshift');
+    assert.strictEqual(state.attempts, 1, 'do not hide unrelated failures as a memory downshift');
     assert.strictEqual(state.fallbacks.length, 0);
     assert.strictEqual(state.active, 0);
     assert.strictEqual(state.unsafeDisposals, 0);

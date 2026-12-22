@@ -1477,91 +1477,95 @@ async function prepareLocal(device, modelId, signal, concurrency) {
   _maybeCleanupLegacy();
   await downloadMissingModel(modelId, signal);
 
-  try {
-    await withTimeout(
+  const { LlamaChatSession } = await import('node-llama-cpp');
+  const addSessions = () => {
+    while (_sessions.length < _context.totalSequences) {
+      _sessions.push(new LlamaChatSession({ contextSequence: _context.getSequence(), chatWrapper: 'auto' }));
+    }
+  };
+  // The host process is told how many sequences are open: after a crash with several, one at a time is tried next.
+  const announceSequences = (count) => process.parentPort?.postMessage({ type: 'sequences', count });
+  // The context of one-at-a-time translation, with the memory retry and the CPU fallback.
+  const openSingleContext = () =>
+    withTimeout(
       async (operationSignal) => {
-        await loadModelUnlocked(device, modelId, operationSignal);
-        if (!_context) {
-          try {
-            _context = await _model.createContext({ contextSize: 2048, createSignal: operationSignal });
-          } catch (error) {
-            // VRAM이 빠듯한 카드에서는 7B 모델의 부분 오프로드 로드가 성공하고
-            // 컨텍스트 생성에서만 VRAM 부족으로 실패한다. 이 단계가 폴백 밖에 있으면
-            // CPU로는 멀쩡히 돌아가는 번역이 그대로 실패한다.
-            if (operationSignal.aborted || _currentGpuMode === 'cpu' || !isGpuRelatedError(error)) throw error;
-            // The VRAM pre-check over-reserves on partly offloaded models (a 7B Q4 does fit a 6 GB card).
-            // A genuine allocation failure still ends in the CPU fallback below.
-            const context = await _model
-              .createContext({ contextSize: 2048, createSignal: operationSignal, ignoreMemorySafetyChecks: true })
-              .catch((retryError) => {
-                if (operationSignal.aborted) throw retryError;
-                return null;
-              });
-            if (context) {
-              _context = context;
-            } else {
-              console.warn(`[Local] GPU 컨텍스트 생성 실패 → CPU로 폴백: ${error.message}`);
-              notifyUser(`로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다 (${error.message})`);
-              _gpuUnusableModels.add(gpuUnusableKey(_currentGpuMode, modelId));
-              await disposeModel();
-              await loadModelUnlocked('cpu', modelId, operationSignal);
-              _context = await _model.createContext({ contextSize: 2048, createSignal: operationSignal });
-            }
+        const createContext = (options) =>
+          _model.createContext({ contextSize: 2048, createSignal: operationSignal, ...options });
+        try {
+          _context = await createContext();
+        } catch (error) {
+          // VRAM이 빠듯한 카드에서는 7B 모델의 부분 오프로드 로드가 성공하고
+          // 컨텍스트 생성에서만 VRAM 부족으로 실패한다. 이 단계가 폴백 밖에 있으면
+          // CPU로는 멀쩡히 돌아가는 번역이 그대로 실패한다.
+          if (operationSignal.aborted || _currentGpuMode === 'cpu' || !isGpuRelatedError(error)) throw error;
+          // The VRAM pre-check over-reserves on partly offloaded models (a 7B Q4 does fit a 6 GB card).
+          // A genuine allocation failure still ends in the CPU fallback below.
+          const context = await createContext({ ignoreMemorySafetyChecks: true }).catch((retryError) => {
+            if (operationSignal.aborted) throw retryError;
+            return null;
+          });
+          if (context) {
+            _context = context;
+          } else {
+            console.warn(`[Local] GPU 컨텍스트 생성 실패 → CPU로 폴백: ${error.message}`);
+            notifyUser(`로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다 (${error.message})`);
+            _gpuUnusableModels.add(gpuUnusableKey(_currentGpuMode, modelId));
+            await disposeModel();
+            await loadModelUnlocked('cpu', modelId, operationSignal);
+            _context = await createContext();
           }
         }
       },
       LOCAL_LOAD_TIMEOUT_MS,
       signal
     );
-    const { LlamaChatSession } = await import('node-llama-cpp');
-    const addSessions = () => {
-      while (_sessions.length < _context.totalSequences) {
-        _sessions.push(new LlamaChatSession({ contextSequence: _context.getSequence(), chatWrapper: 'auto' }));
-      }
-    };
-    addSessions();
-    let limit = 1;
+
+  try {
+    await withTimeout(
+      (operationSignal) => loadModelUnlocked(device, modelId, operationSignal),
+      LOCAL_LOAD_TIMEOUT_MS,
+      signal
+    );
     if (concurrency > 1 && canRunParallel(modelId)) {
-      await disposeContext(); // The free memory is read without it.
-      limit = await getLocalConcurrencyLimit(concurrency);
-    }
-    if (limit !== _sessions.length) {
-      // The sequence count is fixed when a context is created; contextSize is per sequence (3.22: contextSize * sequences cells).
-      // One compute buffer for all workers instead of one per context; flash attention keeps the batched sequences as fast
-      // as separate contexts (without it 4 sequences took 1.8x as long on CUDA). One sequence stays as evaluated, without it.
+      await disposeContext(); // The sequence count is fixed when a context is created, and the free memory is read without it.
+      const limit = await getLocalConcurrencyLimit(concurrency);
       signal.throwIfAborted();
-      await disposeContext();
-      const createContext = (sequences) => {
-        // A crash of this process is told apart by it: with several sequences, one at a time is tried next.
-        process.parentPort?.postMessage({ type: 'sequences', count: sequences });
-        return withTimeout(
-          (operationSignal) =>
-            _model.createContext({
-              contextSize: 2048,
-              sequences,
-              flashAttention: sequences > 1,
-              createSignal: operationSignal,
-            }),
-          LOCAL_LOAD_TIMEOUT_MS,
-          signal
-        );
-      };
-      try {
-        _context = await createContext(limit);
-        addSessions();
-        if (limit > 1) await warmParallelSessions(signal);
-      } catch (error) {
-        // Native init can erase the allocation reason into this exact wrapper error.
-        const recoverable =
-          isMemoryError(error) || isParallelFailure(error) || error.message === 'Failed to create context';
-        if (signal.aborted || limit === 1 || !recoverable) throw error;
-        _parallelUnavailableModels.add(modelId);
-        reportParallelFallback(error, modelId, _context ? 'warm-up' : 'context-creation', limit);
-        await disposeContext();
-        _context = await createContext(1);
-        addSessions();
+      if (limit > 1) {
+        announceSequences(limit);
+        try {
+          // One compute buffer for all workers instead of one per context; flash attention keeps the batched sequences as
+          // fast as separate contexts (without it 4 sequences took 1.8x as long on CUDA). One sequence stays as evaluated,
+          // without it. contextSize is per sequence (3.22: contextSize * sequences cells).
+          _context = await withTimeout(
+            (operationSignal) =>
+              _model.createContext({
+                contextSize: 2048,
+                sequences: limit,
+                flashAttention: true,
+                // The limit comes from the memory free now; the library's own check still has the VRAM cap set when the
+                // model was loaded, which may be files ago.
+                ignoreMemorySafetyChecks: true,
+                createSignal: operationSignal,
+              }),
+            LOCAL_LOAD_TIMEOUT_MS,
+            signal
+          );
+          addSessions();
+          await warmParallelSessions(signal);
+        } catch (error) {
+          // Native init can erase the allocation reason into this exact wrapper error.
+          const recoverable =
+            isMemoryError(error) || isParallelFailure(error) || error.message === 'Failed to create context';
+          if (signal.aborted || !recoverable) throw error;
+          _parallelUnavailableModels.add(modelId);
+          reportParallelFallback(error, modelId, _context ? 'warm-up' : 'context-creation', limit);
+          await disposeContext();
+          announceSequences(1);
+        }
       }
     }
+    if (!_context) await openSingleContext();
+    addSessions();
     console.log(`[Local] sequences=${_sessions.length}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}`);
   } catch (error) {
     await disposeModel();
