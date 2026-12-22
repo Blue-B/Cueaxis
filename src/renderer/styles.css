@@ -1598,21 +1598,10 @@ textarea:focus-visible {
   position: relative;
   overflow: hidden;
 }
-/* Placeholder lines breathe softly while the text is on its way (no sweep running across them). */
-.cue-skeleton .sk,
-.sk-shimmer {
-  animation: breathe-soft 1.6s ease-in-out infinite alternate;
-}
+/* Placeholder lines stay still: anything that moves smoothly makes the GPU redraw the window every frame, and speech
+   recognition and local translation need that GPU (one floating Wispy took 17% of an RTX 2060). */
 .cue-tr.is-pending {
   border-radius: var(--r-pill);
-}
-@keyframes breathe-soft {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.55;
-  }
 }
 /* A failed file: red only in the alert icon and the thin bar at the left (like the current line's), the title in the
    body text colour and the reason in the secondary one. */
@@ -2865,6 +2854,10 @@ textarea:focus-visible {
 }
 .wispy:not(.wispy-xs) {
   animation: float 4s ease-in-out infinite;
+}
+/* Still while a file is processed: see the placeholder lines. */
+#runWispy {
+  animation: none;
 }
 @keyframes float {
   0%,
