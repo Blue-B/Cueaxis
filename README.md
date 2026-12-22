@@ -165,7 +165,7 @@ Whisper runs in whisper.cpp (CUDA, Vulkan or CPU depending on the build and hard
 
 ### Cohere Transcribe 2 (Windows only)
 
-Both models recognize [14 languages](#language-support). Both sizes share the CrispASR engine (38 MB once). Auto tries Vulkan, then CPU. The setting to suppress repeated or invented lines is disabled for Cohere.
+Both models recognize [14 languages](#language-support). Both sizes share the CrispASR engine (38 MB once). Auto tries Vulkan, then CPU. The setting to suppress repeated or invented lines is disabled for Cohere. On the **Auto** language setting, two supported languages in one video are both transcribed, and a file in an unsupported language stops with a message to pick a Whisper model.
 
 | Model                    | Download | Recommended VRAM | Speed     | Notes                    |
 | ------------------------ | -------- | ---------------- | --------- | ------------------------ |
@@ -214,7 +214,7 @@ Before downloading, Cueaxis warns if the model may not fit your PC. It checks th
 
 Local translation selects CUDA, Vulkan, Metal or CPU according to availability, separately from speech recognition. Other GPU workloads can slow it down. A timed-out, partly offloaded model can fall back to CPU until restart.
 
-Local translation decides by itself how many groups of subtitles it translates at once; there is nothing to set. When the model is fully loaded on an NVIDIA (CUDA) card it opens 8 groups in one context if the free memory allows it, otherwise 4, otherwise one at a time. Short files, other graphics cards and the CPU translate one at a time. The **This file** panel shows the number (for example “8 groups”) and says when it was reduced to fit the graphics card. The first run on a PC or after a driver update can take a few minutes longer, because the graphics driver compiles code for it. If several groups at once fail to start, run out of memory, stop responding or crash, the app says so and goes on one at a time on the same GPU; the cause is recorded in `errors.log`. This is separate from the CPU fallback of the automatic device choice and does not guarantee success.
+Local translation decides by itself how many groups of subtitles it translates at once; there is nothing to set. When the model is fully loaded on an NVIDIA (CUDA) card it opens 16 groups in one context on a card with several GB of memory to spare, otherwise 8, 4 or one at a time, by the memory that is free. Short files, other graphics cards and the CPU translate one at a time. The **This file** panel shows the number (for example “8 groups”) and says when it was reduced to fit the graphics card. The first run on a PC or after a driver update can take a few minutes longer, because the graphics driver compiles code for it. If several groups at once fail to start, run out of memory, stop responding or crash, the app says so and goes on one at a time on the same GPU; the cause is recorded in `errors.log`. This is separate from the CPU fallback of the automatic device choice and does not guarantee success.
 
 ### Translation quality (offline engine)
 
@@ -268,7 +268,7 @@ With **Send anonymous usage statistics** on (the default), the first successful 
 - since the last check: jobs started, jobs that succeeded, failures per short error code, and for a local translation model that failed to load, which model it was
 - first-use steps: downloads of a speech model, the NVIDIA acceleration pack and a local translation model, each as succeeded or a short failure code
 - for each transcription (up to 20 a day): the model it used, the device (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range and the seconds it took per second of audio
-- for each translation (up to 20 a day): the translation method (for local translation also its model), the subtitle line count range and the seconds per line
+- for each translation (up to 20 a day): the translation method (for local translation also its model and how many groups ran at once), the subtitle line count range and the seconds per line
 - how often the time estimate was within 10, 25 or 50 % or further off
 
 Never sent: file names, folder paths, audio or subtitle content, API keys, prompts, cloud model names, the exact graphics card model, or your IP address as such. The server sees the address only to limit how often one network can send, keeps just a keyed hash of it for that, and deletes it after two days.

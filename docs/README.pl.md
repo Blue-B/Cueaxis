@@ -160,7 +160,7 @@ Whisper działa przez whisper.cpp na CUDA, Vulkan lub CPU, zależnie od sprzętu
 
 ### Cohere Transcribe 2 (tylko Windows)
 
-Oba modele rozpoznają [14 języków](#obsługa-języków). Oba modele korzystają z tego samego silnika CrispASR (38 MB, pobierany raz). W trybie automatycznym aplikacja próbuje użyć Vulkan, a w razie niepowodzenia przechodzi na CPU. Dla Cohere opcja tłumienia powtórzeń i zmyślonych napisów jest nieaktywna.
+Oba modele rozpoznają [14 języków](#obsługa-języków). Oba modele korzystają z tego samego silnika CrispASR (38 MB, pobierany raz). W trybie automatycznym aplikacja próbuje użyć Vulkan, a w razie niepowodzenia przechodzi na CPU. Dla Cohere opcja tłumienia powtórzeń i zmyślonych napisów jest nieaktywna. Gdy język transkrypcji ustawiono na **Automatycznie**, film z dwoma obsługiwanymi językami jest zapisywany w obu, a plik w języku nieobsługiwanym zostaje zatrzymany z prośbą o wybór modelu Whisper.
 
 | Model                    | Pobieranie | Zalecana VRAM | Szybkość      | Uwagi                             |
 | ------------------------ | ---------- | ------------- | ------------- | --------------------------------- |
@@ -209,7 +209,7 @@ Przed pobraniem aplikacja ostrzega, jeśli może zabraknąć pamięci. Przed ins
 
 Tłumaczenie lokalne wybiera dostępny CUDA, Vulkan, Metal lub CPU niezależnie od rozpoznawania mowy. Inne zadania na GPU mogą je spowolnić. Gdy model mieści się w GPU tylko częściowo i przekroczy limit czasu odpowiedzi, może przejść na CPU do ponownego uruchomienia.
 
-Lokalne tłumaczenie samo ustala, ile grup napisów tłumaczy naraz; nie trzeba niczego ustawiać. Gdy cały model jest na karcie NVIDIA (CUDA), wybiera 8 grup, 4 grupy albo tłumaczenie pojedyncze, zależnie od wolnej pamięci. Krótkie pliki, inne karty graficzne i procesor tłumaczą pojedynczo. Liczbę widać w panelu **Ten plik** (na przykład „grupy: 8”), razem z informacją, gdy zmniejszono ją, by zmieścić się na karcie. Pierwsze użycie na danym komputerze lub po aktualizacji sterownika może potrwać kilka minut dłużej, bo sterownik karty przygotowuje kod. Gdy tłumaczenie kilku grup naraz nie uruchomi się, zabraknie pamięci, przestanie odpowiadać albo się zatrzyma, aplikacja o tym informuje i tłumaczy dalej pojedynczo na tym samym GPU, a przyczynę zapisuje w `errors.log`. To nie to samo co ponowienie na CPU w trybie automatycznego wyboru urządzenia; sukces nie jest gwarantowany.
+Lokalne tłumaczenie samo ustala, ile grup napisów tłumaczy naraz; nie trzeba niczego ustawiać. Gdy cały model jest na karcie NVIDIA (CUDA), wybiera 16 grup (gdy na karcie zostaje kilka GB wolnej pamięci), 8 grup, 4 grupy albo tłumaczenie pojedyncze, zależnie od wolnej pamięci. Krótkie pliki, inne karty graficzne i procesor tłumaczą pojedynczo. Liczbę widać w panelu **Ten plik** (na przykład „grupy: 8”), razem z informacją, gdy zmniejszono ją, by zmieścić się na karcie. Pierwsze użycie na danym komputerze lub po aktualizacji sterownika może potrwać kilka minut dłużej, bo sterownik karty przygotowuje kod. Gdy tłumaczenie kilku grup naraz nie uruchomi się, zabraknie pamięci, przestanie odpowiadać albo się zatrzyma, aplikacja o tym informuje i tłumaczy dalej pojedynczo na tym samym GPU, a przyczynę zapisuje w `errors.log`. To nie to samo co ponowienie na CPU w trybie automatycznego wyboru urządzenia; sukces nie jest gwarantowany.
 
 ### Jakość tłumaczenia (silnik offline)
 
@@ -263,7 +263,7 @@ Przy włączonym **Wysyłaj anonimowe statystyki użycia** (domyślnie) pierwsze
 - od ostatniego sprawdzenia: rozpoczęte zadania, udane zadania, niepowodzenia według krótkiego kodu błędu, a gdy nie udało się wczytać lokalnego modelu tłumaczenia, który to model
 - kroki pierwszego użycia: pobrania modelu rozpoznawania mowy, pakietu przyspieszenia NVIDIA i lokalnego modelu tłumaczenia, każde jako udane lub krótki kod błędu
 - dla każdej transkrypcji (do 20 dziennie): użyty model, urządzenie (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku i liczbę sekund pracy na sekundę dźwięku
-- dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model), przedział liczby linii napisów i liczbę sekund na linię
+- dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model i liczbę grup tłumaczonych naraz), przedział liczby linii napisów i liczbę sekund na linię
 - jak często szacowany czas mieścił się w 10, 25 lub 50 % albo odbiegał bardziej
 
 Nigdy nie są wysyłane: nazwy plików, ścieżki folderów, treść dźwięku i napisów, klucze API, podpowiedzi, nazwy modeli w chmurze, dokładny model karty graficznej ani sam adres IP. Serwer widzi adres tylko po to, by ograniczyć, jak często jedna sieć może wysyłać, przechowuje w tym celu jedynie jego skrót z kluczem i usuwa go po dwóch dniach.
