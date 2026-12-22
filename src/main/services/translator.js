@@ -37,7 +37,7 @@ const PROVIDER_DEFAULTS = {
   },
 };
 
-// 키 없이도 드롭다운에서 고를 수 있는 모델 목록 (공식 문서 확인: 2026-12-20).
+// 키 없이도 드롭다운에서 고를 수 있는 모델 목록 (공식 문서 확인: 2026-12-22).
 // 키가 등록되면 models API로 최신 목록을 받아와 이 목록을 대체한다.
 const PROVIDER_MODEL_PRESETS = {
   openai: [
@@ -62,6 +62,8 @@ const PROVIDER_MODEL_PRESETS = {
   ],
   claude: [
     'claude-fable-5-2',
+    'claude-opus-5-6',
+    'claude-sonnet-5-6',
     'claude-opus-5-5',
     'claude-sonnet-5-5',
     'claude-haiku-5-5',
@@ -1096,7 +1098,7 @@ class EnhancedSubtitleTranslator {
     if (!provider.baseUrl) throw new Error(`${provider.label} base URL is not configured.`);
 
     if (provider.format === 'anthropic') {
-      // These think by default (Fable and Mythos always; Opus/Sonnet 5 and 5.5 and Haiku 5.5 unless turned off), and
+      // These think by default (Fable, Mythos and Opus/Sonnet 5.6 always; Opus/Sonnet 5 and 5.5 and Haiku 5.5 unless turned off), and
       // thinking counts toward max_tokens: ask for low effort and leave room for the thinking.
       const thinksByDefault = /^claude-(?:opus-5|sonnet-5|haiku-5-5|fable-5|mythos)(?:-|$)/.test(provider.model);
       // A Claude id these rules do not know (from the live list) gets the room but no effort field, which older models
