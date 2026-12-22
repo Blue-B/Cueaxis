@@ -474,6 +474,7 @@
   "outLabelOriginal": "原文",
   "outLabelSubtitles": "字幕",
   "allProcessedHint": "すべて処理しました",
+  "retryHint": "ファイルの「再試行」を押すと、もう一度処理できます",
   "errorAudioConvert": "音声を変換できませんでした。ファイルが壊れているか、対応していない形式の可能性があります。",
   "errorFileMissing": "ファイルが見つかりません。移動、名前の変更、削除をしていないか、ドライブの接続が切れていないか確認してください。",
   "errorModelLoad": "モデルを読み込めませんでした。モデルをもう一度ダウンロードすると直ることが多いです。",

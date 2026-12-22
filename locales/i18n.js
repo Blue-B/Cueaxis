@@ -519,6 +519,7 @@ const I18N = {
     outLabelOriginal: '원문',
     outLabelSubtitles: '자막',
     allProcessedHint: '모두 처리했어요',
+    retryHint: '파일의 다시 시도를 누르면 다시 처리할 수 있어요',
     errorAudioConvert: '오디오를 변환하지 못했어요. 파일이 손상됐거나 지원하지 않는 형식일 수 있어요.',
     errorFileMissing:
       '파일을 찾을 수 없어요. 파일을 옮기거나 지웠는지, 이름을 바꿨는지, 드라이브 연결이 끊겼는지 확인해 주세요.',
@@ -1369,6 +1370,7 @@ const I18N = {
     outLabelOriginal: 'Original',
     outLabelSubtitles: 'subtitles',
     allProcessedHint: 'All files processed',
+    retryHint: 'Press Retry on a file to run it again',
     errorAudioConvert: "The audio couldn't be converted. The file may be damaged or in an unsupported format.",
     errorFileMissing:
       "The file couldn't be found. Check whether it was moved, renamed or deleted, or its drive was disconnected.",
@@ -2229,6 +2231,7 @@ const I18N = {
     outLabelOriginal: '原文',
     outLabelSubtitles: '字幕',
     allProcessedHint: 'すべて処理しました',
+    retryHint: 'ファイルの「再試行」を押すと、もう一度処理できます',
     errorAudioConvert: '音声を変換できませんでした。ファイルが壊れているか、対応していない形式の可能性があります。',
     errorFileMissing:
       'ファイルが見つかりません。移動、名前の変更、削除をしていないか、ドライブの接続が切れていないか確認してください。',
@@ -3059,6 +3062,7 @@ const I18N = {
     outLabelOriginal: '原文',
     outLabelSubtitles: '字幕',
     allProcessedHint: '全部处理完毕',
+    retryHint: '点击文件的“重试”即可重新处理',
     errorAudioConvert: '无法转换音频。文件可能已损坏，或格式不受支持。',
     errorFileMissing: '找不到文件。请检查它是否被移动、重命名或删除，或者所在的驱动器是否已断开连接。',
     errorModelLoad: '无法加载模型。重新下载模型通常可以解决。',
@@ -3907,6 +3911,7 @@ const I18N = {
     outLabelOriginal: 'Oryginał',
     outLabelSubtitles: 'napisy',
     allProcessedHint: 'Wszystko przetworzone',
+    retryHint: 'Naciśnij Ponów przy pliku, aby przetworzyć go jeszcze raz',
     errorAudioConvert:
       'Nie udało się przekonwertować dźwięku. Plik może być uszkodzony lub w nieobsługiwanym formacie.',
     errorFileMissing:

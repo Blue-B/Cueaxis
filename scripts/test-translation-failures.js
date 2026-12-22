@@ -1761,6 +1761,51 @@ async function runBatchEndCountsThisRun() {
   console.log('[BatchEnd] counts only the files of this run (ok)');
 }
 
+// The line under Create when nothing waits: with only stopped and failed rows it points to Retry, never "All files
+// processed", in every interface language.
+function runStartHintPointsToRetry() {
+  const I18N = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../locales/i18n.js'), 'utf8')}; I18N`);
+  const context = loadProcessingRenderer({ files: [], method: 'none' });
+  const element = () => ({ style: {}, classList: { toggle() {} }, replaceChildren() {}, textContent: '' });
+  const elements = {};
+  let html = '';
+  Object.assign(context, {
+    document: { getElementById: (id) => (elements[id] ||= element()) },
+    I18N,
+    isProcessing: false,
+    lastQueueUpdateTime: 0,
+    escAttr: String,
+    iconSvg: () => '',
+    fileKindIcon: () => '',
+    getLocalizedError: String,
+    setSafeHtml: (_element, text) => (html = text),
+    setupQueueDragAndDrop() {},
+  });
+  const hint = (...rows) => {
+    context.fileQueue = rows.map((row, index) => ({ path: `/v/${index}.mp4`, ...row }));
+    context.updateQueueDisplayImmediate();
+    return elements.runSummary.textContent;
+  };
+  const stopped = { status: 'stopped' };
+  const failed = { status: 'error', lastError: 'boom' };
+  const silent = { status: 'error', lastError: 'NO_SPEECH: no speech was found in this file' };
+  for (const lang of Object.keys(I18N)) {
+    context.currentUiLang = lang;
+    const d = I18N[lang];
+    assert.ok(d.retryHint?.includes(d.btnRetry), `${lang}: names the button`);
+    for (const rows of [[stopped], [failed], [stopped, failed], [silent, stopped]]) {
+      assert.strictEqual(hint(...rows), d.retryHint, lang);
+      assert.ok(html.includes('data-action="retry"'));
+    }
+    // No row has a Retry button; a file is done; a file waits.
+    assert.strictEqual(hint(silent), d.allProcessedHint, lang);
+    assert.ok(!html.includes('data-action="retry"'));
+    assert.strictEqual(hint({ status: 'completed' }), d.allProcessedHint, lang);
+    assert.strictEqual(hint(stopped, { status: 'pending' }), d.filesCount(1), lang);
+  }
+  console.log('[StartHint] only stopped and failed files: the start area points to Retry (ok)');
+}
+
 // Stop and Start again during the 2 s pause after a file without translation: the old loop wakes up in a new run and
 // must not go on next to it (it would process the next file twice and announce the end while that file still runs).
 async function runPauseBetweenFilesChecksTheRun() {
@@ -2495,6 +2540,7 @@ module.exports = async function runTranslationFailureTests() {
     await runSkippedSrtStartsWithATranslator();
     await runCancelledLocalDownloadEndsTheBatch();
     await runBatchEndCountsThisRun();
+    runStartHintPointsToRetry();
     await runPauseBetweenFilesChecksTheRun();
     await runSameNameInputsInOneBatch(dir);
     await runJobIpcArgumentsAreChecked(dir);

@@ -474,6 +474,7 @@
   "outLabelOriginal": "원문",
   "outLabelSubtitles": "자막",
   "allProcessedHint": "모두 처리했어요",
+  "retryHint": "파일의 다시 시도를 누르면 다시 처리할 수 있어요",
   "errorAudioConvert": "오디오를 변환하지 못했어요. 파일이 손상됐거나 지원하지 않는 형식일 수 있어요.",
   "errorFileMissing": "파일을 찾을 수 없어요. 파일을 옮기거나 지웠는지, 이름을 바꿨는지, 드라이브 연결이 끊겼는지 확인해 주세요.",
   "errorModelLoad": "모델을 불러오지 못했어요. 모델을 다시 받으면 해결되는 경우가 많아요.",

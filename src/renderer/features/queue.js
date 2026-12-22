@@ -616,9 +616,15 @@ function updateQueueDisplayImmediate() {
     clearQueueBtn.textContent = d.clearQueueBtn;
   }
   if (runSummary) {
+    // Only stopped and failed files: nothing was processed, and Retry on a row (not Create) is the way on.
+    const retryOnly =
+      fileQueue.every((f) => f.status === 'stopped' || f.status === 'error') &&
+      fileQueue.some((f) => f.status === 'stopped' || !hasNoDialogue(f));
     runSummary.textContent =
       !isProcessing && pendingCount === 0 && d.allProcessedHint
-        ? d.allProcessedHint
+        ? retryOnly
+          ? d.retryHint
+          : d.allProcessedHint
         : typeof d.filesCount === 'function'
           ? d.filesCount(isProcessing ? fileQueue.length : pendingCount)
           : '';
