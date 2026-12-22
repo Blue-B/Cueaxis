@@ -3960,7 +3960,9 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
         const timeLeftMs = measured ? extractionTimeLeft?.offer(expectedMs - elapsedMs) : null;
         sendExtractionProgress(cohereSpeed.progressPercent(elapsedMs, expectedMs), timeLeftMs);
       }, 1500);
-      const timeout = setTimeout(() => proc && !proc.killed && proc.kill('SIGKILL'), 3 * 60 * 60 * 1000);
+      // The time limit grows with the audio like the other engines', but never under the 3 hours it always was.
+      const timeoutMs = Math.max(3 * 60 * 60 * 1000, extractionTimeoutMs(durationSec, useGpu ? 'cuda' : 'cpu'));
+      const timeout = setTimeout(() => proc && !proc.killed && proc.kill('SIGKILL'), timeoutMs);
       let stderrTail = '';
       proc.stderr.on('data', (d) => {
         stderrTail = (stderrTail + d.toString('utf8')).slice(-STDERR_TAIL_CHARS);

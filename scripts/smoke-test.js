@@ -4462,10 +4462,12 @@ async function runCohereProgressKeepsMoving() {
   const speedFile = path.join(root, cohereSpeed.SPEED_FILE);
   const audioSec = 3600;
   const TICK_MS = 1500;
+  const { run: extractionTimeoutMs } = sandboxMainFunction('extractionTimeoutMs', {});
   let clock = 1_000_000;
   // Starts one job with a fake engine. The test moves the clock, fires the progress timer and ends the engine.
-  const start = async (device = 'gpu') => {
+  const start = async (device = 'gpu', durationSec = audioSec) => {
     let ticker = null;
+    const timeLimits = []; // hours, one per engine run
     const engines = [];
     const sent = [];
     const sandbox = sandboxMainFunction('runCohereExtraction', {
@@ -4478,8 +4480,9 @@ async function runCohereProgressKeepsMoving() {
       clearInterval: (fn) => {
         if (ticker === fn) ticker = null;
       },
-      setTimeout: () => 0,
+      setTimeout: (_kill, ms) => timeLimits.push(ms / 3600000),
       clearTimeout() {},
+      extractionTimeoutMs,
       app: { getPath: (name) => (name === 'userData' ? root : assert.fail(`unexpected path ${name}`)) },
       cohereSpeed,
       COHERE_LANGUAGES: new Set(['en']),
@@ -4488,7 +4491,7 @@ async function runCohereProgressKeepsMoving() {
       ensureCohereAssets: async () => {},
       getSafeTempDir: () => root,
       srtOutputPathFor: () => path.join(root, 'movie.srt'),
-      getMediaDuration: async () => audioSec,
+      getMediaDuration: async () => durationSec,
       buildCrispArgs: (_model, _wav, outBase, _language, useGpu) => [useGpu ? 'gpu' : 'cpu', outBase],
       sendToRenderer() {},
       sendExtractionProgress: (percent) => sent.push(percent),
@@ -4519,6 +4522,7 @@ async function runCohereProgressKeepsMoving() {
     return {
       job,
       sent,
+      timeLimits,
       sandbox,
       nextEngine,
       engine: () => engines.at(-1),
@@ -4603,6 +4607,26 @@ async function runCohereProgressKeepsMoving() {
     fallback.finish();
     await fallback.job;
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(speedFile, 'utf8')), { ...afterTwoRuns, 'cohere-2:cpu': [0.2] });
+
+    // The time limit grows with the audio as with the other engines, and is never under the 3 hours it always was.
+    for (const [hours, gpuLimit, cpuLimit] of [
+      [0, 3, 3], // unknown length
+      [0.2, 3, 3],
+      [0.4, 3, 4.8],
+      [1.25, 5, 6],
+      [3, 6, 6],
+    ]) {
+      const long = await start('auto', hours * 3600);
+      long.finish(1);
+      await long.nextEngine();
+      long.finish(1);
+      await assert.rejects(long.job);
+      assert.deepStrictEqual(
+        long.timeLimits.map((limit) => Math.round(limit * 100) / 100),
+        [gpuLimit, cpuLimit],
+        `${hours} hours of audio`
+      );
+    }
 
     // An unreadable file falls back to the default and is replaced by the next measured run.
     fs.writeFileSync(speedFile, '{"cohere-2:gpu": [0.1');
