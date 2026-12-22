@@ -1800,6 +1800,19 @@ async function run() {
       selectedRunIndex = 0;
       renderLiveDoc();
       results.reopened = cardShown();
+      // A list the user folded opens when a file fails, and stays folded on later redraws of the same failed file.
+      const toggle = document.getElementById('docToggleBtn');
+      failed.status = 'translating';
+      renderLiveDoc();
+      scroller.scrollTop = 0;
+      toggle.click();
+      failed.status = 'error';
+      renderLiveDoc();
+      results.unfolded = !scroller.hidden && toggle.getAttribute('aria-expanded') === 'true' && cardShown();
+      toggle.click();
+      renderLiveDoc();
+      results.staysFolded = scroller.hidden;
+      toggle.click();
       clearQueue();
       setWorkspaceMode('compose');
       return results;
@@ -1807,6 +1820,8 @@ async function run() {
     if (!scroll.scrollable) fail(`Error card scroll case needs a long list: ${JSON.stringify(scroll)}`);
     if (!scroll.firstAppearance || scroll.laterRedrawTop !== 0 || !scroll.reopened)
       fail(`Error card after a long list is not scrolled to once: ${JSON.stringify(scroll)}`);
+    if (!scroll.unfolded || !scroll.staysFolded)
+      fail(`Error card in a folded subtitle list is not shown once: ${JSON.stringify(scroll)}`);
     ok(
       'Failed .srt translation: the error card after 200 rows is scrolled to when it appears and on reopening, not on later redraws'
     );

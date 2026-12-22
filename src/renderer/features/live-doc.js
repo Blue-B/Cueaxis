@@ -571,6 +571,8 @@ function renderLiveDoc() {
   // goes to it even if it was not at the bottom (a translated .srt shows its rows from the top). Later redraws of the
   // same failed file keep the place the user scrolled to.
   const cardAppears = card !== null && _liveDocErrorShownFor !== file;
+  // A folded list would hide the only place that says why the file failed: it opens.
+  if (cardAppears && scroller.hidden) document.getElementById('docToggleBtn')?.click();
   _liveDocErrorShownFor = card ? file : null;
   const reveal = _liveDocReveal >= 0 ? doc.querySelector(`.cue[data-index="${_liveDocReveal}"]`) : null;
   _liveDocReveal = -1;
