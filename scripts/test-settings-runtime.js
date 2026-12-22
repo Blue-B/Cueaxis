@@ -882,6 +882,78 @@ async function testAutoDownloadToggle() {
   assert.strictEqual(handlers.get(C.LOAD_API_KEYS)().settingsReset, true, 'the renderer learns about a reset');
 }
 
+// A history.json that could not be read (damaged, or locked by another program at startup) is renamed aside before the
+// first save replaces it, and clearing the history also removes such copies.
+async function testUnreadableHistoryKept() {
+  const { registerHistoryHandlers } = require('../src/main/ipc/history');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-unreadable-history-'));
+  const file = path.join(dir, 'history.json');
+  const backups = () => fs.readdirSync(dir).filter((name) => /^history\.json\.unreadable-.+\.bak$/.test(name));
+  const start = () => {
+    const handlers = {};
+    registerHistoryHandlers({ handle: (name, handler) => (handlers[name] = handler) }, { getPath: () => dir });
+    return handlers;
+  };
+  const quiet = console.warn;
+  const { readFileSync, renameSync } = fs;
+  console.warn = () => {};
+  try {
+    const entry = { name: 'new.mp4', ts: 2 };
+    for (const damaged of ['[{"name":"old.mp4","ts":1}', '{"name":"old.mp4"}', '']) {
+      fs.writeFileSync(file, damaged);
+      const history = start();
+      assert.deepStrictEqual(history['history-load']().list, []);
+      assert.strictEqual(history['history-save'](null, [entry]).success, true);
+      assert.strictEqual(backups().length, 1, damaged);
+      assert.strictEqual(fs.readFileSync(path.join(dir, backups()[0]), 'utf8'), damaged);
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [entry]);
+      // Only the unread file is set aside, not every later save.
+      assert.strictEqual(history['history-save'](null, [entry]).success, true);
+      assert.strictEqual(backups().length, 1, damaged);
+      fs.rmSync(path.join(dir, backups()[0]));
+    }
+
+    // Locked while the app started, readable again when the first job is saved: the entries are not lost.
+    const old = JSON.stringify([{ name: 'old.mp4', ts: 1 }]);
+    fs.writeFileSync(file, old);
+    const history = start();
+    fs.readFileSync = (target, ...args) => {
+      if (target === file) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return readFileSync(target, ...args);
+    };
+    assert.strictEqual(history['history-load']().success, false);
+    fs.readFileSync = readFileSync;
+    // It cannot be renamed yet: the save fails and the file stays as it is.
+    fs.renameSync = (from, to) => {
+      if (from === file) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return renameSync(from, to);
+    };
+    assert.strictEqual(history['history-save'](null, [entry]).success, false);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), old);
+    fs.renameSync = renameSync;
+    assert.strictEqual(history['history-save'](null, [entry]).success, true);
+    assert.strictEqual(fs.readFileSync(path.join(dir, backups()[0]), 'utf8'), old);
+
+    // Clear history: the copy holds file names too.
+    const sender = { executeJavaScript: async () => {}, session: { flushStorageData: async () => {} } };
+    assert.strictEqual((await history['secure-clear-history']({ sender })).success, true);
+    assert.deepStrictEqual(fs.readdirSync(dir), []);
+
+    // A readable history, or none, is saved without a copy.
+    const fresh = start();
+    fresh['history-load']();
+    fresh['history-save'](null, [entry]);
+    start()['history-load']();
+    fresh['history-save'](null, [entry]);
+    assert.deepStrictEqual(fs.readdirSync(dir), ['history.json']);
+  } finally {
+    Object.assign(fs, { readFileSync, renameSync });
+    console.warn = quiet;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  console.log('[History] an unreadable history.json is renamed aside before a save (ok)');
+}
+
 // A settings file that exists but cannot be read once safeStorage works (copied from another PC or Windows account,
 // or damaged) is kept under a backup name, and the app starts from the defaults with statistics off. Before `ready`
 // (safeStorage not available yet) nothing is judged and nothing changes.
@@ -1321,6 +1393,7 @@ async function run() {
   await testManualUpdateCheck();
   await testAutoDownloadToggle();
   testUnreadableSettingsReset();
+  await testUnreadableHistoryKept();
   testUnknownSettingsCarried();
   await testSendErrorReportUsesBuiltPayload();
   testTemporaryKeysKeepSavedKeysHome();
