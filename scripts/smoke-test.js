@@ -4463,8 +4463,9 @@ async function runCohereProgressKeepsMoving() {
   const { run: extractionTimeoutMs } = sandboxMainFunction('extractionTimeoutMs', {});
   let clock = 1_000_000;
   // Starts one job with a fake engine. The test moves the clock, fires the progress timer and ends the engine.
-  const start = async (device = 'gpu', durationSec = audioSec) => {
+  const start = async (device = 'gpu', durationSec = audioSec, language = 'en') => {
     let ticker = null;
+    const log = [];
     const timeLimits = []; // hours, one per engine run
     const engines = [];
     const sent = [];
@@ -4491,7 +4492,7 @@ async function runCohereProgressKeepsMoving() {
       srtOutputPathFor: () => path.join(root, 'movie.srt'),
       getMediaDuration: async () => durationSec,
       buildCrispArgs: (_model, _wav, outBase, _language, useGpu) => [useGpu ? 'gpu' : 'cpu', outBase],
-      sendToRenderer() {},
+      sendToRenderer: (_channel, text) => log.push(text),
       sendExtractionProgress: (percent) => sent.push(percent),
       extractionTimeLeft: null,
       _vulkanAvailableCache: true,
@@ -4509,7 +4510,7 @@ async function runCohereProgressKeepsMoving() {
         return proc;
       },
     });
-    const job = sandbox.run('cohere-2', path.join(root, 'movie.mp4'), path.join(root, 'movie.wav'), 'en', device);
+    const job = sandbox.run('cohere-2', path.join(root, 'movie.mp4'), path.join(root, 'movie.wav'), language, device);
     job.catch(() => {}); // each test awaits or asserts the rejection itself
     const nextEngine = async () => {
       const count = engines.length;
@@ -4520,6 +4521,7 @@ async function runCohereProgressKeepsMoving() {
     return {
       job,
       sent,
+      log,
       timeLimits,
       sandbox,
       nextEngine,
@@ -4532,9 +4534,9 @@ async function runCohereProgressKeepsMoving() {
         }
         return sent.at(-1);
       },
-      finish: (code = 0) => {
+      finish: (code = 0, transcription = []) => {
         const { proc, outBase } = engines.at(-1);
-        if (code === 0) fs.writeFileSync(`${outBase}.json`, JSON.stringify({ transcription: [] }));
+        if (code === 0) fs.writeFileSync(`${outBase}.json`, JSON.stringify({ transcription }));
         proc.emit('close', code);
       },
     };
@@ -4671,7 +4673,32 @@ async function runCohereProgressKeepsMoving() {
     assert.strictEqual(afterDelete.work(270), 45);
     afterDelete.finish();
     await afterDelete.job;
+
+    // "Auto" and low token confidence: one warning that the language may not be supported; the subtitles are saved.
+    const segment = (words, p, tokens = Array.from({ length: words * 2 }, () => ({ text: 'a', p }))) => ({
+      words: Array.from({ length: words }, () => ({ text: 'aa' })),
+      tokens,
+    });
+    for (const [name, language, transcription, warned] of [
+      ['unsupported language', 'auto', [segment(20, 0.81)], 1],
+      ['two segments are judged together, once', 'auto', [segment(12, 0.75), segment(12, 0.8)], 1],
+      ['supported language', 'auto', [segment(200, 0.89)], 0],
+      ['too few words', 'auto', [segment(19, 0.5)], 0],
+      ['a chosen language', 'en', [segment(200, 0.5)], 0],
+      ['tokens without confidence', 'auto', [segment(200)], 0],
+      ['no tokens', 'auto', [segment(200, 0, null)], 0],
+      ['nothing heard', 'auto', [], 0],
+    ]) {
+      const run = await start('gpu', audioSec, language);
+      run.finish(0, transcription);
+      assert.strictEqual(await run.job, path.join(root, 'movie.srt'), name);
+      const warnings = run.log.filter((line) => line.startsWith('[Warning]'));
+      assert.strictEqual(warnings.length, warned, name);
+      if (warned) assert.match(warnings[0], /^\[Warning\] "movie\.mp4": the spoken language may be one Cohere/);
+      assert.match(run.log.at(-1), /^SRT saved: /, name);
+    }
     console.log('[CohereProgressKeepsMoving] a slow run keeps moving; only finished runs are measured (ok)');
+    console.log('[CohereAutoLanguage] low confidence on "auto" warns once and keeps the subtitles (ok)');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

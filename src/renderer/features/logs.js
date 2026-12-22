@@ -640,6 +640,10 @@ const LOG_I18N = {
   ],
 };
 
+// Cohere on "auto" heard what may be an unsupported language: progress.js shows this line with notice().
+const COHERE_LANGUAGE_WARNING =
+  /^\[Warning\] "(.+)": the spoken language may be one Cohere does not support\. If the subtitles look wrong, choose a Whisper model for this file\.$/;
+
 // The main process writes some status lines in English. Each is shown in the interface language (English stays as it
 // is); a file name or reason after the prefix is kept. ja/zh also have older English rules in LOG_I18N above.
 const LOG_FROM_ENGLISH = [
@@ -915,6 +919,13 @@ const LOG_FROM_ENGLISH = [
     ja: 'Cohere エンジンの更新をインストールできなかったため、今あるエンジンで処理します。後でもう一度試します',
     zh: '无法安装 Cohere 引擎更新，暂时使用已安装的引擎。稍后会再次尝试',
     pl: 'Nie udało się zainstalować aktualizacji silnika Cohere; na razie używam zainstalowanego. Spróbuję ponownie później',
+  },
+  {
+    re: COHERE_LANGUAGE_WARNING,
+    ko: '[경고] "$1": Cohere가 지원하지 않는 언어로 말하는 영상일 수 있어요. 자막이 이상하면 이 파일은 Whisper 모델을 골라 주세요',
+    ja: '[警告] "$1": Cohere が対応していない言語で話されている可能性があります。字幕がおかしい場合は、このファイルには Whisper モデルを選んでください',
+    zh: '[警告] "$1"：说话语言可能是 Cohere 不支持的语言。如果字幕看起来不对，请为此文件选择 Whisper 模型',
+    pl: '[Ostrzeżenie] "$1": Cohere może nie obsługiwać języka tego nagrania. Jeśli napisy wyglądają źle, wybierz dla tego pliku model Whisper',
   },
   {
     re: /^Preparing speaker change detection \(first time only\)\.\.\.$/,

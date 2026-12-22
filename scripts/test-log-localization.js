@@ -223,6 +223,20 @@ function runLogLocalizationTests() {
   ]) {
     assert.strictEqual(context.localizeLog(`${from}\n`), `${to}\n`, from);
   }
+  // The Cohere language warning, taken from the main process source: in every language it names the file and Whisper,
+  // and a file name with "failed" in it does not draw it as an error.
+  const cohereWarning = fs
+    .readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8')
+    .match(/`(\[Warning\] "\$\{path\.basename\(filePath\)\}": the spoken language[^`]+)\\n`/)[1]
+    .replace('${path.basename(filePath)}', 'failed take.mp4');
+  const warningsShown = ['ko', 'en', 'ja', 'zh', 'pl'].map((lang) => {
+    context.currentUiLang = lang;
+    const shown = context.localizeLog(cohereWarning);
+    assert.ok(shown.includes('"failed take.mp4"') && shown.includes('Whisper'), `${lang}: ${shown}`);
+    assert.strictEqual(context._classifyLog(shown).id, 'info', `${lang}: ${shown}`);
+    return shown;
+  });
+  assert.strictEqual(new Set(warningsShown).size, 5, 'each language has its own text');
   context.currentUiLang = 'en';
   assert.strictEqual(context.localizeLog('Converting audio to WAV format...'), 'Converting audio to WAV format...');
   const engineMessages = [

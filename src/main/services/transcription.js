@@ -4002,6 +4002,22 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
     if (engineLanguage && engineLanguage !== 'auto') detectedLanguage ||= engineLanguage;
     const cues = wordsToCues(json?.transcription || []);
     fs.writeFileSync(finalSrtPath, cues.length ? cuesToSrt(cues) : '', 'utf8');
+    if (lang === 'auto') {
+      // Speech in a language the model does not know gives nonsense and exit 0; only the token confidence shows it.
+      // Mean over 60 s clips: 0.895 or higher in supported languages, 0.753 to 0.808 in Russian, Turkish, Thai, Swedish.
+      const segments = json?.transcription || [];
+      const wordCount = segments.reduce((n, segment) => n + (segment?.words?.length || 0), 0);
+      const confidence = segments
+        .flatMap((segment) => segment?.tokens || [])
+        .map((token) => token?.p)
+        .filter(Number.isFinite);
+      const mean = confidence.reduce((sum, p) => sum + p, 0) / confidence.length; // NaN without values: no warning
+      if (wordCount >= 20 && mean < 0.85)
+        sendToRenderer(
+          'output-update',
+          `[Warning] "${path.basename(filePath)}": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose a Whisper model for this file.\n`
+        );
+    }
     // Only a run that produced its subtitles is measured; a stopped or failed one never gets here.
     cohereSpeed.recordRun(app.getPath('userData'), model, finishedRun.useGpu, durationSec, finishedRun.workSec);
     lastRun = { ...lastRun, device: finishedRun.useGpu ? 'vulkan' : 'cpu', audioSec: durationSec }; // Vulkan build
