@@ -794,12 +794,6 @@ function initTranslationSelect() {
       }
     });
   }
-  const localProcessingSelect = document.getElementById('localProcessingSelect');
-  localProcessingSelect?.addEventListener('change', () => {
-    window.electronAPI.saveApiKeys({ localProcessingMode: localProcessingSelect.value }).catch((error) => {
-      console.error('[Settings] Failed to save local processing mode:', error.message);
-    });
-  });
   // 다국어 체크박스: 패널 토글 배선 + 저장된 선택 복원 + 변경 시 저장·요약 갱신
   initLangMultiSelect();
   restoreTargetLangs();
@@ -870,11 +864,6 @@ async function loadSavedSettings() {
       }
     }
 
-    const localProcessingSelect = document.getElementById('localProcessingSelect');
-    if (localProcessingSelect) {
-      localProcessingSelect.value = keys.localProcessingMode === 'auto' ? 'auto' : 'sequential';
-    }
-    if (typeof syncLocalProcessingNote === 'function') syncLocalProcessingNote();
     if (typeof renderEngineCard === 'function') renderEngineCard();
   } catch (error) {
     console.error('[Settings] Failed to load saved settings:', error.message);
@@ -1508,15 +1497,8 @@ async function playCompletionSound() {
   }
 }
 
-// ---- Settings > Translation: processing note, current-engine card, save feedback ----
+// ---- Settings > Translation: current-engine card, save feedback ----
 const ONLINE_ENGINE_NAMES = { deepl: 'DeepL', chatgpt: 'OpenAI', gemini: 'Gemini', claude: 'Claude' };
-
-// "Run several subtitles in parallel" is an experiment of the automatic mode only.
-function syncLocalProcessingNote() {
-  const select = document.getElementById('localProcessingSelect');
-  const note = document.getElementById('localProcessingNote');
-  if (select && note) note.hidden = select.value !== 'auto';
-}
 
 // What the chosen engine means for the user: local (on this PC, no internet) or online (who receives the text).
 function renderEngineCard() {
@@ -1586,17 +1568,13 @@ function refreshSaveButton() {
 }
 
 function initTranslationPageFeedback() {
-  ['localProcessingSelect', 'translationSelect', 'localModelSelect'].forEach((id) =>
-    document.getElementById(id)?.addEventListener('change', () => {
-      syncLocalProcessingNote();
-      renderEngineCard();
-    })
+  ['translationSelect', 'localModelSelect'].forEach((id) =>
+    document.getElementById(id)?.addEventListener('change', () => renderEngineCard())
   );
   const pane = document.getElementById('settingsPane');
   ['input', 'change', 'click'].forEach((type) =>
     pane?.addEventListener(type, () => setTimeout(refreshSaveButton, 0), true)
   );
-  syncLocalProcessingNote();
   renderEngineCard();
   refreshSaveButton();
 }

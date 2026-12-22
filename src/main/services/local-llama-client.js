@@ -162,9 +162,28 @@ function createLlamaHostClient({
     });
   }
 
+  // A crash with several sequences open does not end the job: a new host goes on from the first line without a result,
+  // one at a time on the same GPU. A crash there ends it, and the next job runs on the CPU.
+  async function* translateLocalBatch(args, signal = null) {
+    const [texts, , , modelId] = args;
+    const mayStepDown = !parallelCrashedModels.has(modelId);
+    let done = 0;
+    try {
+      for await (const item of runBatch(args, signal)) {
+        done = item.index + 1;
+        yield item;
+      }
+    } catch (error) {
+      if (!mayStepDown || !parallelCrashedModels.has(modelId) || signal?.aborted || done >= texts.length) throw error;
+      onNotify('로컬 번역: 병렬 실행 준비에 실패해 같은 GPU에서 하나씩 번역으로 다시 시도합니다');
+      for await (const item of runBatch([texts.slice(done), ...args.slice(1)], signal))
+        yield { ...item, index: item.index + done };
+    }
+  }
+
   // Pull-based like the in-process generator: the host translates the next window only when asked, so an early
   // return() leaves no work running and releases the translate lock before the next job or unload.
-  async function* translateLocalBatch(args, signal = null) {
+  async function* runBatch(args, signal) {
     const target = start();
     const [texts, targetLang, device, modelId, ...rest] = args;
     if (device !== 'cpu' && gpuCrashedModels.has(modelId)) {

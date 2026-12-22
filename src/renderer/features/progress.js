@@ -252,6 +252,7 @@ if (window?.electronAPI) {
   const origOnOutput = window.electronAPI.onOutputUpdate;
   if (typeof origOnOutput === 'function') {
     window.electronAPI.onOutputUpdate((text) => {
+      if (typeof noteLocalRun === 'function') noteLocalRun(text);
       addOutputLocalized(text);
     });
   }

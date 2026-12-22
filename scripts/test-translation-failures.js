@@ -1126,7 +1126,6 @@ async function runRetryUsesCurrentSettings(dir) {
       spokenLang: 'ja',
       device: 'cpu',
       localModelId: 'mt3-1.8b',
-      localProcessingMode: 'sequential',
       speakerDashes: true,
       outputOptions: { directory: '', policy: 'rename' },
     },
@@ -1143,7 +1142,7 @@ async function runRetryUsesCurrentSettings(dir) {
         },
       },
     });
-    const values = { translationSelect: now.method, deviceSelect: 'vulkan', localProcessingSelect: 'auto' };
+    const values = { translationSelect: now.method, deviceSelect: 'vulkan' };
     Object.assign(context, {
       document: { getElementById: (id) => ({ value: values[id] || 'auto' }) },
       getSelectedTargetLangs: () => now.targets,
@@ -1160,7 +1159,6 @@ async function runRetryUsesCurrentSettings(dir) {
   assert.deepStrictEqual(Array.from(request.targetLangs), ['de', 'fr'], 'the current languages without a saved file');
   assert.strictEqual(request.device, 'vulkan');
   assert.strictEqual(request.localModelId, 'mt3-7b-q4');
-  assert.strictEqual(request.localProcessingMode, 'auto');
   assert.strictEqual(request.outputOptions.policy, 'overwrite');
   // The transcript is the one of the first try: its file, language and speaker dashes stay.
   assert.strictEqual(request.filePath, '/v/movie.ja.srt');

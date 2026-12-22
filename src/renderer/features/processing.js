@@ -162,7 +162,6 @@ function currentTranslationSettings(file, method) {
     // The model fixed when the file started (its download was agreed to then), not the one selected now.
     localModelId:
       file.localModelAtStart || (typeof getSelectedLocalModelId === 'function' ? getSelectedLocalModelId() : null),
-    localProcessingMode: document.getElementById('localProcessingSelect')?.value || 'sequential',
     outputOptions: getOutputOptions(),
   };
 }

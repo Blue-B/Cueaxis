@@ -1217,6 +1217,7 @@ async function* translateLocalBatch(
   try {
     release = await acquireTranslateLock(signal);
     let ready = false;
+    let wantsParallel = false;
     let timeoutStreak = 0;
     for (let index = 0; index < texts.length; ) {
       signal.throwIfAborted();
@@ -1234,9 +1235,12 @@ async function* translateLocalBatch(
         const parallel =
           concurrency !== 1 && hasPrompts(texts, index, groupSize, targetLang, concurrency ?? PARALLEL_MIN_PROMPTS);
         await prepareLocal(device, modelId, signal, parallel ? (concurrency ?? PARALLEL_SEQUENCES[0]) : 1);
+        wantsParallel ||= parallel;
         if (texts.length > 1) {
+          // The run panel shows this count (shell.js noteLocalRun). Reduced: the card could not take the full number.
+          const reduced = wantsParallel && _llama.gpu === 'cuda' && _sessions.length < PARALLEL_SEQUENCES[0];
           notifyUser(
-            `로컬 번역: 실행 정보 (model=${modelId}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}, workers=${_sessions.length}, cues=group${groupSize})`
+            `로컬 번역: 실행 정보 (model=${modelId}, backend=${_llama.gpu || 'cpu'}, gpuLayers=${_model.gpuLayers}, workers=${_sessions.length}${reduced ? ' (reduced)' : ''}, cues=group${groupSize})`
           );
         }
         ready = true;

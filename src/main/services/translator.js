@@ -535,7 +535,6 @@ class EnhancedSubtitleTranslator {
       preferredService: config.preferredService || 'mymemory',
       enableCache: config.enableCache !== false,
       batchTranslation: config.batchTranslation !== false,
-      localProcessingMode: config.localProcessingMode === 'auto' ? 'auto' : 'sequential',
       localModelId: localTranslator.resolveModelId(config.localModelId),
       maxConcurrent: config.maxConcurrent || this.getOptimalConcurrency(),
       uiLanguage: config.uiLanguage || '', // '' = never chosen: the renderer follows the system language
@@ -577,7 +576,6 @@ class EnhancedSubtitleTranslator {
       preferredService: 'mymemory',
       enableCache: true,
       batchTranslation: true,
-      localProcessingMode: 'sequential',
       localModelId: localTranslator.DEFAULT_MODEL_ID,
       maxConcurrent: this.getOptimalConcurrency(),
       uiLanguage: '',
@@ -1756,10 +1754,7 @@ ${lines}`;
               targetLang || 'ko',
               this.localDevice || 'auto',
               this.localModelId || localTranslator.DEFAULT_MODEL_ID,
-              !this.apiKeys.batchTranslation ||
-                (this.localProcessingMode || this.apiKeys.localProcessingMode) === 'sequential'
-                ? 1
-                : undefined
+              this.apiKeys.batchTranslation ? undefined : 1
             )
           : null;
       const results = [];

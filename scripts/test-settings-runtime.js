@@ -553,7 +553,7 @@ async function testAutosaveOwnership() {
   const source = fs.readFileSync(path.join(__dirname, '../src/renderer/features/settings.js'), 'utf8');
   const start = source.indexOf('async function autoSaveSettings()');
   assert.ok(start >= 0);
-  let config = { localProcessingMode: 'sequential', openaiModel: 'older-custom-model', localModelId: 'mt3-7b-q4' };
+  let config = { preferredService: 'mymemory', openaiModel: 'older-custom-model', localModelId: 'mt3-7b-q4' };
   let finishLoad;
   let saved;
   const selected = {
@@ -583,11 +583,11 @@ async function testAutosaveOwnership() {
     },
   });
   const pending = autoSave();
-  config.localProcessingMode = 'auto';
+  config.preferredService = 'local';
   config.openaiModel = 'newer-custom-model';
   finishLoad?.();
   await pending;
-  assert.strictEqual(config.localProcessingMode, 'auto', 'an older UI autosave must not overwrite a newer mode');
+  assert.strictEqual(config.preferredService, 'local', 'an older UI autosave must not overwrite a newer choice');
   assert.strictEqual(config.openaiModel, 'newer-custom-model', 'unrelated provider settings must be preserved');
   assert.strictEqual(config.localModelId, 'mt3-7b-q4', 'autosave of the main selects must not reset the local model');
   assert.deepStrictEqual(saved, {

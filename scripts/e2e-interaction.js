@@ -1399,7 +1399,7 @@ async function run() {
     );
   }
 
-  // Settings > Translation: local status under its row, parallel note only for automatic mode, engine card, save feedback.
+  // Settings > Translation: local status under its row, engine card, save feedback.
   {
     await w.evaluate(() => {
       window.__E2E_HOOK__.setFileQueue([]);
@@ -1409,18 +1409,13 @@ async function run() {
     });
     await w.waitForFunction(() => document.getElementById('viewSettings').getAttribute('aria-busy') !== 'true');
     await w.selectOption('#translationSelect', 'local', { force: true });
-    await w.selectOption('#localProcessingSelect', 'sequential');
     const local = await w.evaluate(() => ({
-      noteHidden: document.getElementById('localProcessingNote').hidden,
       // Local translation: the "Model in use" row says which model runs here, so no engine card under it.
       cardHidden: document.getElementById('engineCardSection').hidden,
       modelRow: document.getElementById('settingsLocalModel').textContent.trim(),
     }));
-    if (!local.noteHidden || !local.cardHidden || !local.modelRow.startsWith('Hy-MT3'))
+    if (!local.cardHidden || !local.modelRow.startsWith('Hy-MT3'))
       fail(`Local translation settings wrong: ${JSON.stringify(local)}`);
-    await w.selectOption('#localProcessingSelect', 'auto');
-    if (await w.locator('#localProcessingNote').isHidden()) fail('The parallel note must show in automatic mode');
-    await w.selectOption('#localProcessingSelect', 'sequential');
     await w.selectOption('#translationSelect', 'chatgpt', { force: true });
     const online = await w.evaluate(() => ({
       kind: document.getElementById('engineCard').dataset.kind,
@@ -2220,15 +2215,13 @@ async function run() {
       visibleSelects: [...document.querySelectorAll('#viewSettings select')]
         .filter((el) => el.offsetParent !== null)
         .map((el) => el.id)
-        .filter((id) => !['uiLanguageSelect', 'localProcessingSelect', 'outputPolicy'].includes(id)),
+        .filter((id) => !['uiLanguageSelect', 'outputPolicy'].includes(id)),
       method: document.getElementById('settingsTranslationMethod').textContent.trim(),
     }));
     if (choosers.picks || choosers.visibleSelects.length || !choosers.method.includes('Hy-MT3'))
       fail(`Settings still offers a chooser or misses the method in use: ${JSON.stringify(choosers)}`);
     if (await w.locator('.set-cat[data-cat="gpu"]').count()) fail('The GPU and downloads category must be gone');
     await w.selectOption('#localModelSelect', 'mt3-7b-q4', { force: true });
-    await w.selectOption('#localProcessingSelect', 'auto');
-    await w.selectOption('#localProcessingSelect', 'sequential');
     await w.selectOption('#localModelSelect', 'mt3-1.8b', { force: true });
     await w.selectOption('#translationSelect', 'mymemory', { force: true });
     await w.selectOption('#modelSelect', 'large-v3-turbo', { force: true });
@@ -2669,6 +2662,17 @@ async function run() {
       const counts = document.getElementById('runPair').textContent;
       selectRunFile(0);
       const spoken = document.getElementById('runKv').textContent;
+      // How many subtitle groups the local model translates at once, and that number after a fallback.
+      const rows = () => [...document.querySelectorAll('#runKv > div')].map((row) => row.textContent);
+      fileQueue[0] = { ...fileQueue[0], path: 'C:/fake/one.srt', runInfo: { method: 'local', targets: ['ko'] } };
+      currentProcessingIndex = 0;
+      const runLine = (workers) =>
+        `로컬 번역: 실행 정보 (model=mt3-1.8b, backend=cuda, gpuLayers=33, workers=${workers}, cues=group4)`;
+      noteLocalRun(runLine('8'));
+      const atOnce = rows();
+      noteLocalRun(runLine('1 (reduced)'));
+      const steppedDown = rows();
+      currentProcessingIndex = -1;
       document.getElementById('outputPolicy').value = 'skip';
       applyI18n('ko');
       applyI18n('en');
@@ -2687,12 +2691,17 @@ async function run() {
         title,
         counts,
         spoken,
+        atOnce,
+        steppedDown,
         policy,
         log,
         expected: {
           title: en.allDoneWithErrors,
           counts: en.batchSummaryCounts(1, 1, 0),
           spoken: en.langNames.ja,
+          speech: en.inspSpeech,
+          atOnce: en.runAtOnce + en.runAtOnceGroups.replace('{count}', 8),
+          steppedDown: `${en.runAtOnce}${en.runAtOnceOne} · ${en.runAtOnceReduced}`,
           policy: en.outputPolicyHelp.skip,
         },
       };
@@ -2704,6 +2713,12 @@ async function run() {
       words.policy !== words.expected.policy
     )
       fail(`Language switch left old words: ${JSON.stringify(words)}`);
+    if (
+      words.atOnce.at(-1) !== words.expected.atOnce ||
+      words.steppedDown.at(-1) !== words.expected.steppedDown ||
+      words.atOnce.some((row) => row.startsWith(words.expected.speech))
+    )
+      fail(`The run panel shows the wrong count of groups at once: ${JSON.stringify(words)}`);
     if (
       /니다/.test(words.log) ||
       !words.log.includes('CPU로 진행해요 (out of memory)') ||

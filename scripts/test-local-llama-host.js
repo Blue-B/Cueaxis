@@ -248,21 +248,32 @@ async function runLocalLlamaHostTests() {
     for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-7b'])) break;
     assert.strictEqual(batchArgs[2], 'auto');
 
-    // A crash with several sequences open: one at a time on the GPU comes next, and only a crash there means the CPU.
-    for (const [sequences, device, concurrency] of [
-      [8, 'auto', 1],
-      [1, 'cpu', 1],
-    ]) {
-      const crash = stallClient.translateLocalBatch([['hang'], 'ko', 'auto', 'mt3-30b', undefined, 4]);
-      const crashNext = crash.next();
-      await tick();
-      await tick();
-      forks.at(-1).emit('message', { type: 'sequences', count: sequences });
-      forks.at(-1).emit('exit', 3221225477);
-      await assert.rejects(crashNext, /LOCAL_MODEL_LOAD/);
-      for await (const _item of stallClient.translateLocalBatch([['a'], 'ko', 'auto', 'mt3-30b', undefined, 4])) break;
-      assert.deepStrictEqual(batchArgs.slice(2), [device, 'mt3-30b', concurrency, 4], `after ${sequences} sequences`);
-    }
+    // A crash with several sequences open: the same job goes on in a new host, one at a time on the GPU, from the first
+    // line without a result. Only a crash there ends the job, and the next one runs on the CPU.
+    notices.length = 0;
+    const forksBeforeCrash = forks.length;
+    const crash = stallClient.translateLocalBatch([['a', 'b', 'hang', 'c'], 'ko', 'auto', 'mt3-30b', undefined, 4]);
+    const items = [(await crash.next()).value, (await crash.next()).value];
+    const resumed = crash.next();
+    await tick();
+    await tick();
+    forks.at(-1).emit('message', { type: 'sequences', count: 8 });
+    forks.at(-1).emit('exit', 3221225477);
+    for (let i = 0; i < 8; i++) await tick();
+    assert.strictEqual(forks.length, forksBeforeCrash + 1, 'a new host goes on with the job');
+    assert.deepStrictEqual(batchArgs, [['hang', 'c'], 'ko', 'auto', 'mt3-30b', 1, 4]);
+    assert.deepStrictEqual(
+      items.map((item) => item.index),
+      [0, 1]
+    );
+    assert.strictEqual(notices.filter((m) => /하나씩 번역으로 다시 시도합니다/.test(m)).length, 1, notices.join('|'));
+    forks.at(-1).emit('exit', 3221225477);
+    await assert.rejects(resumed, /LOCAL_MODEL_LOAD/);
+    const rest = [];
+    for await (const item of stallClient.translateLocalBatch([['a', 'b'], 'ko', 'auto', 'mt3-30b', undefined, 4]))
+      rest.push(item.index);
+    assert.deepStrictEqual(rest, [0, 1]);
+    assert.deepStrictEqual(batchArgs.slice(2), ['cpu', 'mt3-30b', 1, 4], 'a crash one at a time means the CPU');
 
     calls.splice(0);
     await client.unloadModel();

@@ -1697,7 +1697,7 @@ function runRendererSourceLangPayload() {
   );
   assert.match(source, /speakerDashes: speakerDashesAtStart,/, 'extraction uses the same snapshot');
   const renderer = vm.createContext({
-    document: { getElementById: (id) => ({ value: id === 'localProcessingSelect' ? 'sequential' : 'cpu' }) },
+    document: { getElementById: () => ({ value: 'cpu' }) },
     getSelectedTargetLangs: () => ['ko', 'ja'],
     getOutputOptions: () => ({ directory: '/output', policy: 'rename' }),
     // The setting changed after the job started: the request uses the job's snapshot, not this value.
@@ -1718,7 +1718,6 @@ function runRendererSourceLangPayload() {
     assert.strictEqual(payload.batchId, 'batch-7');
     assert.deepStrictEqual(Array.from(payload.batchInputs), ['/movie.mp4']);
     assert.strictEqual(payload.device, 'cpu');
-    assert.strictEqual(payload.localProcessingMode, 'sequential');
     assert.deepStrictEqual(payload.targetLangs, ['ko', 'ja']);
     assert.strictEqual(payload.speakerDashes, true, 'the job-start speaker-dash setting reaches translation');
     file.failedLangs = ['ja'];
@@ -1726,7 +1725,6 @@ function runRendererSourceLangPayload() {
     const retry = renderer.translationRequest(file, file.translationInput, 'none', 'fr');
     assert.deepStrictEqual(Array.from(retry.targetLangs), ['ja']);
     assert.strictEqual(retry.method, 'local');
-    assert.strictEqual(retry.localProcessingMode, payload.localProcessingMode);
     assert.strictEqual(retry.sourceLang, payload.sourceLang);
     assert.strictEqual(retry.filePath, '/movie.srt');
     assert.strictEqual(retry.outputOptions.policy, 'rename');
@@ -5888,20 +5886,14 @@ async function runLocalTranslationGuards() {
   try {
     const local = new EnhancedSubtitleTranslator();
     local.apiKeys.batchTranslation = true;
-    local.localProcessingMode = 'sequential';
     local.translateAuto = async () => {
       throw new Error('local mode must never use the online fallback path');
     };
     await local.translateBatch(['one', 'two', 'three'], 'local', 'en');
-    assert.strictEqual(requestedConcurrency, 1, 'explicit sequential comparison reaches the engine');
+    assert.strictEqual(requestedConcurrency, undefined, 'the engine picks how many groups run at once');
     assert.strictEqual(closed, 1);
-    local.localProcessingMode = 'auto';
-    await local.translateBatch(['one', 'two'], 'local', 'en');
-    assert.strictEqual(requestedConcurrency, undefined, 'automatic mode delegates its safe limit to the engine');
-    assert.strictEqual(local.hydrateApiConfig({ localProcessingMode: 'sequential' }).localProcessingMode, 'sequential');
-    assert.strictEqual(local.hydrateApiConfig({ localProcessingMode: 'invalid' }).localProcessingMode, 'sequential');
-    assert.strictEqual(local.hydrateApiConfig({}).localProcessingMode, 'sequential');
-    assert.strictEqual(local.hydrateApiConfig({ localProcessingMode: 'auto' }).localProcessingMode, 'auto');
+    // 2.6.4 and earlier saved a processing mode ("One at a time" by default); it no longer changes anything.
+    assert.ok(!('localProcessingMode' in local.hydrateApiConfig({ localProcessingMode: 'sequential' })));
 
     behavior = 'timeout';
     await assert.rejects(() => local.translateBatch(['one', 'two'], 'local', 'en'), /LOCAL_TIMEOUT/);
@@ -5912,7 +5904,7 @@ async function runLocalTranslationGuards() {
       /TRANSLATION_PASSTHROUGH/
     );
     assert.strictEqual(calls, 5, 'stop consuming repeated echoes before the whole file');
-    assert.strictEqual(closed, 4, 'early failure closes the iterator and releases its lock');
+    assert.strictEqual(closed, 3, 'early failure closes the iterator and releases its lock');
     behavior = 'ok';
     await assert.rejects(
       () =>
@@ -5921,7 +5913,7 @@ async function runLocalTranslationGuards() {
         }),
       /progress failure/
     );
-    assert.strictEqual(closed, 5, 'a failing consumer must close the engine iterator');
+    assert.strictEqual(closed, 4, 'a failing consumer must close the engine iterator');
   } finally {
     localTranslator.translateLocalBatch = originalBatch;
   }

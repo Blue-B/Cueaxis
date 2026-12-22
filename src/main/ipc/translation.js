@@ -173,7 +173,6 @@ function registerTranslationHandlers(ipcMain, translator) {
       spokenLang,
       device,
       localModelId,
-      localProcessingMode,
       sessionId,
       batchId,
       batchInputs,
@@ -251,7 +250,6 @@ function registerTranslationHandlers(ipcMain, translator) {
       translator.setCurrentFile(filePath);
       translator.localDevice = device === 'cpu' || device === 'vulkan' ? device : 'auto';
       translator.localModelId = localTranslator.resolveModelId(localModelId);
-      translator.localProcessingMode = localProcessingMode === 'auto' ? 'auto' : 'sequential';
       const settings = translator.loadApiKeys?.() || {};
       const timeLeft = settings.showTimeLeft !== false ? new TimeLeft('translation') : null;
       if (!nothingToAdd) send({ stage: 'starting' });

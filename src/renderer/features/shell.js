@@ -497,6 +497,23 @@ function _fileLabel(file) {
   return file.path.split(/[\\/]/).pop();
 }
 
+// The local model says how many subtitle groups it translates at once when it starts on a file, and again when a
+// fallback changes the number (local-translator.js translateLocalBatch).
+function noteLocalRun(text) {
+  const run = /^로컬 번역: 실행 정보 .*\bworkers=(\d+)( \(reduced\))?/.exec(text);
+  const file = fileQueue[currentProcessingIndex];
+  if (!run || !file?.runInfo) return;
+  file.runInfo.atOnce = Number(run[1]);
+  file.runInfo.reduced = !!run[2];
+  updateRunKv();
+}
+
+function _atOnceText(info) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const count = info.atOnce > 1 ? d.runAtOnceGroups.replace('{count}', info.atOnce) : d.runAtOnceOne;
+  return info.reduced ? `${count} · ${d.runAtOnceReduced}` : count;
+}
+
 function updateRunKv() {
   const kv = document.getElementById('runKv');
   if (!kv || document.getElementById('inspectorRun').hidden) return;
@@ -516,7 +533,9 @@ function updateRunKv() {
     [d.inspSpeech, _speechSummary(info.model)],
     [d.inspDevice, info.device || _deviceSummary()],
   ];
-  if (isSrtFile(file?.path || '')) rows.splice(0, 1);
+  // A subtitle file is only translated: no speech is recognized.
+  if (isSrtFile(file?.path || '')) rows.splice(0, 3, rows[1]);
+  if (method === 'local' && info.atOnce) rows.push([d.runAtOnce, _atOnceText(info)]);
   kv.replaceChildren(
     ...rows.map(([label, value]) => {
       const row = document.createElement('div');

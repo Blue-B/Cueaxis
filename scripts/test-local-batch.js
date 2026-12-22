@@ -273,6 +273,22 @@ async function until(predicate) {
 
 async function runLocalBatchTests() {
   const texts = Array.from({ length: 32 }, (_, index) => `sentence number ${index}`);
+  // Automatic: the run info names the count, and says when the card could not take the full 8 (the run panel shows it).
+  for (const [options, count, run] of [
+    [{}, 32, 'workers=8,'],
+    [{ free: 768 * MiB }, 32, 'workers=4 (reduced),'],
+    [{ lowMemory: true }, 32, 'workers=1 (reduced),'],
+    [{}, 8, 'workers=1,'], // a short file is not a memory shortage
+    [{ backend: 'vulkan' }, 32, 'workers=1,'],
+  ]) {
+    const { api, state } = fixture(options);
+    await collect(api, texts.slice(0, count));
+    assert.ok(
+      state.notices.some((n) => n.includes(run)),
+      `${JSON.stringify(options)} ${count}: ${state.notices.join('|')}`
+    );
+    await api.unloadModel();
+  }
   for (const [options, expected] of [
     [{}, 4],
     [{ device: 'cpu' }, 1],
@@ -967,7 +983,6 @@ async function runLocalBatchTests() {
         const Translator = require('../src/main/services/translator');
         const translator = new Translator();
         translator.speakerDashes = speakerDashes;
-        translator.localProcessingMode = 'sequential';
         const cues = texts.slice(0, 8).map((text, i) => (i % 2 ? `-${text}` : text));
         const srt = cues.map((text, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},900\n${text}`).join('\n\n') + '\n';
         const out = await translator.translateSRTContent(srt, 'local', 'ko');
