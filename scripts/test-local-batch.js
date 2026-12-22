@@ -92,6 +92,8 @@ function fixture(options = {}) {
               if ((options.allocationFailure || options.allocationError) && sequences > 1) {
                 throw new Error(options.allocationError || 'Insufficient memory for context');
               }
+              // `driverRefuses`: the graphics driver refuses every context, which the library reports only in these words.
+              if (options.driverRefuses && !cpu) throw new Error('Failed to create context');
               let assigned = 0;
               const context = {
                 id: state.attempts,
@@ -407,6 +409,12 @@ async function runLocalBatchTests() {
       assert.strictEqual(state.unsafeDisposals, 0);
       await api.unloadModel();
     }
+  {
+    const { api, state } = fixture({ driverRefuses: true });
+    assert.strictEqual((await collect(api, texts)).length, texts.length);
+    assert.deepStrictEqual(state.loads, ['gpu', 'cpu'], 'a card that opens no context leaves the job to the CPU');
+    await api.unloadModel();
+  }
   {
     const { api, state } = fixture({ mixedFailure: true });
     await assert.rejects(collect(api, Array(512).fill('Fatal error while parallel')), /Unexpected native failure/);

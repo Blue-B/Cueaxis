@@ -1146,10 +1146,11 @@ async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, si
 
 // GPU 로드 실패와 관련된 오류 메시지 판정 (VRAM 부족/드라이버/CUDA 등).
 // CPU 폴백은 이 계열 실패에만 적용해 다른 원인(파일 손상 등)을 숨기지 않는다.
-// A Vulkan allocation failure reaches JS only as "Failed to load model" (the cause is on stderr), hence that phrase.
+// An allocation failure can reach JS only as "Failed to load model" or "Failed to create context" (the cause is on
+// stderr), hence those phrases.
 function isGpuRelatedError(error) {
   const msg = String(error?.message || error || '').toLowerCase();
-  return /cuda|cublas|vram|out of memory|out-of-memory|oom|gpu|nvidia|illegal memory|driver|device memory|failed to load model/i.test(
+  return /cuda|cublas|vram|out of memory|out-of-memory|oom|gpu|nvidia|illegal memory|driver|device memory|failed to (?:load model|create context)/i.test(
     msg
   );
 }
