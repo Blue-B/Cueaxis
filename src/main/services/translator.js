@@ -1988,7 +1988,7 @@ ${lines}`;
       this.throwIfAborted(signal);
       // 한국어·일본어·중국어로 옮긴 자막은 받아쓰기와 같이 큐 끝 마침표를 뺀다(removeTrailingPeriods).
       const displayContent = wrapCuesForDisplay(removeTrailingPeriods(translatedContent, targetLang));
-      return writeFileAtomic(outputPath, displayContent, outputOptions.policy || 'overwrite');
+      return writeFileAtomic(outputPath, displayContent, outputOptions.policy || 'overwrite', { subtitle: true });
     } catch (error) {
       this.logError('SRT file translation failed', error);
       throw error;

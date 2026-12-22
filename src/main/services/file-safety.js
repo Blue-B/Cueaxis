@@ -4,13 +4,27 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 
+// Gives a new file the permissions of the file it is about to replace. Windows has no such modes (its files take the
+// folder's rights), and some drives refuse the change: the new file is then saved with the usual permissions.
+function keepFileMode(existing, replacement) {
+  if (process.platform === 'win32') return;
+  try {
+    fs.chmodSync(replacement, fs.statSync(existing).mode & 0o777);
+  } catch (_error) {
+    /* nothing to replace, or a drive without permissions */
+  }
+}
+
 // A failed write never truncates the previous file. Temporary files stay on the same volume.
-function writeFileAtomic(destination, data, policy = 'overwrite') {
+// Settings and keys are readable by their owner only. A subtitle gets the user's normal permissions, so a media server
+// running as another user can read it, and replacing one keeps the permissions it had.
+function writeFileAtomic(destination, data, policy = 'overwrite', { subtitle = false } = {}) {
   if (!['overwrite', 'rename', 'skip'].includes(policy)) throw new Error('Invalid output policy');
   const temporary = path.join(path.dirname(destination), `.wst-${randomUUID()}.tmp`);
   try {
-    fs.writeFileSync(temporary, data, { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(temporary, data, { flag: 'wx', mode: subtitle ? 0o666 : 0o600 });
     if (policy === 'overwrite') {
+      if (subtitle) keepFileMode(destination, temporary);
       fs.renameSync(temporary, destination);
       return destination;
     }
@@ -116,6 +130,7 @@ module.exports = {
   batchPolicy,
   claimBatchOutput,
   isCompleteWavFile,
+  keepFileMode,
   writeFileAtomic,
   outputDestination,
   releaseBatchOutputs,

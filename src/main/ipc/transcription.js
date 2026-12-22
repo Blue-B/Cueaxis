@@ -110,7 +110,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
         content = removeTrailingPeriods(content, transcriptLang);
         content = wrapCuesForDisplay(content) || content;
         if (transcription.isStopped()) throw new Error('Stopped by user');
-        const saved = writeFileAtomic(destination.path, content, destination.policy);
+        const saved = writeFileAtomic(destination.path, content, destination.policy, { subtitle: true });
         claimBatchOutput(batchId, currentFile, saved || destination.path);
         results.push({ source: currentFile, srtPath: saved, skipped: !saved, language: transcriptLang });
         if (saved) send(C.OUTPUT_UPDATE, `Completed: ${path.basename(currentFile)}\n`);

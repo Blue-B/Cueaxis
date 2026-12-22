@@ -8,6 +8,7 @@ const {
   claimBatchOutput,
   outputDestination,
   releaseBatchOutputs,
+  keepFileMode,
   writeFileAtomic,
 } = require('../services/file-safety');
 const localTranslator = require('../services/local-translator');
@@ -285,7 +286,9 @@ function registerTranslationHandlers(ipcMain, translator) {
               outputs[lang] = filePath;
               continue;
             }
-            const copied = writeFileAtomic(destination.path, fs.readFileSync(filePath), destination.policy);
+            const copied = writeFileAtomic(destination.path, fs.readFileSync(filePath), destination.policy, {
+              subtitle: true,
+            });
             if (copied) outputPaths.push(copied);
             else skippedLangs.push(lang);
             outputs[lang] = copied || destination.path;
@@ -345,13 +348,16 @@ function registerTranslationHandlers(ipcMain, translator) {
                 movePolicy === 'overwrite' && fs.existsSync(transcriptDestination.path)
                   ? fs.readFileSync(transcriptDestination.path)
                   : null;
-              const moved = writeFileAtomic(transcriptDestination.path, fs.readFileSync(filePath), movePolicy);
+              const moved = writeFileAtomic(transcriptDestination.path, fs.readFileSync(filePath), movePolicy, {
+                subtitle: true,
+              });
               if (moved) {
                 try {
+                  keepFileMode(filePath, target);
                   fs.renameSync(target, filePath);
                 } catch (error) {
                   // name.srt is held open (a player): it still has the transcript, so undo the copy for a clean retry.
-                  if (previous) writeFileAtomic(moved, previous);
+                  if (previous) writeFileAtomic(moved, previous, 'overwrite', { subtitle: true });
                   else fs.rmSync(moved, { force: true });
                   throw error;
                 }
@@ -360,7 +366,9 @@ function registerTranslationHandlers(ipcMain, translator) {
                 claim(moved);
               } else {
                 // Skip policy and the transcript's new name appeared meanwhile: keep name.srt, save as name.<lang>.srt.
-                result = writeFileAtomic(destination.path, fs.readFileSync(target), destination.policy);
+                result = writeFileAtomic(destination.path, fs.readFileSync(target), destination.policy, {
+                  subtitle: true,
+                });
               }
             }
           } finally {

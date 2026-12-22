@@ -268,6 +268,30 @@ async function runSubtitleNamingTests(dir) {
   assert.deepStrictEqual(names(), ['video.ja.srt', 'video.srt']);
   assert.strictEqual(read('video.ja.srt'), transcriptText);
 
+  // Linux: saved subtitles have the user's normal permissions, and a replaced file keeps the ones it had.
+  if (process.platform !== 'win32') {
+    const mode = (name) => (fs.statSync(path.join(dir, name)).mode & 0o777).toString(8);
+    const umask = process.umask(0o022);
+    try {
+      reset();
+      targets = ['ko', 'en'];
+      await videoRun('video.mp4', 'ja');
+      assert.deepStrictEqual(names().map(mode), ['644', '644', '644'], names().join());
+      outputOptions = { policy: 'overwrite' };
+      for (const name of names()) fs.chmodSync(path.join(dir, name), 0o640);
+      await videoRun('video.mp4', 'ja');
+      assert.deepStrictEqual(names().map(mode), ['640', '640', '640'], 'overwriting keeps the permissions');
+      // Settings and keys stay readable by their owner only, also over a file that was not.
+      const settings = path.join(dir, 'settings.json');
+      fs.writeFileSync(settings, '{}', { mode: 0o644 });
+      writeFileAtomic(settings, '{"key":1}');
+      assert.strictEqual(mode('settings.json'), '600');
+    } finally {
+      process.umask(umask);
+      outputOptions = { policy: 'rename' };
+    }
+  }
+
   // Collisions with files from an earlier run, for each policy.
   const earlier = () => {
     reset();
