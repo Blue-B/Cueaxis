@@ -1575,6 +1575,7 @@ async function run() {
       announceBatchEnd();
       const text = document.querySelector('.toast-notification span')?.textContent || '';
       _languageWarning = '';
+      _batchSummary = null;
       document.querySelector('.toast-notification')?._dismiss();
       window.__E2E_HOOK__.setFileQueue([]);
       setWorkspaceMode('compose');
