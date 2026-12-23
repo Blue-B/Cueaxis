@@ -861,12 +861,16 @@ function runLlamaBinariesReportRemoved() {
     fs.mkdirSync(path.join(scope, name), { recursive: true });
     fs.writeFileSync(path.join(scope, name, 'package.json'), '{}');
   };
-  const run = (prunes) => {
+  let installs = 0;
+  const run = (prunes, platform = 'linux') => {
     fs.rmSync(scope, { recursive: true, force: true });
-    for (const name of ['linux-x64', 'linux-x64-cuda', 'linux-x64-cuda-ext', 'linux-x64-vulkan']) place(name);
+    installs = 0;
+    const own = { linux: ['linux-x64'], win32: ['win-arm64', 'win-x64'] }[platform];
+    for (const name of own) place(name);
+    for (const name of ['cuda', 'cuda-ext', 'vulkan']) place(`${own.at(-1)}-${name}`);
     const execFileSync = (cmd) => {
-      const platform = cmd.match(/--os=(\w+)/)[1];
-      const prefix = { win32: 'win-', darwin: 'mac-', linux: 'linux-' }[platform];
+      installs += 1;
+      const prefix = { win32: 'win-', darwin: 'mac-', linux: 'linux-' }[cmd.match(/--os=(\w+)/)[1]];
       if (prunes)
         for (const name of fs.readdirSync(scope))
           if (!name.startsWith(prefix)) fs.rmSync(path.join(scope, name), { recursive: true });
@@ -877,6 +881,7 @@ function runLlamaBinariesReportRemoved() {
       path,
       fs,
       execFileSync,
+      process: { platform },
       __dirname: path.join(root, 'scripts'),
       console: { log() {} },
     });
@@ -887,6 +892,9 @@ function runLlamaBinariesReportRemoved() {
     const removed = run(true);
     assert.ok(removed.includes('@node-llama-cpp/linux-x64'), 'the removed Linux package is reported');
     assert.ok(!removed.includes('@node-llama-cpp/mac-x64'), 'the last one installed is not');
+    // The release build runs on Windows, where npm cannot install the Linux packages: they are no failure there.
+    assert.deepStrictEqual(run(true, 'win32'), [], 'Windows: only its own packages count');
+    assert.strictEqual(installs, 0, 'Windows: nothing else is fetched');
     console.log('[LlamaBinaries] packages a newer npm removed are reported, not called installed (ok)');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

@@ -765,6 +765,8 @@ async function buildWhisperFromSource(withCuda) {
  * Ensure cross-platform node-llama-cpp binaries are installed.
  * npm only installs optionalDependencies matching the current platform/arch,
  * so we manually fetch the other platforms' binaries via npm.
+ * On Windows only the Windows packages count: npm never installs the Linux ones there (their "libc" field), and a
+ * Windows build leaves the other platforms out anyway.
  */
 function ensureLlamaBinaries() {
   const required = [
@@ -781,7 +783,7 @@ function ensureLlamaBinaries() {
     '@node-llama-cpp/linux-armv7l',
     '@node-llama-cpp/mac-arm64-metal',
     '@node-llama-cpp/mac-x64',
-  ];
+  ].filter((pkg) => process.platform !== 'win32' || pkg.includes('/win-'));
   const root = path.join(__dirname, '..');
   const isMissing = (pkg) => !fs.existsSync(path.join(root, 'node_modules', pkg, 'package.json'));
   const missing = required.filter(isMissing);
