@@ -423,7 +423,7 @@ function readSources(paths) {
   return paths.map((file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
 }
 
-const SPEECH_MODULES = ['transcription', 'gpu-devices', 'native-paths', 'srt-cues'];
+const SPEECH_MODULES = ['transcription', 'gpu-devices', 'native-paths', 'srt-cues', 'mixed-languages'];
 const readSpeechSource = () => readSources(SPEECH_MODULES.map((name) => `src/main/services/${name}.js`));
 
 // Drops the speech service and the modules split from it that keep state or the electron stand-in.
@@ -5313,6 +5313,7 @@ async function runSegmentedStopAndLanguage() {
         longGapChecker: () => null,
         skippedSpeechChecker: () => null,
         missedSpeechChecker: () => null,
+        otherLanguageChecker: () => null,
         getMediaDuration: async () => 5500,
         splitAudioToSegments: async () =>
           [0, 1800, 3600].map((startTime, i) => {
@@ -7112,6 +7113,7 @@ async function run() {
   await runGpuContextFallback();
   runCpuFallbackIsVisible();
   require('./test-log-localization')();
+  await require('./test-mixed-languages')();
   const translator = new EnhancedSubtitleTranslator();
 
   // deepl-node 1.27: en/pt는 지역 코드가 아니면 deprecated로 throw(이슈 #41)

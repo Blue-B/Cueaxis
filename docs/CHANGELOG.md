@@ -2,6 +2,12 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Whisper on “Auto” keeps both languages of a mixed video:** Whisper writes a file in the language it hears first and left out much of the speech in another one. On a graphics card, a few short pieces of the file are now checked for their language. When one is in another language, the whole file is checked, and the stretches in that language and next to it are written again, each in its own language. In 14 test clips that switch between two languages, 14 of 154 sentences were missing instead of 54, and the clips took about 50 % longer. Five clips in one language kept the same subtitles and took about 2 s longer each. A chosen language is used as before, and on the CPU there is no such check because it would take several times as long.
+
 ## [2.6.5] - 2026-12-23
 
 The subtitle list on the processing view can be searched, copied and folded, problems reported in #88 to #95 are fixed, and the Windows download is about 32 MB smaller. Linux packages (AppImage, .deb) can be built from source. Local translation moves to node-llama-cpp 3.22.4, a failed file says more plainly what went wrong, and an experimental time left shows while files are processed. Local translation is faster: the app window no longer takes graphics card time during a job, and up to 16 groups of subtitles are translated at once on NVIDIA cards.

@@ -442,6 +442,14 @@ const LOG_I18N = {
   ],
   en: [
     {
+      re: /^다른 언어가 섞인 구간 (\d+)곳 다시 받아쓰는 중…/,
+      to: 'Second language: transcribing $1 stretches again, each in its own language…',
+    },
+    {
+      re: /^다른 언어가 섞인 구간 다시 받아쓰기 완료: (\d+)\/(\d+)곳/,
+      to: 'Second language check completed: $1/$2 stretches written again',
+    },
+    {
       re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/,
       to: 'Missed-speech check: transcribing $1 stretches that speech detection left out…',
     },
@@ -490,6 +498,14 @@ const LOG_I18N = {
     },
   ],
   ja: [
+    {
+      re: /^다른 언어가 섞인 구간 (\d+)곳 다시 받아쓰는 중…/,
+      to: '別の言語の確認: 言語が混ざる$1か所をそれぞれの言語でもう一度文字起こし中…',
+    },
+    {
+      re: /^다른 언어가 섞인 구간 다시 받아쓰기 완료: (\d+)\/(\d+)곳/,
+      to: '別の言語の確認完了: $1/$2か所を書き直しました',
+    },
     {
       re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/,
       to: '抜けた音声の確認: 音声検出から漏れた$1か所を文字起こし中…',
@@ -546,6 +562,14 @@ const LOG_I18N = {
   ],
   pl: [
     {
+      re: /^다른 언어가 섞인 구간 (\d+)곳 다시 받아쓰는 중…/,
+      to: 'Drugi język: ponownie transkrybuję $1 fragmentów, każdy w jego języku…',
+    },
+    {
+      re: /^다른 언어가 섞인 구간 다시 받아쓰기 완료: (\d+)\/(\d+)곳/,
+      to: 'Sprawdzanie drugiego języka zakończone: ponownie zapisano $1/$2 fragmentów',
+    },
+    {
       re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/,
       to: 'Sprawdzanie brakującej mowy: transkrybuję $1 fragmentów, których nie znalazło wykrywanie mowy…',
     },
@@ -597,6 +621,14 @@ const LOG_I18N = {
     },
   ],
   zh: [
+    {
+      re: /^다른 언어가 섞인 구간 (\d+)곳 다시 받아쓰는 중…/,
+      to: '其他语言检查：正在按各自的语言重新识别 $1 处…',
+    },
+    {
+      re: /^다른 언어가 섞인 구간 다시 받아쓰기 완료: (\d+)\/(\d+)곳/,
+      to: '其他语言检查完成：已重新识别 $1/$2 处',
+    },
     { re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/, to: '漏识别检查：正在识别语音检测漏掉的 $1 处语音…' },
     { re: /^말소리 감지에서 빠진 말 다시 받아쓰기 완료: (\d+)줄 되찾음/, to: '漏识别检查完成：找回 $1 行' },
     { re: /^긴 무음을 건너는 (\d+)줄 확인 중…/, to: '长静音检查：正在检查跨越长静音的 $1 行…' },

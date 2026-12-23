@@ -69,19 +69,30 @@ const {
   OVERLAP_DURATION,
   parseSrtEntries,
 } = require('./srt-cues');
+const {
+  detectionsFromLog,
+  dropCuesInside,
+  otherLanguage,
+  piecesToRedo,
+  samplePositions,
+  speechPieces,
+} = require('./mixed-languages');
 
 // checkLongGaps(cues, language) → Map(세그먼트 위치 → 시작 ms): 긴 무음을 건너는 큐를 따로 받아써 확인한다(longGapChecker).
 // 없거나 그런 큐가 없으면 whisper를 더 돌리지 않고, 그런 큐는 시작을 옮기지 않는다.
 // recoverSkipped(gaps, language) → 큐 배열: whisper가 건너뛴 말 구간을 다시 받아쓴다(skippedSpeechChecker). 없거나 그런 구간이 없으면 그대로.
 // recoverMissed(vadSegments, srt, language) → 큐 배열: 본 VAD가 뺀 말을 두 번째 VAD로 찾아 받아쓴다(missedSpeechChecker). 없으면 그대로.
 // language: whisper가 이 세그먼트에서 감지한 언어 코드(JSON result.language). 읽지 못하면 null.
+// rewriteOtherLanguages(vadSegments, language) → { ranges, cues }: the stretches written again because another language
+// is spoken there (otherLanguageChecker). Their cues replace the main ones and the later checks leave them alone.
 async function applyTokenTightTiming(
   outputBase,
   srtPath,
   whisperStderr,
   checkLongGaps = null,
   recoverSkipped = null,
-  recoverMissed = null
+  recoverMissed = null,
+  rewriteOtherLanguages = null
 ) {
   try {
     const jsonPath = outputBase + '.json';
@@ -101,10 +112,20 @@ async function applyTokenTightTiming(
           console.warn(`[Timing] long-silence check failed: ${e.message}`)
         )
       : null;
-    const tight = srtFromWhisperJson(json, { vadSegments, longGapStarts });
+    let tight = srtFromWhisperJson(json, { vadSegments, longGapStarts });
     if (!tight || !tight.trim()) return;
     fs.writeFileSync(srtPath, tight, 'utf-8');
-    const gaps = recoverSkipped ? skippedSpeech(json, vadSegments) : [];
+    const rewritten =
+      rewriteOtherLanguages && language && vadSegments.length
+        ? await rewriteOtherLanguages(vadSegments, language)
+        : { ranges: [], cues: [] };
+    if (rewritten.ranges.length) {
+      tight = insertRecoveredCues(dropCuesInside(tight, rewritten.ranges), rewritten.cues);
+      fs.writeFileSync(srtPath, tight, 'utf-8');
+    }
+    const gaps = (recoverSkipped ? skippedSpeech(json, vadSegments) : []).filter(
+      (gap) => !rewritten.ranges.some((range) => range.start < gap.end && range.end > gap.start)
+    );
     const recovered = gaps.length
       ? await recoverSkipped(gaps, language).catch((e) =>
           console.warn(`[Timing] skipped-speech check failed: ${e.message}`)
@@ -114,7 +135,7 @@ async function applyTokenTightTiming(
     if (withSkipped !== tight) fs.writeFileSync(srtPath, withSkipped, 'utf-8');
     const missed =
       recoverMissed && vadSegments.length
-        ? await recoverMissed(vadSegments, withSkipped, language).catch((e) =>
+        ? await recoverMissed([...vadSegments, ...rewritten.ranges], withSkipped, language).catch((e) =>
             console.warn(`[Timing] missed-speech check failed: ${e.message}`)
           )
         : null;
@@ -500,6 +521,82 @@ function missedSpeechChecker(transcribeCompact, runSecondVad = secondVadSegments
       fs.rmSync(dir, { recursive: true, force: true });
       msLeft -= Date.now() - started;
     }
+  };
+}
+
+// Limits of the check for a second language. Naming the language of a piece takes about 0.3 s on an RTX 2060, so a file
+// in one language is only sampled. On a 12-thread CPU it takes about 5 s and a 90 s clip went from 32 to 202 s: no check.
+const OTHER_LANGUAGE_SAMPLES = 12;
+const OTHER_LANGUAGE_MAX_MS = 30 * 60 * 1000; // per file
+const OTHER_LANGUAGE_CLIP_TIMEOUT_MS = 2 * 60 * 1000;
+const OTHER_LANGUAGE_BATCH = 60; // clips per whisper-cli run: a Windows command line holds 32,767 characters
+
+// The check for one file: (wavPath, vadSegments, mainLanguage) → { ranges, cues } in wavPath's time.
+// detectLanguages(clips, totalMs) → [{ language, p }]; transcribeClips as in longGapChecker.
+// A piece that failed, was stopped or gave no text keeps its main cues, so its range is not in the result.
+function otherLanguageChecker(detectLanguages, transcribeClips, samples = OTHER_LANGUAGE_SAMPLES) {
+  let msLeft = OTHER_LANGUAGE_MAX_MS;
+  return async (wavPath, vadSegments, mainLanguage) => {
+    const started = Date.now();
+    const left = () => msLeft - (Date.now() - started);
+    const result = { ranges: [], cues: [] };
+    const pieces = speechPieces(vadSegments);
+    if (isUserStopped || left() <= 0 || pieces.length < 2) return result;
+    const dir = fs.mkdtempSync(path.join(getSafeTempDir(), 'langcheck_'));
+    try {
+      const clipOf = (i) => path.join(dir, `${i}.wav`);
+      const heard = [];
+      const hear = async (positions) => {
+        for (let k = 0; k < positions.length && !isUserStopped && left() > 0; k += OTHER_LANGUAGE_BATCH) {
+          const batch = positions.slice(k, k + OTHER_LANGUAGE_BATCH);
+          for (const i of batch) writeCompactWav(wavPath, clipOf(i), [pieces[i]], 0);
+          const found = await detectLanguages(batch.map(clipOf), left());
+          batch.forEach((i, n) => (heard[i] = found[n]));
+        }
+      };
+      await hear(samplePositions(pieces.length, samples));
+      if (!pieces.some((piece, i) => otherLanguage(piece, heard[i], mainLanguage))) return result;
+      await hear([...pieces.keys()].filter((i) => !heard[i]));
+      const redo = piecesToRedo(pieces, heard, mainLanguage);
+      sendToRenderer('output-update', `다른 언어가 섞인 구간 ${redo.length}곳 다시 받아쓰는 중…\n`);
+      for (const language of new Set(redo.map((piece) => piece.language))) {
+        const same = redo.filter((piece) => piece.language === language);
+        for (let k = 0; k < same.length && !isUserStopped && left() > 0; k += OTHER_LANGUAGE_BATCH) {
+          const batch = same.slice(k, k + OTHER_LANGUAGE_BATCH);
+          const srts = await transcribeClips(
+            batch.map((piece) => clipOf(pieces.findIndex((p) => p.start === piece.start))),
+            OTHER_LANGUAGE_CLIP_TIMEOUT_MS,
+            left(),
+            language
+          );
+          batch.forEach((piece, n) => {
+            const cues = parseSrtEntries(srts[n] || '')
+              .filter((cue) => !isUnreliableRecoveredText(cue.text))
+              .map((cue) => ({
+                startMs: piece.start + cue.startMs,
+                endMs: Math.min(piece.end, piece.start + cue.endMs),
+                text: cue.text,
+              }))
+              .filter((cue) => cue.endMs > cue.startMs);
+            if (!cues.length) return;
+            result.ranges.push({ start: piece.start, end: piece.end });
+            result.cues.push(...cues);
+          });
+        }
+      }
+      result.ranges.sort((a, b) => a.start - b.start);
+      if (!isUserStopped)
+        sendToRenderer(
+          'output-update',
+          `다른 언어가 섞인 구간 다시 받아쓰기 완료: ${result.ranges.length}/${redo.length}곳\n`
+        );
+    } catch (e) {
+      console.warn(`[Language] check for a second language failed: ${e.message}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+      msLeft -= Date.now() - started;
+    }
+    return result;
   };
 }
 
@@ -1133,6 +1230,7 @@ function processSegment(
     outputDir = getSafeTempDir(),
     recoverSkipped = null,
     recoverMissed = null,
+    rewriteOtherLanguages = null,
     vadArgs = getWhisperVadArgs(whisperDir),
     quickDecode = false,
   } = {}
@@ -1210,6 +1308,7 @@ function processSegment(
     const recoverThisSegment = recoverSkipped && ((gaps, detected) => recoverSkipped(segmentPath, gaps, detected));
     const recoverMissedHere =
       recoverMissed && ((vad, srt, detected) => recoverMissed(segmentPath, vad, srt, detected, secondVadEarly.result));
+    const rewriteHere = rewriteOtherLanguages && ((vad, detected) => rewriteOtherLanguages(segmentPath, vad, detected));
     proc.on('close', async (code) => {
       clearTimeout(segTimeout);
       if (isUserStopped) {
@@ -1243,7 +1342,8 @@ function processSegment(
               whisperStderr,
               checkThisSegment,
               recoverThisSegment,
-              recoverMissedHere
+              recoverMissedHere,
+              rewriteHere
             );
             content = fs.readFileSync(srtPath, 'utf-8');
             // 임시 SRT 파일 삭제
@@ -1265,7 +1365,8 @@ function processSegment(
             whisperStderr,
             checkThisSegment,
             recoverThisSegment,
-            recoverMissedHere
+            recoverMissedHere,
+            rewriteHere
           );
           const content = fs.readFileSync(srtPath, 'utf-8');
           // 임시 SRT 파일 삭제
@@ -1399,6 +1500,44 @@ function processClips(clipPaths, modelPath, device, language, whisperDir, exePat
       clearTimeout(clipTimer);
       if (currentProcess === proc) currentProcess = null;
       reject(err);
+    });
+  });
+}
+
+// The language of each clip, named by one whisper-cli run (-dl ends after the detection). → [{ language, p }] in the
+// order of the clips, or [] when the run failed or an answer is missing.
+function detectClipLanguages(clipPaths, modelPath, device, whisperDir, exePath, totalMs) {
+  const args = ['-m', modelPath, ...clipPaths.flatMap((clip) => ['-f', clip])];
+  args.push(...getWhisperCppSettings(device), '-l', 'auto', '-dl');
+  return new Promise((resolve, reject) => {
+    const spawnEnv = getWhisperSpawnEnv(device, whisperDir);
+    // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- caller supplies bundled CLI path
+    const proc = spawn(exePath, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      cwd: whisperDir,
+      ...(spawnEnv ? { env: spawnEnv } : {}),
+    });
+    currentProcess = proc;
+    if (proc?.pid) childProcessIds.add(proc.pid);
+    let log = '';
+    proc.stderr.on('data', (data) => (log += data));
+    const timer = setTimeout(() => proc.kill('SIGKILL'), totalMs);
+    const ended = () => {
+      clearTimeout(timer);
+      childProcessIds.delete(proc.pid);
+      if (currentProcess === proc) currentProcess = null;
+    };
+    proc.once('error', (err) => {
+      ended();
+      reject(err);
+    });
+    proc.once('close', (code) => {
+      ended();
+      const found = code === 0 ? detectionsFromLog(log, clipPaths.length) : [];
+      if (!found.length && !isUserStopped)
+        console.warn(`[Language] no answer for ${clipPaths.length} clips (exit ${code})`);
+      resolve(found);
     });
   });
 }
@@ -3472,6 +3611,15 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
         )
       );
 
+      // Only with Auto: a chosen language is what the user wants to have written.
+      const rewriteOtherLanguages =
+        chosenDevice !== 'cpu' && (!language || language === 'auto')
+          ? otherLanguageChecker(
+              (clips, totalMs) => detectClipLanguages(clips, modelPath, chosenDevice, exeCwd, exePath, totalMs),
+              transcribeClips
+            )
+          : null;
+
       // 영상 길이 확인 및 분할 처리 결정
       let segments = [];
       let useSegmentedProcessing = false;
@@ -3553,7 +3701,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
                     )
                   ),
                 checkLongGaps,
-                { recoverSkipped, recoverMissed }
+                { recoverSkipped, recoverMissed, rewriteOtherLanguages }
               );
             const part = `${segment.startTime}-${segments[i + 1]?.startTime ?? 'end'}`;
             let segmentSrt = finished.get(part)?.srt;
@@ -3763,7 +3911,8 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             whisperStderr,
             (cues, detected) => checkLongGaps(wavPath, cues, detected),
             (gaps, detected) => recoverSkipped(wavPath, gaps, detected),
-            (vad, srt, detected) => recoverMissed(wavPath, vad, srt, detected, secondVadEarly.result)
+            (vad, srt, detected) => recoverMissed(wavPath, vad, srt, detected, secondVadEarly.result),
+            rewriteOtherLanguages && ((vad, detected) => rewriteOtherLanguages(wavPath, vad, detected))
           );
           await addSpeakerDashes(srtPath, wavPath, mediaDurationSec);
         }
@@ -4398,6 +4547,7 @@ module.exports = {
   isStopped,
   longGapChecker,
   skippedSpeechChecker,
+  otherLanguageChecker,
   processClips,
   missedSpeechChecker,
   startSecondVadDuring,

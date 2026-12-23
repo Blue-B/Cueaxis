@@ -282,6 +282,8 @@ function runLogLocalizationTests() {
     '빠진 말 다시 받아쓰기 완료: 14줄 되찾음 (2/2곳 확인)',
     '말소리 감지에서 빠진 구간 3곳 받아쓰는 중…',
     '말소리 감지에서 빠진 말 다시 받아쓰기 완료: 5줄 되찾음',
+    '다른 언어가 섞인 구간 6곳 다시 받아쓰는 중…',
+    '다른 언어가 섞인 구간 다시 받아쓰기 완료: 5/6곳',
   ];
   const skippedLocalized = {
     en: [
@@ -289,24 +291,32 @@ function runLogLocalizationTests() {
       'Missed-speech check completed: recovered 14 cues (2/2 stretches checked)',
       'Missed-speech check: transcribing 3 stretches that speech detection left out…',
       'Missed-speech check completed: recovered 5 cues',
+      'Second language: transcribing 6 stretches again, each in its own language…',
+      'Second language check completed: 5/6 stretches written again',
     ],
     ja: [
       '抜けた音声の確認: 文字起こしから抜けた2か所をもう一度文字起こし中…',
       '抜けた音声の確認完了: 14行を復元 (2/2か所を確認)',
       '抜けた音声の確認: 音声検出から漏れた3か所を文字起こし中…',
       '抜けた音声の確認完了: 5行を復元',
+      '別の言語の確認: 言語が混ざる6か所をそれぞれの言語でもう一度文字起こし中…',
+      '別の言語の確認完了: 5/6か所を書き直しました',
     ],
     pl: [
       'Sprawdzanie brakującej mowy: ponownie transkrybuję 2 fragmentów, których brakuje w transkrypcji…',
       'Sprawdzanie brakującej mowy zakończone: odzyskano 14 wierszy (sprawdzono 2/2 fragmentów)',
       'Sprawdzanie brakującej mowy: transkrybuję 3 fragmentów, których nie znalazło wykrywanie mowy…',
       'Sprawdzanie brakującej mowy zakończone: odzyskano 5 wierszy',
+      'Drugi język: ponownie transkrybuję 6 fragmentów, każdy w jego języku…',
+      'Sprawdzanie drugiego języka zakończone: ponownie zapisano 5/6 fragmentów',
     ],
     zh: [
       '漏识别检查：正在重新识别转写中漏掉的 2 处语音…',
       '漏识别检查完成：找回 14 行（已检查 2/2 处）',
       '漏识别检查：正在识别语音检测漏掉的 3 处语音…',
       '漏识别检查完成：找回 5 行',
+      '其他语言检查：正在按各自的语言重新识别 6 处…',
+      '其他语言检查完成：已重新识别 5/6 处',
     ],
     ko: skipped,
   };
@@ -320,7 +330,7 @@ function runLogLocalizationTests() {
     );
     assert.deepStrictEqual(
       shown.map((line) => context._classifyLog(line.trim()).id),
-      ['info', 'success', 'info', 'success'],
+      ['info', 'success', 'info', 'success', 'info', 'success'],
       lang
     );
   }

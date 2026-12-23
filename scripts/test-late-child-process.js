@@ -86,6 +86,7 @@ async function runLateChildProcessTests() {
           writeFileSync: (...args) => written.push(args),
         },
         isCompleteSrt: () => true,
+        rewriteOtherLanguages: null,
         applyTokenTightTiming() {},
         addSpeakerDashes: async () => {},
         removeOwnWav() {},
