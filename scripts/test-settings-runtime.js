@@ -283,7 +283,9 @@ async function testModels() {
 
 async function testCleanup() {
   // Execute the actual argument builders without starting/downloading an ASR model.
-  const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
+  const source = ['transcription', 'gpu-devices', 'native-paths']
+    .map((name) => fs.readFileSync(path.join(__dirname, `../src/main/services/${name}.js`), 'utf8'))
+    .join('\n');
   const context = vm.createContext({
     os,
     path,
@@ -309,6 +311,7 @@ async function testCleanup() {
   ];
   vm.runInContext(
     'let reduceRepetition = true; let naturalSegmentation = true; let _vulkanDevice = null;\n' +
+      'const vulkanState = () => ({ device: _vulkanDevice });\n' +
       source.match(/^const SYNC_ASIA_LINE_LANGUAGES = .*$/m)[0] +
       '\n' +
       functions
@@ -1212,7 +1215,9 @@ async function testSendErrorReportUsesBuiltPayload() {
 
 function testSyncBlackwellCpu() {
   // RTX 50(Compute 12.x)은 싱크 엔진이 지원하지 않는다: getGpuInfo가 그 GPU를 표시하고(화면 안내), 싱크는 그 GPU에서 CPU로 돈다.
-  const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
+  const source = ['transcription', 'gpu-devices', 'native-paths']
+    .map((name) => fs.readFileSync(path.join(__dirname, `../src/main/services/${name}.js`), 'utf8'))
+    .join('\n');
   const gpuInfo = (smi) => {
     const context = vm.createContext({
       console: { log() {} },

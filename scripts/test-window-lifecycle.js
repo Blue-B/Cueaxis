@@ -30,7 +30,7 @@ function runWindowLifecycleTests() {
     console,
     require(name) {
       if (name === 'electron') return { BrowserWindow: TestWindow, Menu: { setApplicationMenu() {} } };
-      if (name === './ipc/files') return { isAllowedExternalUrl: () => false };
+      if (name === './services/external-urls') return { isAllowedExternalUrl: () => false };
       if (name === './services/error-logger') return { logError() {} };
       if (name === './services/app-updater') return { offer: () => ({}) };
       return require(name === '../shared/ipc-channels' ? '../src/shared/ipc-channels' : name);

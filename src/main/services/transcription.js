@@ -1,7 +1,7 @@
 const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn, spawnSync, execFile, execFileSync } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const os = require('os');
 const readline = require('readline');
 const { randomUUID, createHash } = require('crypto');
@@ -29,8 +29,46 @@ const errLogger = require('./error-logger');
 const { modelDir, migrateModelFolders } = require('./data-folder');
 const speakerDiarization = require('./speaker-diarization');
 const cudaPack = require('./cuda-pack');
-
-const SOURCE_ROOT = path.resolve(__dirname, '../../..');
+const {
+  applyGpuSelection,
+  getGpuInfo,
+  getWhisperSpawnEnv,
+  hasNvidiaGpu,
+  isCudaAvailable,
+  isCudaRuntimeReady,
+  isVulkanAvailable,
+  nvidiaFreeVramGB,
+  nvidiaVramGB,
+  parseNvidiaSmiGpus,
+  probeProcessIds,
+  resolveDevice,
+  vulkanState,
+  warmGpuInfo,
+  warmGpuProbes,
+  WHISPER_CLI_NAME,
+} = require('./gpu-devices');
+const {
+  getAsciiUserDataDir,
+  getSafeTempDir,
+  isAsciiPath,
+  LEGACY_PUBLIC_DIR,
+  prepareAsciiUserDataDir,
+  relativeArgPath,
+  SOURCE_ROOT,
+  srtOutputPathFor,
+  sweepOldTempFiles,
+  windowsSystemBinary,
+  withoutExt,
+} = require('./native-paths');
+const {
+  adjustSrtTimestamps,
+  formatSrtTime,
+  insertRecoveredCues,
+  isCompleteSrt,
+  mergeSrtFiles,
+  OVERLAP_DURATION,
+  parseSrtEntries,
+} = require('./srt-cues');
 
 // checkLongGaps(cues, language) → Map(세그먼트 위치 → 시작 ms): 긴 무음을 건너는 큐를 따로 받아써 확인한다(longGapChecker).
 // 없거나 그런 큐가 없으면 whisper를 더 돌리지 않고, 그런 큐는 시작을 옮기지 않는다.
@@ -749,8 +787,6 @@ async function awaitJobDownload(modelKey, alreadyRunning, run) {
 }
 
 // ===== Device auto-selection helper (장치 자동 선택 헬퍼) =====
-// Platform-specific whisper-cli binary name
-const WHISPER_CLI_NAME = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli';
 // Silero VAD ggml model (provisioned by postinstall.js into whisper-cpp/).
 // VAD lets whisper process only speech segments → removes the repeated/hallucinated
 // lines it otherwise emits through repetition on silent/music parts.
@@ -760,15 +796,8 @@ const SECOND_VAD_MODEL_NAME = 'ggml-silero-v6.2.0.bin';
 const VAD_SEGMENTS_TOOL_NAME =
   process.platform === 'win32' ? 'whisper-vad-speech-segments.exe' : 'whisper-vad-speech-segments';
 
-// CUDA 12 requires compute capability >= 5.0 (Maxwell+)
-const CUDA12_MIN_COMPUTE = 5.0;
-// 싱크 엔진(Faster-Whisper-XXL r245.4)은 RTX 50(Blackwell, Compute 12.x)을 지원하지 않는다(Purfview/whisper-standalone-win 토론 #231).
-// 그 GPU에서는 싱크 모델을 CPU로 돌리고, 화면에는 일반 모델(large-v3-turbo)을 권한다(deviceSyncBlackwellNote).
-const SYNC_UNSUPPORTED_COMPUTE = 12.0;
-let _gpuInfoCache = null;
-let _vulkanAvailableCache = null;
-// -dev for the Vulkan builds (whisper.cpp, CrispASR), from the Vulkan probe's device list: vulkanDiscreteDevice.
-let _vulkanDevice = null;
+// Files being transcribed now (extractSingleFile): the temp folder sweep never runs during one.
+let extractionsRunning = 0;
 let _gpuWarningShown = false;
 // 반복/환각 억제(-mc 0) 적용 여부. extract-subtitles IPC에서 매 추출 전 설정됨.
 // 기본 true: 음악/무음 구간의 반복 도배 피해가 큰 쪽을 기본값으로. 일반 연속발화 일관성이
@@ -787,353 +816,6 @@ let detectedLanguage = null;
 // The run of the current file for the anonymous usage numbers: the device that really ran it, the audio length and when
 // the engine work began (after any model download). device stays null until an engine starts.
 let lastRun = { device: null, audioSec: 0, startedAt: 0 };
-
-// Windows는 이름만 준 실행 파일을 현재 폴더에서 먼저 찾는다. System32 사본이 있으면 절대 경로로 쓰고,
-// 없으면(구형 NVIDIA 드라이버의 NVSMI 폴더 등) 기존처럼 PATH 검색에 맡긴다.
-function windowsSystemBinary(name) {
-  if (process.platform !== 'win32') return name;
-  const candidate = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', `${name}.exe`);
-  return fs.existsSync(candidate) ? candidate : name;
-}
-
-// nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader -> what the app knows about the NVIDIA
-// cards, in nvidia-smi (PCI bus) order. Only NVIDIA cards are listed: AMD and Intel GPUs are reached through Vulkan.
-function parseNvidiaSmiGpus(raw) {
-  const lines = String(raw || '')
-    .trim()
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (!lines.length) return { available: false };
-  const parts = lines[0].split(',').map((s) => s.trim());
-  const computeCaps = lines.map((line) => parseFloat(line.split(',')[1]) || 0);
-  const computeCap = parseFloat(parts[1]) || 0;
-  // Any card that is Blackwell (Compute 12.x) makes the sync engine CPU-only unless one card is picked explicitly.
-  const syncUnsupported = computeCaps.map((cap) => cap >= SYNC_UNSUPPORTED_COMPUTE);
-  return {
-    available: true,
-    name: parts[0] || 'Unknown GPU',
-    computeCap,
-    cudaCompatible: computeCap >= CUDA12_MIN_COMPUTE,
-    gpus: lines.map((line) => line.split(',')[0].trim()),
-    computeCaps,
-    // Each card's own memory in MiB ("6144 MiB"); 0 when nvidia-smi did not report it.
-    memoryMiB: lines.map((line) => parseFloat(line.split(',')[2]) || 0),
-    syncUnsupported,
-    syncCpuOnly: syncUnsupported.some(Boolean),
-  };
-}
-
-// The NVIDIA cards' own memory in GB, summed over the cards CUDA_VISIBLE_DEVICES leaves visible (all when it is
-// unset), which is what llama.cpp's CUDA backend reports. It comes from the nvidia-smi call above: loading a GPU
-// backend into the main process only to read this number made the next child process start block the whole app
-// for about 5 s shortly after launch. null when it is unknown (no NVIDIA card, no memory column, or a selection
-// that is not plain card numbers); the caller then asks llama.cpp.
-function nvidiaVramGB(info = getGpuInfo(), selection = process.env.CUDA_VISIBLE_DEVICES) {
-  const memoryMiB = info.memoryMiB || [];
-  if (!info.available || !memoryMiB.length || memoryMiB.some((mib) => !(mib > 0))) return null;
-  const visible =
-    selection === undefined ? memoryMiB.map((_mib, index) => String(index)) : selection.split(',').map((s) => s.trim());
-  if (!visible.length || visible.some((index) => !/^\d+$/.test(index) || Number(index) >= memoryMiB.length)) {
-    return null;
-  }
-  return [...new Set(visible)].reduce((sum, index) => sum + memoryMiB[Number(index)], 0) / 1024;
-}
-
-// The free memory of the same visible NVIDIA cards right now, in GB (other programs and the desktop already
-// subtracted): what a model loaded now can actually use; local translation caps itself to it when it loads.
-// Asynchronous so the main process never waits on nvidia-smi. null when unknown.
-function nvidiaFreeVramGB(selection = process.env.CUDA_VISIBLE_DEVICES) {
-  return new Promise((resolve) => {
-    if (!getGpuInfo().available) return resolve(null);
-    execFile(
-      windowsSystemBinary('nvidia-smi'),
-      ['--query-gpu=memory.free', '--format=csv,noheader,nounits'],
-      { encoding: 'utf8', windowsHide: true, timeout: 3000 },
-      (error, stdout) => {
-        if (error) return resolve(null);
-        const freeMiB = String(stdout).trim().split(/\r?\n/).map(Number);
-        const visible =
-          selection === undefined
-            ? freeMiB.map((_mib, index) => String(index))
-            : selection.split(',').map((s) => s.trim());
-        if (
-          !freeMiB.length ||
-          freeMiB.some((mib) => !(mib >= 0)) ||
-          !visible.length ||
-          visible.some((index) => !/^\d+$/.test(index) || Number(index) >= freeMiB.length)
-        )
-          return resolve(null);
-        resolve([...new Set(visible)].reduce((sum, index) => sum + freeMiB[Number(index)], 0) / 1024);
-      }
-    );
-  });
-}
-
-function getGpuInfo() {
-  if (_gpuInfoCache !== null) return _gpuInfoCache;
-  try {
-    const raw = execFileSync(
-      windowsSystemBinary('nvidia-smi'),
-      ['--query-gpu=name,compute_cap,memory.total', '--format=csv,noheader'],
-      {
-        encoding: 'utf8',
-        windowsHide: true,
-        timeout: 3000,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }
-    ).trim();
-    _gpuInfoCache = parseNvidiaSmiGpus(raw);
-    if (_gpuInfoCache.available) {
-      console.log(
-        `[GPU Info] ${_gpuInfoCache.name}, Compute Capability: ${_gpuInfoCache.computeCap}, CUDA 12 compatible: ${_gpuInfoCache.cudaCompatible}, GPUs: ${_gpuInfoCache.gpus.length}`
-      );
-    }
-  } catch {
-    try {
-      // 상세 쿼리 실패 시 nvidia-smi -L로 GPU 존재만 확인
-      // compute_cap을 알 수 없으므로 안전하게 CPU 사용 (구형 GPU에서 CUDA 12 크래시 방지)
-      execFileSync(windowsSystemBinary('nvidia-smi'), ['-L'], { stdio: 'ignore', timeout: 2000, windowsHide: true });
-      _gpuInfoCache = { available: true, name: 'Unknown NVIDIA GPU', computeCap: 0, cudaCompatible: false };
-    } catch {
-      _gpuInfoCache = { available: false };
-    }
-  }
-  return _gpuInfoCache;
-}
-
-function isCudaAvailable() {
-  const info = getGpuInfo();
-  return info.available && info.cudaCompatible;
-}
-
-// An NVIDIA GPU is present (any compute capability): reason enough to fetch the CUDA pack.
-function hasNvidiaGpu() {
-  return !!getGpuInfo().available;
-}
-
-// CUDA needs the NVIDIA GPU and the CUDA pack (not in the Windows zip; downloaded on first start).
-function isCudaRuntimeReady() {
-  return isCudaAvailable() && cudaPack.isActive();
-}
-
-// whisper.cpp 1.9.6 loads the Vulkan backend only when a model is about to be loaded, so `--version` no longer lists
-// the devices (1.9.1 did). The probe asks for a model that is not one, the exe itself: the backends are loaded, the
-// devices are listed, and the run ends at once with exit code 3. 1.9.1 answers the same way.
-const vulkanProbeArgs = (cliPath) => ['-m', cliPath, '-f', cliPath];
-const VULKAN_DEVICES_FOUND = /ggml_vulkan: Found [1-9]\d* Vulkan devices/;
-// An exit code above 255 is a crash (0xC0000005 and the like), also when the device list was already printed.
-const vulkanProbeFound = (status, output) => status <= 255 && VULKAN_DEVICES_FOUND.test(output);
-// The engines use the first Vulkan device, and ggml lists an integrated GPU too ("ggml_vulkan: 0 = ... | uma: 1 |"):
-// on a PC with both kinds, the index of the first discrete GPU (uma: 0). Null for one kind only or no list (no -dev).
-function vulkanDiscreteDevice(output) {
-  const devices = [...String(output || '').matchAll(/ggml_vulkan: (\d+) = [^\n]*?\| uma: ([01]) \|/g)];
-  if (!devices.some((m) => m[2] === '1')) return null;
-  const discrete = devices.find((m) => m[2] === '0');
-  return discrete ? Number(discrete[1]) : null;
-}
-
-function isVulkanAvailable(basePath) {
-  if (_vulkanAvailableCache !== null) return _vulkanAvailableCache;
-  const vulkanDir = path.join(basePath, 'whisper-cpp', 'vulkan');
-  const cliPath = path.join(vulkanDir, WHISPER_CLI_NAME);
-  if (!fs.existsSync(cliPath)) return (_vulkanAvailableCache = false);
-
-  try {
-    // 포터블 ZIP 첫 실행에서 백신이 미서명 exe를 실시간 스캔하면 probe가 쉽게 느려진다.
-    // 한 번의 타임아웃을 "Vulkan 없음"으로 캐시해 버리면 재시작 전까지 GPU 가속이
-    // 영영 꺼진다. 그래서 여유를 두고, 확답을 못 받았을 때는 캐시하지 않는다.
-    // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- fixed bundled CLI path
-    const probe = spawnSync(cliPath, vulkanProbeArgs(cliPath), {
-      cwd: vulkanDir,
-      encoding: 'utf8',
-      timeout: 20000,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    if (probe.status === null || probe.error) {
-      console.warn(`[Vulkan] probe inconclusive (${probe.error?.code || 'timeout'}); will retry later`);
-      return false;
-    }
-    const output = `${probe.stdout || ''}\n${probe.stderr || ''}`;
-    _vulkanAvailableCache = vulkanProbeFound(probe.status, output);
-    _vulkanDevice = vulkanDiscreteDevice(output);
-  } catch {
-    return false;
-  }
-  return _vulkanAvailableCache;
-}
-
-// The same two probes without stopping the main process: the window's first GPU question waits for these, and the
-// synchronous getters above then answer from the cache. A probe that gives no answer (a virus scanner holding the
-// exe) is not asked again for a minute here; a job still asks on its own, as before.
-let _gpuInfoWarm = null;
-let _vulkanWarm = null;
-let _vulkanAskAgainAt = 0;
-function warmGpuInfo() {
-  if (_gpuInfoCache !== null) return Promise.resolve();
-  const smi = windowsSystemBinary('nvidia-smi');
-  _gpuInfoWarm ||= execFileAsync(smi, ['--query-gpu=name,compute_cap,memory.total', '--format=csv,noheader'], {
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: 3000,
-  })
-    .then(({ stdout }) => parseNvidiaSmiGpus(stdout.trim()))
-    .catch(() =>
-      // The detailed query failed: nvidia-smi -L only says whether a card is there. Its compute capability is
-      // unknown, so CUDA stays off (an old card crashes with CUDA 12).
-      execFileAsync(smi, ['-L'], { timeout: 2000, windowsHide: true }).then(
-        () => ({ available: true, name: 'Unknown NVIDIA GPU', computeCap: 0, cudaCompatible: false }),
-        () => ({ available: false })
-      )
-    )
-    .then((info) => {
-      if (_gpuInfoCache === null) _gpuInfoCache = info;
-      _gpuInfoWarm = null;
-    });
-  return _gpuInfoWarm;
-}
-function warmVulkan(basePath) {
-  if (_vulkanAvailableCache !== null || Date.now() < _vulkanAskAgainAt) return Promise.resolve();
-  const vulkanDir = path.join(basePath, 'whisper-cpp', 'vulkan');
-  const cliPath = path.join(vulkanDir, WHISPER_CLI_NAME);
-  if (!fs.existsSync(cliPath)) {
-    _vulkanAvailableCache = false;
-    return Promise.resolve();
-  }
-  // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- fixed bundled CLI path
-  _vulkanWarm ||= execFileAsync(cliPath, vulkanProbeArgs(cliPath), {
-    cwd: vulkanDir,
-    encoding: 'utf8',
-    timeout: 20000,
-    windowsHide: true,
-  })
-    .then(
-      ({ stdout, stderr }) => {
-        _vulkanDevice = vulkanDiscreteDevice(`${stdout}\n${stderr}`);
-        return vulkanProbeFound(0, `${stdout}\n${stderr}`);
-      },
-      (error) => {
-        // A numeric exit code is an answer (the probe ends with 3); a timeout or a blocked start is not.
-        if (typeof error.code === 'number') {
-          _vulkanDevice = vulkanDiscreteDevice(`${error.stdout}\n${error.stderr}`);
-          return vulkanProbeFound(error.code, `${error.stdout}\n${error.stderr}`);
-        }
-        _vulkanAskAgainAt = Date.now() + 60000;
-        console.warn(`[Vulkan] probe inconclusive (${error.code || 'timeout'}); will retry later`);
-        return null;
-      }
-    )
-    .then((found) => {
-      if (found !== null && _vulkanAvailableCache === null) _vulkanAvailableCache = found;
-      _vulkanWarm = null;
-    });
-  return _vulkanWarm;
-}
-function warmGpuProbes() {
-  const basePath = app.isPackaged ? process.resourcesPath : SOURCE_ROOT;
-  return Promise.all([warmGpuInfo(), warmVulkan(basePath)]);
-}
-
-// ===== CUDA Library Path Helper (Linux LD_LIBRARY_PATH) =====
-// On Linux, CUDA-built whisper-cli needs LD_LIBRARY_PATH to find .so files.
-// Electron apps launched from desktop may not inherit shell env vars.
-let _cudaLibPathCache = null;
-
-function getCudaLibraryPaths() {
-  if (_cudaLibPathCache !== null) return _cudaLibPathCache;
-  if (process.platform === 'win32') {
-    _cudaLibPathCache = [];
-    return [];
-  }
-
-  const found = [];
-  const candidates = [
-    '/usr/local/cuda/lib64',
-    '/usr/local/cuda/lib',
-    '/usr/lib/wsl/lib', // WSL2 CUDA library path
-    '/usr/lib/x86_64-linux-gnu',
-    '/usr/lib64',
-  ];
-
-  // Detect versioned CUDA installations (e.g. /usr/local/cuda-13.2/lib64)
-  try {
-    const localDirs = fs.readdirSync('/usr/local');
-    for (const dir of localDirs) {
-      if (dir.startsWith('cuda-')) {
-        candidates.push(`/usr/local/${dir}/lib64`);
-        candidates.push(`/usr/local/${dir}/lib`);
-      }
-    }
-  } catch (_e) {
-    /* ignore */
-  }
-
-  for (const p of candidates) {
-    try {
-      if (fs.existsSync(p)) found.push(p);
-    } catch (_e) {
-      /* ignore */
-    }
-  }
-
-  _cudaLibPathCache = found;
-  if (found.length > 0) {
-    console.log('[CUDA Libs] Found library paths:', found.join(', '));
-  }
-  return found;
-}
-
-function getWhisperSpawnEnv(device, whisperDir) {
-  // On Windows, no env override needed
-  if (process.platform === 'win32') return undefined;
-
-  const cudaPaths = device === 'cuda' ? getCudaLibraryPaths() : [];
-  const allPaths = [];
-
-  // Always include whisper-cpp dir itself (for libwhisper.so/dylib, libggml*.so/dylib)
-  if (whisperDir) allPaths.push(whisperDir);
-  allPaths.push(...cudaPaths);
-
-  // Linux: LD_LIBRARY_PATH, macOS: DYLD_LIBRARY_PATH
-  const isMac = process.platform === 'darwin';
-  const envVar = isMac ? 'DYLD_LIBRARY_PATH' : 'LD_LIBRARY_PATH';
-  const existingPath = process.env[envVar] || '';
-  allPaths.push(...existingPath.split(':').filter(Boolean));
-
-  // Deduplicate
-  const uniquePaths = [...new Set(allPaths)];
-  if (uniquePaths.length === 0) return undefined;
-
-  const newPath = uniquePaths.join(':');
-  console.log(`[Spawn Env] ${envVar}:`, newPath);
-  return { ...process.env, [envVar]: newPath };
-}
-
-// 'cuda:N'을 고르면 앱과 자식 프로세스(whisper-cli, faster-whisper)가 N번 GPU만 보게 한다.
-// 지정이 없으면 llama.cpp(로컬 번역)가 모든 GPU에 모델을 나눠 올린다.
-// 로컬 번역은 앱 안에서 CUDA를 한 번만 초기화하므로, 번역 모델을 이미 올린 뒤 바꾸면 재시작해야 반영된다.
-const ORIGINAL_CUDA_VISIBLE_DEVICES = process.env.CUDA_VISIBLE_DEVICES;
-function applyGpuSelection(device) {
-  const index = /^cuda:(\d+)$/.exec(device || '')?.[1];
-  if (index !== undefined && Number(index) < (getGpuInfo().gpus?.length || 0)) {
-    process.env.CUDA_DEVICE_ORDER = 'PCI_BUS_ID'; // nvidia-smi 번호와 일치시킨다
-    process.env.CUDA_VISIBLE_DEVICES = index;
-  } else if (ORIGINAL_CUDA_VISIBLE_DEVICES === undefined) {
-    delete process.env.CUDA_VISIBLE_DEVICES;
-  } else {
-    process.env.CUDA_VISIBLE_DEVICES = ORIGINAL_CUDA_VISIBLE_DEVICES;
-  }
-}
-
-function resolveDevice(requestedDevice, basePath) {
-  const req = (requestedDevice || 'auto').toLowerCase().replace(/^cuda:\d+$/, 'cuda');
-  if (req === 'cpu') return 'cpu';
-  if (req === 'vulkan') return isVulkanAvailable(basePath) ? 'vulkan' : 'cpu';
-  if (req !== 'auto' && req !== 'cuda' && req !== 'gpu') return 'cpu';
-  if (isCudaRuntimeReady()) return 'cuda';
-  return isVulkanAvailable(basePath) ? 'vulkan' : 'cpu';
-}
 
 // Enhanced memory/GPU cleanup across files (파일 간 메모리/GPU 정리)
 // 앱이 spawn한 자식 프로세스 PID만 골라 종료한다 (이미지명 /IM 킬은 같은 이름의
@@ -1190,204 +872,6 @@ function forceMemoryCleanup(_device, isFileTransition = false) {
   });
 }
 
-// ===== Update Checker (업데이트 알림) =====
-let processTempDir = null; // Linux/macOS: the private temp folder of this process when userData is not ASCII
-function getSafeTempDir() {
-  // 1순위: 앱 실행 경로 내 temp (대부분 영어 경로)
-  const basePath = app.isPackaged ? path.dirname(process.execPath) : SOURCE_ROOT;
-  const appTemp = path.join(basePath, 'temp');
-
-  // ASCII 문자만 있는지 체크 (유니코드 없으면 안전)
-  // Not for a packaged Linux app: its folder is root-owned (/opt/Cueaxis) or a read-only AppImage mount, and a temp
-  // folder left there by a run as root exists but cannot be written.
-  if (/^[\x00-\x7F]*$/.test(appTemp) && !(app.isPackaged && process.platform === 'linux')) {
-    try {
-      fs.mkdirSync(appTemp, { recursive: true });
-      return appTemp;
-    } catch (e) {
-      console.warn('[Temp] Failed to create app temp dir, falling back:', e.message);
-    }
-  }
-
-  // Linux/macOS: never the shared /tmp/Cueaxis/temp, where another local user can create the folder first, read the
-  // audio and plant links. This user's userData/temp when ASCII, else one private (0700) folder per process.
-  if (process.platform !== 'win32') {
-    const userDataTemp = path.join(app.getPath('userData'), 'temp');
-    if (isAsciiPath(userDataTemp)) {
-      try {
-        fs.mkdirSync(userDataTemp, { recursive: true, mode: 0o700 });
-        return userDataTemp;
-      } catch (e) {
-        console.warn('[Temp] Failed to create userData temp dir, using a private one:', e.message);
-      }
-    }
-    processTempDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'Cueaxis-'));
-    return processTempDir;
-  }
-
-  // 2순위: 사용자별 ASCII 경로(Windows) 또는 OS temp
-  const asciiUserData = getAsciiUserDataDir();
-  let fallbackTemp = asciiUserData ? path.join(asciiUserData, 'temp') : path.join(os.tmpdir(), 'Cueaxis', 'temp');
-  try {
-    fs.mkdirSync(fallbackTemp, { recursive: true });
-  } catch (e) {
-    console.warn('[Temp] Failed to create fallback temp dir, using os.tmpdir:', e.message);
-    fallbackTemp = os.tmpdir();
-  }
-  return fallbackTemp;
-}
-
-// What the app itself writes into getSafeTempDir(): whisper_*.wav/.srt/.json, segment_*, input_* hard links and the
-// gapcheck_, missed_, fw_out_ and cohere_out_ folders.
-const OWN_TEMP_NAME = /^(whisper|segment|input|gapcheck|missed|fw_out|cohere_out)_/;
-const TEMP_SWEEP_AGE_MS = 24 * 60 * 60 * 1000;
-// Files being transcribed now (extractSingleFile): the sweep never runs during one.
-let extractionsRunning = 0;
-
-// At start: removes what a crash or forced exit left in the app's own temp folder (a hard link keeps a deleted video's
-// space in use). Only entries with the app's own names that are over a day old; never while a file is being
-// transcribed, never in os.tmpdir() itself (other programs' files) and never in a user folder. A hard link keeps the
-// video's old mtime, so the age counts from the newer of mtime and ctime (making the link changes ctime).
-async function sweepOldTempFiles(now = Date.now()) {
-  await prepareAsciiUserDataDir();
-  if (extractionsRunning) return 0;
-  const dir = getSafeTempDir();
-  if (path.resolve(dir) === path.resolve(os.tmpdir())) return 0;
-  let removed = 0;
-  for (const name of fs.readdirSync(dir)) {
-    if (!OWN_TEMP_NAME.test(name)) continue;
-    const full = path.join(dir, name);
-    try {
-      const stat = fs.lstatSync(full);
-      if (now - Math.max(stat.mtimeMs, stat.ctimeMs) < TEMP_SWEEP_AGE_MS) continue;
-      fs.rmSync(full, { recursive: true, force: true });
-      removed++;
-    } catch (error) {
-      console.warn(`[Temp] Could not remove ${name}: ${error.message}`);
-    }
-  }
-  if (removed) console.log(`[Temp] Removed ${removed} old temporary item(s) from ${dir}`);
-  return removed;
-}
-
-// 경로가 ASCII만 포함하는지 체크
-function isAsciiPath(filePath) {
-  return /^[\x00-\x7F]*$/.test(filePath);
-}
-
-// whisper.cpp-based tools read their arguments in the ANSI code page, so a non-ASCII path (an app unpacked under
-// C:\Users\홍길동\Desktop, a non-ASCII account's userData) cannot be opened (issue #22). The tool's working folder
-// usually shares that part with the file, so a path relative to it is ASCII. Another drive keeps the absolute path.
-function relativeArgPath(cwd, target) {
-  const relative = path.relative(cwd, target);
-  return relative && !path.isAbsolute(relative) && isAsciiPath(relative) ? relative : target;
-}
-
-// 비ASCII 계정(C:\Users\홍길동)의 userData 경로는 whisper-cli와 ffmpeg에 넘기면 깨진다(issue #22).
-// 예전 폴백인 C:\Users\Public 아래 새 폴더는 INTERACTIVE 사용자 모두에게 수정 권한이 상속된다.
-// 그래서 1) 같은 userData의 8.3 짧은 경로, 2) 소유자가 현재 사용자인지 확인하고 ACL을
-// 현재 사용자·SYSTEM·Administrators로 좁힌 Public 아래 사용자별 폴더 순으로 고른다.
-// 둘 다 안 되면 2.5.2까지 쓰던 공용 폴더가 이미 있을 때만 그대로 쓴다(그 버전보다 나빠지지 않게).
-// 찾은 경로는 userData에 저장해 다음 실행에서 cmd/PowerShell을 다시 돌리지 않는다.
-const LEGACY_PUBLIC_DIR = 'C:\\Users\\Public\\WhisperSubTranslate';
-const ASCII_DIR_SAVE_NAME = 'ascii-user-data-dir.json';
-// PowerShell은 -EncodedCommand(백신이 의심하는 형태) 대신 stdin으로 받는다. stdin 모드는 줄마다
-// 따로 실행돼 실패한 줄 다음도 계속되므로, 한 줄 try/catch로 묶어 ACL을 못 좁히면 경로를 내지 않는다.
-const RESTRICTED_PUBLIC_DIR_SCRIPT = `try { ${[
-  "$ErrorActionPreference = 'Stop'",
-  '$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User',
-  "$dir = Join-Path $env:PUBLIC ('Cueaxis-' + $sid.Value)",
-  'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
-  '$acl = Get-Acl -LiteralPath $dir',
-  'if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { exit 3 }',
-  '$acl.SetAccessRuleProtection($true, $false)',
-  'foreach ($rule in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) { [void]$acl.RemoveAccessRuleSpecific($rule) }',
-  "foreach ($id in @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) { $who = New-Object Security.Principal.SecurityIdentifier $id; $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $who, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')) }",
-  'Set-Acl -LiteralPath $dir -AclObject $acl',
-  '$dir',
-].join('; ')} } catch { exit 1 }\n`;
-
-function usableAsciiDir(dir) {
-  return dir && isAsciiPath(dir) && path.isAbsolute(dir) && fs.existsSync(dir) ? dir : null;
-}
-
-function runPathTool(file, args, input = '') {
-  return new Promise((resolve) => {
-    const child = execFile(
-      file,
-      [args],
-      {
-        env: { ...process.env, WST_DIR: app.getPath('userData') },
-        encoding: 'utf8',
-        windowsHide: true,
-        windowsVerbatimArguments: true,
-        timeout: 20000,
-      },
-      (error, stdout) => resolve(error ? '' : String(stdout).trim())
-    );
-    child.stdin?.end(input);
-  });
-}
-
-async function resolveAsciiUserDataDir() {
-  const userData = app.getPath('userData');
-  if (isAsciiPath(userData)) return userData;
-  const savePath = path.join(userData, ASCII_DIR_SAVE_NAME);
-  try {
-    const saved = JSON.parse(fs.readFileSync(savePath, 'utf8'));
-    if (saved.userData === userData && usableAsciiDir(saved.dir)) return saved.dir;
-  } catch (_e) {}
-  const systemRoot = process.env.SystemRoot || 'C:\\Windows';
-  // %WST_DIR%는 한 번만 확장되므로 경로 속 &, %, 괄호가 명령으로 해석되지 않는다.
-  const dir =
-    usableAsciiDir(await runPathTool(windowsSystemBinary('cmd'), '/d /s /c "for %I in ("%WST_DIR%") do @echo %~sI"')) ||
-    usableAsciiDir(
-      await runPathTool(
-        path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-        '-NoProfile -NonInteractive -Command -',
-        RESTRICTED_PUBLIC_DIR_SCRIPT
-      )
-    );
-  if (dir) {
-    try {
-      writeFileAtomic(savePath, JSON.stringify({ userData, dir }));
-    } catch (error) {
-      console.warn(`[Paths] Could not save ASCII user data dir: ${error.message}`);
-    }
-  }
-  return dir || usableAsciiDir(LEGACY_PUBLIC_DIR);
-}
-
-let _asciiUserDataDir;
-let _asciiUserDataDirPromise = null;
-// 모델 상태·다운로드·추출 진입점이 먼저 기다린다. main 스레드를 막지 않도록 비동기로 한 번만 찾는다.
-function prepareAsciiUserDataDir() {
-  if (process.platform !== 'win32') return Promise.resolve(null);
-  _asciiUserDataDirPromise ??= resolveAsciiUserDataDir().then((dir) => {
-    console.log(`[Paths] ASCII user data dir for native tools: ${dir || '(none)'}`);
-    return (_asciiUserDataDir = dir);
-  });
-  return _asciiUserDataDirPromise;
-}
-
-function getAsciiUserDataDir() {
-  if (_asciiUserDataDir !== undefined) return _asciiUserDataDir;
-  prepareAsciiUserDataDir();
-  // 아직 찾는 중이면 기다리지 않고 예전 공용 폴더(있을 때만)를 쓴다.
-  return usableAsciiDir(LEGACY_PUBLIC_DIR);
-}
-
-// ===== 경로 헬퍼 =====
-// 확장자가 없는 파일("movie")이 들어와도 원본을 절대 덮어쓰지 않도록
-// SRT/WAV 출력 경로는 항상 확장자를 붙여 만든다.
-function withoutExt(filePath) {
-  const ext = path.extname(filePath);
-  return ext ? filePath.slice(0, -ext.length) : filePath;
-}
-function srtOutputPathFor(filePath) {
-  return withoutExt(filePath) + '.srt';
-}
-
 // ===== 타임아웃 계산 =====
 // 기존 30분 고정이 CPU+large 모델처럼 실제로 오래 걸리는 작업을 무조건 죽이던 문제
 // 수정. 실제 미디어 길이 × 실시간 계수(GPU 4x, CPU 12x)로 스케일링하고
@@ -1398,20 +882,8 @@ function extractionTimeoutMs(durationSec, device) {
   return Math.min(6 * 60 * 60 * 1000, Math.max(30 * 60 * 1000, scaled));
 }
 
-// 부분/손상 SRT를 성공으로 오인하지 않도록: 파싱 가능한 큐 1개 이상 + 끝 개행.
-function isCompleteSrt(p) {
-  try {
-    const c = fs.readFileSync(p, 'utf-8');
-    if (!c.trim() || !c.endsWith('\n')) return false;
-    return parseSrtEntries(c).length > 0;
-  } catch (_) {
-    return false;
-  }
-}
-
 // ===== Long Audio Splitting (장시간 오디오 분할 처리) =====
 const SEGMENT_DURATION = 30 * 60; // 30분 (초)
-const OVERLAP_DURATION = 5; // 5초 오버랩 (경계 자막 누락 방지)
 // 30분 지점에서 말 중간을 자르면 whisper가 지어낸 줄을 낸다.
 // 30분 지점 앞뒤 이 범위에서 가장 조용한 곳을 다음 조각의 시작으로 삼는다.
 const CUT_SEARCH_SEC = 30;
@@ -1640,333 +1112,6 @@ async function splitAudioToSegments(wavPath, duration) {
 
   console.log(`[Split] Created ${segments.length} segments`);
   return segments;
-}
-
-function formatSrtTime(ms) {
-  const hours = Math.floor(ms / 3600000);
-  const mins = Math.floor((ms % 3600000) / 60000);
-  const secs = Math.floor((ms % 60000) / 1000);
-  const millis = ms % 1000;
-  return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')},${millis.toString().padStart(3, '0')}`;
-}
-
-// SRT 타임스탬프 조정 (오프셋 추가)
-function adjustSrtTimestamps(srtContent, offsetSeconds) {
-  if (offsetSeconds === 0) return srtContent;
-
-  const lines = srtContent.split('\n');
-  const result = [];
-
-  // SRT 타임스탬프 형식: 00:00:00,000 --> 00:00:00,000 (시는 1~3자리 허용: 100시간+ 파일 대응)
-  const timestampRegex = /(\d{1,3}):(\d{2}):(\d{2}),(\d{3}) --> (\d{1,3}):(\d{2}):(\d{2}),(\d{3})/;
-
-  for (const line of lines) {
-    const match = line.match(timestampRegex);
-    if (match) {
-      const startMs =
-        (parseInt(match[1]) * 3600 + parseInt(match[2]) * 60 + parseInt(match[3])) * 1000 + parseInt(match[4]);
-      const endMs =
-        (parseInt(match[5]) * 3600 + parseInt(match[6]) * 60 + parseInt(match[7])) * 1000 + parseInt(match[8]);
-
-      const newStartMs = startMs + Math.round(offsetSeconds * 1000);
-      const newEndMs = endMs + Math.round(offsetSeconds * 1000);
-
-      result.push(`${formatSrtTime(newStartMs)} --> ${formatSrtTime(newEndMs)}`);
-    } else {
-      result.push(line);
-    }
-  }
-
-  return result.join('\n');
-}
-
-// 여러 SRT 파일 합치기 (중복 제거 포함)
-// 오버랩 구간에서 같은 발화가 양쪽 세그먼트에 인식될 때, 워딩이 조금 달라도
-// (예: 앞 트림 차이, 마침표 유무) 중복으로 판정한다. 근거리 창(1500ms) 안에서
-// ① 완전 동일 ② substring 포함(기존) ③ bigram Dice ≥0.9 ④ 편집거리 비율 ≥0.85
-// 중 하나면 중복으로 본다. 실제로 다른 대사가 묻히지 않도록 ③④ 임계값은 보수적으로.
-function cueTextSimilarity(a, b, allowPartialSubstring = false) {
-  if (a === b) return 1;
-  const normalize = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  const na = normalize(a);
-  const nb = normalize(b);
-  if (!na || !nb) return 0;
-  // substring 포함: 짧은 쪽(4자 이상)이 긴 쪽의 연속 부분 문자열이면 중복 후보.
-  // allowPartialSubstring(잔재 큐 흡수)일 때만 길이 비율 게이트 없이 즉시 중복,
-  // 일반 큐는 70% 이상 비율일 때만 인정해 반복 발화("Thanks" vs
-  // "Thanks for watching")가 지워지지 않게 한다.
-  if (Math.min(na.length, nb.length) >= 4) {
-    const shorter = na.length < nb.length ? na : nb;
-    const longer = na.length < nb.length ? nb : na;
-    const ratio = Math.min(na.length, nb.length) / Math.max(na.length, nb.length);
-    if (longer.includes(shorter) && (allowPartialSubstring || ratio >= 0.7)) return 1;
-  }
-  // bigram Dice 계수
-  const bigrams = (s) => {
-    const set = new Set();
-    for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2));
-    return set;
-  };
-  const ga = bigrams(na);
-  const gb = bigrams(nb);
-  let inter = 0;
-  for (const g of ga) if (gb.has(g)) inter++;
-  const dice = (2 * inter) / (ga.size + gb.size || 1);
-  if (dice >= 0.9) return dice;
-  // Levenshtein 편집거리 비율 (문자열이 짧을수록 유의미, 64자 이하에서만 계산)
-  if (na.length <= 64 && nb.length <= 64) {
-    const dp = Array.from({ length: na.length + 1 }, (_, i) => [i, ...Array(nb.length).fill(0)]);
-    for (let j = 0; j <= nb.length; j++) dp[0][j] = j;
-    for (let i = 1; i <= na.length; i++) {
-      for (let j = 1; j <= nb.length; j++) {
-        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (na[i - 1] === nb[j - 1] ? 0 : 1));
-      }
-    }
-    const dist = dp[na.length][nb.length];
-    const lev = 1 - dist / Math.max(na.length, nb.length);
-    if (lev >= 0.85) return lev;
-  }
-  return 0;
-}
-
-// A cut often truncates one of the two passes over the overlap, so of two duplicates across a cut the longer wording
-// is kept, with its own times. Which lines survive is decided in mergeSrtFiles and does not change here: a dropped
-// duplicate only takes the place of the nearest kept cue it duplicates (another piece, start within 1.5 s; the nearest,
-// not the first match, so that an earlier similar line stays), and only when that loses or repeats nothing:
-//  - a kept cue that ended before the audio of the duplicate's piece began is an earlier line, which only its own
-//    piece heard;
-//  - when the kept cue's piece has another cue inside the duplicate's time, that piece split the same words over two
-//    cues and already has them all.
-//  - wording that is longer because it says the kept line more than once is a recognition loop, not the whole line.
-function keepLongerWordingAcrossCut(keptEntries, droppedDuplicates, startTimes) {
-  const wording = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '');
-  for (const dropped of droppedDuplicates) {
-    let nearest = -1;
-    let nearestGapMs = 1500;
-    keptEntries.forEach((kept, j) => {
-      const gapMs = Math.abs(kept.startMs - dropped.startMs);
-      if (kept.chunk === dropped.chunk || gapMs >= nearestGapMs) return;
-      if (kept.endMs <= startTimes[dropped.chunk] * 1000) return;
-      if (cueTextSimilarity(dropped.text.trim(), kept.text.trim()) < 0.85) return;
-      nearest = j;
-      nearestGapMs = gapMs;
-    });
-    if (nearest < 0) continue;
-    const kept = keptEntries[nearest];
-    const longer = wording(dropped.text);
-    const shorter = wording(kept.text);
-    if (longer.length <= shorter.length || (shorter && longer.split(shorter).length > 2)) continue;
-    const splitInKeptPiece = keptEntries.some(
-      (other) =>
-        other !== kept &&
-        other.chunk === kept.chunk &&
-        other.startMs >= dropped.startMs &&
-        other.startMs < dropped.endMs
-    );
-    if (!splitInKeptPiece) keptEntries[nearest] = dropped;
-  }
-}
-
-// A cue that the cut clamp in mergeSrtFiles leaves with under this many ms is dropped instead of kept as a 1 ms cue.
-const MIN_CLAMPED_CUE_MS = 100;
-function mergeSrtFiles(srtContents, startTimes) {
-  const allEntries = [];
-
-  // 세그먼트 경계 시각(ms): 다음 세그먼트 시작 = 이전 세그먼트 끝(오버랩 포함) 근처.
-  // 고유사도(≥0.98) 중복의 창 확대는 이 경계 인접 구간에만 적용한다 — 미드-세그먼트의
-  // 반복 발화('Okay.'/'Okay' 등 1.5~5초 간격)가 지워지지 않게 하려는 것이다(F1).
-  const boundaryMs = startTimes.slice(1).map((t) => t * 1000);
-  const nearSegmentBoundary = (ms) => boundaryMs.some((b) => Math.abs(ms - b) <= OVERLAP_DURATION * 1000);
-
-  for (let i = 0; i < srtContents.length; i++) {
-    const content = srtContents[i];
-    const offsetSeconds = startTimes[i];
-    const adjustedContent = adjustSrtTimestamps(content, offsetSeconds);
-
-    // SRT 엔트리 파싱
-    const entries = parseSrtEntries(adjustedContent);
-    allEntries.push(...entries.map((e) => ({ ...e, chunk: i })));
-  }
-
-  // 시작 시간 기준 정렬
-  allEntries.sort((a, b) => a.startMs - b.startMs);
-
-  // 중복 제거 (오버랩 구간에서 같은 자막이 양쪽 세그먼트에 중복 인식됨)
-  // 시간 + 텍스트 유사도 모두 확인하여 실제 다른 대사는 보존
-  const uniqueEntries = [];
-  const droppedCutDuplicates = [];
-  for (const entry of allEntries) {
-    const a = entry.text.trim();
-    let duplicate = false;
-    for (let j = 0; j < uniqueEntries.length; j++) {
-      const existing = uniqueEntries[j];
-      const b = existing.text.trim();
-      if (!a || !b) continue;
-      // 텍스트가 완전히 같거나 유사도가 매우 높은(≥0.98) 중복만 오버랩 창
-      // (OVERLAP_DURATION=5초)까지 확대해 흡수한다. 경계에서 같은 자막이
-      // 양쪽 세그먼트에 중복 인식되면 1.5초를 넘겨 떨어질 수 있기 때문(P1-4).
-      // 단, 창 확대는 세그먼트 경계 인접 구간에만 적용한다. 유사도가 낮은 건
-      // (반복 발화 "Thanks" vs "Thanks for watching")은 기존 1500ms 창을 유지해
-      // 실제 다른 대사를 보존한다.
-      const sim = cueTextSimilarity(a, b);
-      const atBoundary = nearSegmentBoundary(existing.startMs) || nearSegmentBoundary(entry.startMs);
-      const windowMs = atBoundary && sim >= 0.98 ? OVERLAP_DURATION * 1000 : 1500;
-      if (Math.abs(existing.startMs - entry.startMs) >= windowMs) continue;
-      // 1ms짜리 초단시간 큐가 오버랩 창 안에 겹치면 중복으로 흡수 (머지 경계 잔재 제거)
-      const durMs = entry.endMs ? entry.endMs - entry.startMs : 0;
-      const existingDurMs = existing.endMs ? existing.endMs - existing.startMs : 0;
-      // 잔재 큐(5ms 이하)는 survivor가 될 수 없다 (MED-5):
-      //  - 기존 큐가 잔재면 더 긴 entry로 교체해 잔재를 버린다.
-      //  - entry가 잔재면 기존 큐에 흡수되어 버려진다.
-      // 일반 큐끼리는 비율 게이트가 있는 유사도(≥0.85)만 적용해 반복 발화가
-      // 지워지지 않게 한다.
-      if (existingDurMs <= 5) {
-        if (cueTextSimilarity(a, b, true) > 0) {
-          if (durMs > existingDurMs) uniqueEntries[j] = entry;
-          duplicate = true;
-          break;
-        }
-        continue;
-      }
-      if (durMs <= 5) {
-        if (cueTextSimilarity(a, b, true) > 0) {
-          duplicate = true;
-          break;
-        }
-        continue;
-      }
-      // 같은 조각 안의 비슷한 큐는 오버랩 중복이 아니라 반복 발화다. 30분 미만 파일처럼 그대로 둔다
-      // (VAD 스냅이 시작을 늦춰 2.2초 간격이 1.3초가 되면서 실제 대사가 지워졌었다).
-      if (sim >= 0.85 && existing.chunk !== entry.chunk) {
-        duplicate = true;
-        droppedCutDuplicates.push(entry);
-        break;
-      }
-    }
-    if (!duplicate) {
-      uniqueEntries.push(entry);
-    }
-  }
-
-  keepLongerWordingAcrossCut(uniqueEntries, droppedCutDuplicates, startTimes);
-
-  // 조각 경계에서 앞 큐의 끝이 뒤 큐의 시작을 넘지 않게 한다. 조각의 음성은 다음 조각 시작 + 오버랩(5초)에서 끝나므로 그 뒤로도 못 간다.
-  // (30:10.65에서 시작한 큐가 whisper 타임스탬프 때문에 30:15.20까지 늘어나 30:13.14의 다음 조각 큐와 겹쳤다.)
-  // 같은 조각 안의 큐는 건드리지 않는다.
-  // A cue left with under MIN_CLAMPED_CUE_MS is dropped, not shortened to 1 ms: it starts where a cue of the next piece
-  // starts or where the audio of its own piece ends, and the next piece transcribed that part of the overlap too.
-  // A cue the clamp does not shorten is never dropped, however short, and `end === next.start` is not an overlap.
-  // The pair can also come the other way round: the next piece's cue starts just before the earlier piece's cue and
-  // runs to its end or beyond (the earlier piece heard the line cut short). The earlier piece's cue goes then.
-  const setEndMs = (entry, endMs) => {
-    entry.endMs = endMs;
-    entry.timestamp = `${formatSrtTime(entry.startMs)} --> ${formatSrtTime(endMs)}`;
-  };
-  // 잔재 큐를 다음 조각의 큐로 바꿔 넣으면 순서가 어긋날 수 있다. 자르기 전에 시작순(같으면 그대로)으로 되돌린다.
-  uniqueEntries.sort((x, y) => x.startMs - y.startMs);
-  // Walked from the last cue so that the cue before a dropped one is checked against the cue that follows it now.
-  const mergedEntries = [];
-  for (let i = uniqueEntries.length - 1; i >= 0; i--) {
-    const entry = uniqueEntries[i];
-    let next = mergedEntries[mergedEntries.length - 1];
-    while (
-      next &&
-      next.chunk < entry.chunk &&
-      next.startMs - entry.startMs < MIN_CLAMPED_CUE_MS &&
-      entry.endMs > next.startMs &&
-      entry.endMs >= next.endMs
-    ) {
-      mergedEntries.pop();
-      next = mergedEntries[mergedEntries.length - 1];
-    }
-    let limitMs =
-      entry.chunk + 1 < startTimes.length
-        ? Math.round((startTimes[entry.chunk + 1] + OVERLAP_DURATION) * 1000)
-        : Infinity;
-    if (next && next.chunk !== entry.chunk) limitMs = Math.min(limitMs, next.startMs);
-    if (entry.endMs > limitMs) {
-      if (limitMs - entry.startMs < MIN_CLAMPED_CUE_MS) continue;
-      setEndMs(entry, limitMs);
-    }
-    mergedEntries.push(entry);
-  }
-  mergedEntries.reverse();
-
-  // SRT 형식으로 재생성
-  let result = '';
-  for (let i = 0; i < mergedEntries.length; i++) {
-    const entry = mergedEntries[i];
-    result += `${i + 1}\n`;
-    result += `${entry.timestamp}\n`;
-    result += `${entry.text}\n\n`;
-  }
-
-  return result.trim();
-}
-
-// 다시 받아쓴 큐(recovered: skippedSpeechChecker 결과)를 SRT에 시간순으로 끼워 번호를 다시 매긴다. 원래 큐는 바꾸지 않는다.
-// 1.5초 안에서 시작하는 원래 큐와 글이 같으면(mergeSrtFiles의 중복 기준) 버리고, 앞 큐 끝과 다음 큐 시작 사이에 들어가게 자른다.
-// A recovered cue left with under MIN_RECOVERED_CUE_MS (or under its own length if shorter) is dropped: it lies inside
-// an existing cue and would otherwise become a 1 ms cue at that cue's end.
-const MIN_RECOVERED_CUE_MS = 300;
-function insertRecoveredCues(srtContent, recovered) {
-  const original = parseSrtEntries(srtContent);
-  const fresh = recovered.filter(
-    (cue) =>
-      !original.some(
-        (o) => Math.abs(o.startMs - cue.startMs) < 1500 && cueTextSimilarity(o.text.trim(), cue.text.trim()) >= 0.85
-      )
-  );
-  const cues = [...original, ...fresh].sort((a, b) => a.startMs - b.startMs);
-  let prevEndMs = 0;
-  const blocks = [];
-  cues.forEach((cue, i) => {
-    let timestamp = cue.timestamp;
-    let endMs = cue.endMs;
-    if (!timestamp) {
-      const startMs = Math.max(cue.startMs, prevEndMs);
-      const roomMs = Math.min(cue.endMs, cues[i + 1] ? cues[i + 1].startMs : Infinity) - startMs;
-      if (roomMs < Math.min(MIN_RECOVERED_CUE_MS, cue.endMs - cue.startMs)) return;
-      endMs = Math.max(startMs + 1, startMs + roomMs);
-      timestamp = `${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}`;
-    }
-    prevEndMs = endMs;
-    blocks.push(`${blocks.length + 1}\n${timestamp}\n${cue.text}\n`);
-  });
-  return blocks.join('\n');
-}
-
-// SRT 엔트리 파싱 헬퍼
-function parseSrtEntries(srtContent) {
-  const entries = [];
-  const normalized = srtContent.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const blocks = normalized.trim().split(/\n\n+/);
-
-  for (const block of blocks) {
-    const lines = block.split('\n');
-    if (lines.length >= 3) {
-      const timestampLine = lines[1];
-      const timestampRegex = /(\d{1,3}):(\d{2}):(\d{2}),(\d{3}) --> (\d{1,3}):(\d{2}):(\d{2}),(\d{3})/;
-      const match = timestampLine.match(timestampRegex);
-
-      if (match) {
-        const startMs =
-          (parseInt(match[1]) * 3600 + parseInt(match[2]) * 60 + parseInt(match[3])) * 1000 + parseInt(match[4]);
-        const endMs =
-          (parseInt(match[5]) * 3600 + parseInt(match[6]) * 60 + parseInt(match[7])) * 1000 + parseInt(match[8]);
-        const text = lines.slice(2).join('\n');
-
-        entries.push({
-          startMs,
-          endMs,
-          timestamp: timestampLine,
-          text,
-        });
-      }
-    }
-  }
-
-  return entries;
 }
 
 // 단일 세그먼트 처리 (분할 처리용, 긴 무음 확인 클립도 이것으로 받아쓴다)
@@ -2634,7 +1779,7 @@ function getWhisperCppSettings(device) {
       ...baseSettings,
       '-t',
       Math.min(cpuCores, 4).toString(), // 스레드 수
-      ...(device === 'vulkan' && _vulkanDevice !== null ? ['-dev', String(_vulkanDevice)] : []),
+      ...(device === 'vulkan' && vulkanState().device !== null ? ['-dev', String(vulkanState().device)] : []),
     ];
   } else {
     // CPU 설정
@@ -3899,7 +3044,7 @@ function buildCrispArgs(model, wavPath, outBase, language, useGpu, cwd) {
     '-t',
     threads,
     ...(useGpu ? ['--gpu-backend', 'vulkan'] : ['-ng']),
-    ...(useGpu && _vulkanDevice !== null ? ['-dev', String(_vulkanDevice)] : []),
+    ...(useGpu && vulkanState().device !== null ? ['-dev', String(vulkanState().device)] : []),
     // No VAD: the engine cuts the audio into 30 s pieces with 3 s overlap itself. The Whisper VAD settings dropped
     // quiet speech this model hears, and the model does not invent text on music or noise the way Whisper does.
     // A piece is written in one language: where two alternate, 30 s pieces lost 23 of 154 sentences and 10 s pieces 1.
@@ -3959,7 +3104,7 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
   const runOnce = (useGpu, sampleWav) =>
     new Promise((resolve, reject) => {
       // Auto also tries the GPU build on a PC without a usable GPU, where it runs on the CPU.
-      if (!sampleWav && useGpu && durationSec > 0 && _vulkanAvailableCache !== false)
+      if (!sampleWav && useGpu && durationSec > 0 && vulkanState().available !== false)
         startSpeakerRun(() => detectSpeakerTurnsInWav(wavPath, durationSec));
       const cwd = path.dirname(exePath);
       const args = buildCrispArgs(model, sampleWav || wavPath, outBase, lang, useGpu, cwd);
@@ -5166,7 +4311,7 @@ function getGpuStatus({ probe = true } = {}) {
   return {
     ...getGpuInfo(),
     nvidiaVramGB: nvidiaVramGB(),
-    vulkanAvailable: probe ? isVulkanAvailable(basePath) : _vulkanAvailableCache === true,
+    vulkanAvailable: probe ? isVulkanAvailable(basePath) : vulkanState().available === true,
     cudaReady: isCudaRuntimeReady(),
     cudaPack: cudaPack.getStatus(),
     freeDiskGB: freeDiskGB(),
@@ -5223,7 +4368,7 @@ module.exports = {
   cancelDownloads: cancelActiveDownloads,
   cancelModelDownload,
   getStopGeneration,
-  killInstallProcesses: () => killTrackedChildProcesses(installProcessIds),
+  killInstallProcesses: () => [installProcessIds, probeProcessIds].forEach(killTrackedChildProcesses),
   cancelSpeakerDiarizationDownload,
   checkModelStatus,
   configureExtraction,
@@ -5267,7 +4412,7 @@ module.exports = {
   setMainWindow,
   srtOutputPathFor,
   stop,
-  sweepOldTempFiles,
+  sweepOldTempFiles: (now) => sweepOldTempFiles(() => extractionsRunning > 0, now),
   terminateCurrentProcess,
   translator,
 };

@@ -423,11 +423,19 @@ function readSources(paths) {
   return paths.map((file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
 }
 
+const SPEECH_MODULES = ['transcription', 'gpu-devices', 'native-paths', 'srt-cues'];
+const readSpeechSource = () => readSources(SPEECH_MODULES.map((name) => `src/main/services/${name}.js`));
+
+// Drops the speech service and the modules split from it that keep state or the electron stand-in.
+function dropTranscription() {
+  for (const name of SPEECH_MODULES) delete require.cache[require.resolve(`../src/main/services/${name}`)];
+}
+
 function readMainSource() {
   return readSources([
     'src/main/index.js',
     'src/main/window.js',
-    'src/main/services/transcription.js',
+    ...SPEECH_MODULES.map((name) => `src/main/services/${name}.js`),
     'src/main/ipc/transcription.js',
     'src/main/ipc/translation.js',
     'src/main/ipc/models.js',
@@ -968,7 +976,7 @@ async function runVulkanProbeReadsDeviceList() {
         setImmediate(() => callback(Object.assign(new Error('Command failed'), { code }), '', stderr));
         return { pid: 0, once() {} };
       };
-      delete require.cache[servicePath];
+      dropTranscription();
       const transcription = require(servicePath);
       await transcription.warmGpuProbes();
       assert.strictEqual(probes.length, 1);
@@ -982,7 +990,7 @@ async function runVulkanProbeReadsDeviceList() {
     require.cache[electronPath].exports = originalElectron;
     if (resourcesPath) Object.defineProperty(process, 'resourcesPath', resourcesPath);
     else delete process.resourcesPath;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -1423,7 +1431,7 @@ function runSyncPreflightOrdering() {
 function runWhisperDeviceRouting() {
   const source = readMainSource();
   const start = source.indexOf('function resolveDevice(');
-  const end = source.indexOf('// Enhanced memory/GPU cleanup', start);
+  const end = source.indexOf('\n}\n', start) + 3;
   assert.ok(start >= 0 && end > start, 'resolveDevice source must be present');
   const makeResolver = (cuda, vulkan) =>
     // pi-lens-ignore: no-global-eval-js, ast-grep:no-global-eval-js
@@ -2750,7 +2758,7 @@ async function runLongGapCheck() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-gap-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const {
       applyTokenTightTiming,
       longGapChecker: batchLongGapChecker,
@@ -3050,7 +3058,7 @@ async function runLongGapCheck() {
     console.log('[LongGapCheck] long-silence cues checked by clip, kept on failure/stop/limit (ok)');
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -3088,7 +3096,7 @@ async function runMissedSpeechCheck() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-missed-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const {
       applyTokenTightTiming,
       writeCompactWav,
@@ -3228,7 +3236,7 @@ async function runMissedSpeechCheck() {
     );
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -3270,7 +3278,7 @@ async function runSkippedSpeechCheck() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-skipped-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const {
       applyTokenTightTiming,
       skippedSpeechChecker: batchSkippedSpeechChecker,
@@ -3468,7 +3476,7 @@ async function runSkippedSpeechCheck() {
     );
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -3482,7 +3490,7 @@ function runMergeSrtFilesKeepsRepeatsWithinChunk() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-merge-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const { mergeSrtFiles } = require(servicePath);
     const cues = (srt) => srt.split(/\n\n+/).map((b) => b.split('\n').slice(1).join(' '));
     const chunk0 = [
@@ -3514,7 +3522,7 @@ function runMergeSrtFilesKeepsRepeatsWithinChunk() {
     console.log('[MergeSrtFiles] repeats inside a chunk kept, overlap duplicate across chunks removed (ok)');
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -3528,7 +3536,7 @@ function runRecoveredCueInsideCue() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-recovered-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const { insertRecoveredCues } = require(servicePath);
     const srt = [
       '1\n00:00:10,000 --> 00:00:20,000\nA long line',
@@ -3552,7 +3560,7 @@ function runRecoveredCueInsideCue() {
     console.log('[RecoveredCueInsideCue] a recovered line inside a cue is dropped, not a 1 ms cue (ok)');
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -3566,7 +3574,7 @@ function runMergeSrtFilesNoOverlapAcrossCut() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-merge-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const { mergeSrtFiles } = require(servicePath);
     const cues = (srt) => srt.split(/\n\n+/).map((b) => b.split('\n').slice(1).join(' '));
     const startTimes = [0, 1811.74];
@@ -3665,7 +3673,7 @@ function runMergeSrtFilesNoOverlapAcrossCut() {
     console.log('[MergeSrtFiles] no cue overlaps the next cue or runs past its piece across a cut (ok)');
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -3679,7 +3687,7 @@ function runMergeSrtFilesKeepsLongerWordingAcrossCut() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-merge-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const { mergeSrtFiles } = require(servicePath);
     const cues = (srt) => srt.split(/\n\n+/).map((b) => b.split('\n').slice(1).join(' '));
     const startTimes = [0, 1795];
@@ -3769,7 +3777,7 @@ function runMergeSrtFilesKeepsLongerWordingAcrossCut() {
     console.log('[MergeSrtFiles] of two duplicates across a cut the longer wording is kept, nearby lines stay (ok)');
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -3783,7 +3791,7 @@ function runSplitCutsAtQuietPoint() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-split-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const { mergeSrtFiles, quietestCutOffsetSec } = require(servicePath);
     // 10초 소리(16kHz): 3.0~4.0초은 작은 잡음, 7.0~7.3초은 완전 무음(더 조용하지만 0.5초보다 짧다).
     const pcm = Buffer.alloc(16000 * 10 * 2);
@@ -3802,7 +3810,7 @@ function runSplitCutsAtQuietPoint() {
     console.log('[SplitCut] segments start at the longest quiet stretch near the 30-min mark (ok)');
   } finally {
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4078,7 +4086,7 @@ async function runGgmlInstalledCheckHashes() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-ggml-installed-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     const target = path.join(transcription.getGgmlModelsDir(), 'ggml-tiny.bin');
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -4100,7 +4108,7 @@ async function runGgmlInstalledCheckHashes() {
   } finally {
     axios.defaults.adapter = originalAdapter;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4115,7 +4123,7 @@ async function runCancelOneModelDownload() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cancel-one-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     const started = new Set();
     axios.defaults.adapter = async (config) => {
@@ -4167,7 +4175,7 @@ async function runCancelOneModelDownload() {
   } finally {
     axios.defaults.adapter = originalAdapter;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4184,7 +4192,7 @@ async function runSharedModelDownload() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-shared-download-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     let requests = 0;
     axios.defaults.adapter = async (config) => {
@@ -4230,7 +4238,7 @@ async function runSharedModelDownload() {
   } finally {
     axios.defaults.adapter = originalAdapter;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4246,7 +4254,7 @@ async function runCancelOneModelOutsideNetwork() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cancel-phase-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     let onLog = () => {};
     transcription.setMainWindow({
@@ -4297,7 +4305,7 @@ async function runCancelOneModelOutsideNetwork() {
   } finally {
     axios.defaults.adapter = originalAdapter;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4335,7 +4343,7 @@ async function runCancelCohereDuringEngineExtraction() {
       setImmediate(() => callback(null, '', ''));
       return { once() {} };
     };
-    delete require.cache[servicePath];
+    dropTranscription();
     transcription = require(servicePath);
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
     assert.deepStrictEqual(await transcription.downloadModel('cohere-2'), { success: false, error: 'cancelled' });
@@ -4348,7 +4356,7 @@ async function runCancelCohereDuringEngineExtraction() {
     childProcess.execFile = originalExecFile;
     require.cache[downloaderPath].exports = downloader;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4415,7 +4423,7 @@ async function runCohereEngineIsReplaced() {
       setImmediate(() => callback(null, '', ''));
       return { once() {} };
     };
-    delete require.cache[servicePath];
+    dropTranscription();
     transcription = require(servicePath);
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
 
@@ -4458,7 +4466,7 @@ async function runCohereEngineIsReplaced() {
     childProcess.execFile = originalExecFile;
     require.cache[downloaderPath].exports = downloader;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4512,7 +4520,7 @@ async function runCohereProgressKeepsMoving() {
       sendToRenderer: (_channel, text) => log.push(text),
       sendExtractionProgress: (percent) => sent.push(percent),
       extractionTimeLeft: null,
-      _vulkanAvailableCache: true,
+      vulkanState: () => ({ available: true, device: null }),
       childProcessIds: new Set(),
       STDERR_TAIL_CHARS: 8192,
       userVisibleWhisperStderr: (text) => text,
@@ -4809,7 +4817,7 @@ async function runJobKeepsInstallExtraction() {
     };
     const killed = [];
     childProcess.execFileSync = (_file, args) => killed.push(args[args.indexOf('/PID') + 1]);
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
     const install = transcription.downloadModel('cohere-2');
@@ -4831,7 +4839,7 @@ async function runJobKeepsInstallExtraction() {
     childProcess.execFileSync = originalExecFileSync;
     require.cache[downloaderPath].exports = downloader;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -4918,7 +4926,7 @@ async function runSweepOldTempFiles() {
   try {
     const app = { getPath: () => path.join(root, 'userData'), isPackaged: false };
     require.cache[electronPath].exports = { app };
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     app.isPackaged = true; // the temp folder is then <app folder>/temp (userData/temp on Linux), inside this fixture
     process.execPath = path.join(root, 'app', 'cueaxis');
@@ -4959,7 +4967,7 @@ async function runSweepOldTempFiles() {
   } finally {
     process.execPath = originalExecPath;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -5067,10 +5075,10 @@ async function runExtractWaitsForStoppedJob() {
   }
 }
 
-// Runs one function of transcription.js in a sandbox with the given stubs. Module state the function reads
+// Runs one function of the speech service (transcription.js and the modules split from it) in a sandbox with the given stubs. Module state the function reads
 // (isUserStopped, detectedLanguage, ...) lives in the sandbox and is reached through the returned `state`.
 function sandboxMainFunction(name, stubs) {
-  const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
+  const source = readSpeechSource();
   const grab = (fn) => {
     const match = source.match(new RegExp(`\\n(?:async )?function ${fn}\\([^]*?\\n\\}`));
     assert.ok(match, `missing function ${fn}`);
@@ -5509,7 +5517,7 @@ function runToolPathArgsAreAscii() {
   const resources = 'C:\\Users\\홍길동\\Desktop\\Cueaxis\\resources';
   const cohereRoot = 'C:\\Users\\홍길동\\AppData\\Roaming\\Cueaxis\\models\\speech\\cohere';
   const cohereModel = win.join(cohereRoot, 'models', 'cohere-transcribe-2-q5_k.gguf');
-  const source = fs.readFileSync(path.join(__dirname, '../src/main/services/transcription.js'), 'utf8');
+  const source = readSpeechSource();
   const grab = (fn) => source.match(new RegExp(`\\nfunction ${fn}\\([^]*?\\n\\}`))[0];
   const context = vm.createContext({
     path: win,
@@ -5523,7 +5531,7 @@ function runToolPathArgsAreAscii() {
     getCohereModelPath: () => cohereModel,
   });
   vm.runInContext(
-    `let reduceRepetition = true;\nlet _vulkanDevice = null;\n${['isAsciiPath', 'relativeArgPath', 'getWhisperVadArgs', 'buildCrispArgs', 'vulkanDiscreteDevice'].map(grab).join('\n')}`,
+    `let reduceRepetition = true;\nlet _vulkanDevice = null;\nconst vulkanState = () => ({ device: _vulkanDevice });\n${['isAsciiPath', 'relativeArgPath', 'getWhisperVadArgs', 'buildCrispArgs', 'vulkanDiscreteDevice'].map(grab).join('\n')}`,
     context
   );
   const vadModel = win.join(resources, 'whisper-cpp', 'ggml-silero-v5.1.2.bin');
@@ -5567,7 +5575,10 @@ function runToolPathArgsAreAscii() {
   const devArgs = context.buildCrispArgs('cohere-2', 'C:\\T\\a.wav', 'C:\\T\\out', 'ja', true, crispCwd);
   assert.strictEqual(devArgs[devArgs.indexOf('-dev') + 1], '1');
   assert.ok(!context.buildCrispArgs('cohere-2', 'C:\\T\\a.wav', 'C:\\T\\out', 'ja', false, crispCwd).includes('-dev'));
-  assert.match(source, /device === 'vulkan' && _vulkanDevice !== null \? \['-dev', String\(_vulkanDevice\)\]/);
+  assert.match(
+    source,
+    /device === 'vulkan' && vulkanState\(\)\.device !== null \? \['-dev', String\(vulkanState\(\)\.device\)\]/
+  );
   // Every call site passes the working folder its tool is started in.
   assert.doesNotMatch(source, /getWhisperVadArgs\(\)/);
   assert.match(source, /vadArgs = getWhisperVadArgs\(whisperDir\)[\s\S]*?cwd: whisperDir,/);
@@ -5671,7 +5682,7 @@ async function runNonAsciiWindowsModelsDir() {
       });
       return { stdin: { end: (input) => (call.input = input) } };
     };
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
     try {
@@ -5744,7 +5755,7 @@ async function runNonAsciiWindowsModelsDir() {
     childProcess.execFileSync = originalExecFileSync;
     Object.defineProperty(process, 'platform', platform);
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -5772,7 +5783,7 @@ async function runLegacyPublicModelMigration() {
   const sent = [];
   let onSend = () => {};
   const launch = () => {
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     transcription.setMainWindow({
       isDestroyed: () => false,
@@ -5862,7 +5873,7 @@ async function runLegacyPublicModelMigration() {
     crypto.createHash = originalCreateHash;
     axios.defaults.adapter = originalAdapter;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -5880,7 +5891,7 @@ async function runVerifiedHashPersists() {
   const tinySha = 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21';
   let hashed = 0;
   const launch = () => {
-    delete require.cache[servicePath];
+    dropTranscription();
     return require(servicePath);
   };
   try {
@@ -5911,7 +5922,7 @@ async function runVerifiedHashPersists() {
   } finally {
     require.cache[downloaderPath].exports = { ...downloader, sha256File: originalSha };
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
@@ -5927,7 +5938,7 @@ async function runSyncModelInstalledCheckHashes() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-sync-installed-'));
   try {
     require.cache[electronPath].exports = { app: { getPath: () => root, isPackaged: false } };
-    delete require.cache[servicePath];
+    dropTranscription();
     const transcription = require(servicePath);
     const fwRoot = path.join(root, 'models', 'speech', 'sync');
     const exe = path.join(fwRoot, 'engine', 'Faster-Whisper-XXL', 'faster-whisper-xxl.exe');
@@ -5971,7 +5982,7 @@ async function runSyncModelInstalledCheckHashes() {
     Object.defineProperty(process, 'platform', platform);
     axios.defaults.adapter = originalAdapter;
     require.cache[electronPath].exports = originalElectron;
-    delete require.cache[servicePath];
+    dropTranscription();
     fs.rmSync(root, { recursive: true, force: true });
   }
 }

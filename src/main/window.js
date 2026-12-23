@@ -2,7 +2,7 @@ const path = require('path');
 const { fileURLToPath, pathToFileURL } = require('url');
 const { BrowserWindow, Menu, dialog, screen, shell } = require('electron');
 const C = require('../shared/ipc-channels');
-const { isAllowedExternalUrl } = require('./ipc/files');
+const { isAllowedExternalUrl } = require('./services/external-urls');
 const appUpdater = require('./services/app-updater');
 const errLogger = require('./services/error-logger');
 

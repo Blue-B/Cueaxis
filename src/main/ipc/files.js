@@ -4,35 +4,7 @@ const { spawn } = require('child_process');
 const { dialog, shell } = require('electron');
 const C = require('../../shared/ipc-channels');
 const { decodeSrtText } = require('../services/srt-cleanup');
-
-const ALLOWED_EXTERNAL_HOSTS = new Set([
-  'github.com',
-  'api.github.com',
-  'release-assets.githubusercontent.com',
-  'huggingface.co',
-  'platform.openai.com',
-  'openai.com',
-  'ai.google.dev',
-  'aistudio.google.com',
-  'deepl.com',
-  'www.deepl.com',
-  // The Claude key help text links to the Anthropic console.
-  'console.anthropic.com',
-]);
-
-function isAllowedExternalUrl(rawUrl) {
-  try {
-    const url = new URL(rawUrl);
-    if (url.protocol !== 'https:' || !ALLOWED_EXTERNAL_HOSTS.has(url.hostname.toLowerCase())) return false;
-    if (url.hostname.toLowerCase() === 'github.com') {
-      const pathname = url.pathname.replace(/\/$/, '');
-      if (!/^\/[\w.-]+\/[\w.-]+(\/[\w./+-]*)?$/.test(pathname) || pathname.split('/').includes('..')) return false;
-    }
-    return true;
-  } catch (_error) {
-    return false;
-  }
-}
+const { isAllowedExternalUrl } = require('../services/external-urls');
 
 function isSafeLocalPath(candidate) {
   return typeof candidate === 'string' && candidate.length > 0 && candidate.length < 4096 && !candidate.includes('\0');
@@ -178,7 +150,6 @@ function registerFileHandlers(ipcMain, getMainWindow) {
 }
 
 module.exports = {
-  isAllowedExternalUrl,
   isMediaPath,
   openMediaFile,
   openPathSafely,

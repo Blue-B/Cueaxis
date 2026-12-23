@@ -101,7 +101,7 @@ async function runSpeakerParallelTests() {
     service.filename = SERVICE;
     service.paths = module.paths;
     service._compile(
-      `${fs.readFileSync(SERVICE, 'utf8')}\nmodule.exports.testEval = (code, value) => eval(code);`,
+      `${fs.readFileSync(SERVICE, 'utf8').replace(/^const (\{[^}]+\} = require\('\.\/(gpu-devices|native-paths)'\))/gm, 'let $1')}\nmodule.exports.testEval = (code, value) => eval(code);`,
       SERVICE
     );
     const app = service.exports;

@@ -5,7 +5,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { parseNvidiaSmiGpus, nvidiaVramGB } = require('../src/main/services/transcription');
+const { parseNvidiaSmiGpus, nvidiaVramGB } = require('../src/main/services/gpu-devices');
 const { judgeHardwareFit, MODELS } = require('../src/main/services/local-translator');
 const { classifyDownloadError } = require('../src/main/services/cuda-pack');
 
