@@ -153,6 +153,9 @@ async function runVulkanChoiceIsKept(source, realRequire) {
           async getVramState() {
             return { total: 0, used: 0, unifiedSize: 0 };
           },
+          // Called on a Windows PC with an NVIDIA card, where nvidia-smi reports the free memory.
+          vramPaddingSize: 0,
+          async setVramCap() {},
           async loadModel() {
             return {
               gpuLayers: gpu === false ? 0 : 20,
