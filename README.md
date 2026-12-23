@@ -35,15 +35,17 @@ Turn video or audio into SRT subtitles on your computer. Transcribe with Whisper
 - In **Settings → Transcription** on Windows x64, you can mark speaker changes with `-`. This experimental option downloads 290 MB on first use and does not label speakers by name.
 - Natural cue splitting; Korean, Japanese and Chinese cues omit the final period (ellipses, `?` and `!` stay).
 - Automatic model downloads, queue, live progress and local job history.
+- Search, copy and fold the subtitle list while a job runs; an experimental estimate shows the time left.
+- Local translation works on several groups of subtitles at once when an NVIDIA card has the memory for it; there is nothing to set.
 - Sync repair models for timing drift; automatic updates and optional anonymous usage statistics.
 
 ## Getting started
 
 ### Users
 
-**[Download the latest Windows x64 ZIP (about 0.26 GB)](https://github.com/Blue-B/Cueaxis/releases/latest)**
+**[Download the latest Windows x64 ZIP (about 0.22 GB)](https://github.com/Blue-B/Cueaxis/releases/latest)**
 
-Choose `Cueaxis-v<version>-win-x64.zip` under Assets, not a source archive. Extract the whole ZIP to a new folder and run `Cueaxis.exe` there. You don't need Python or the CUDA Toolkit. On NVIDIA PCs the app downloads and verifies a GPU pack once in the background. Linux users can run from source.
+Choose `Cueaxis-v<version>-win-x64.zip` under Assets, not a source archive. Extract the whole ZIP to a new folder and run `Cueaxis.exe` there. You don't need Python or the CUDA Toolkit. On NVIDIA PCs the app downloads and verifies a GPU pack once in the background. Linux users can run from source or [build an AppImage or .deb](#build-linux).
 
 1. Setup recommends a speech model and an offline translator for your PC. You can change either one. **Download later** leaves translation off until you choose a translator. When a job needs a missing model, the app asks before downloading it.
 2. Drop a video or audio file into the window or click **Choose files**. Set **Transcription language** to the language you hear, or leave it on **Auto**.
@@ -67,8 +69,8 @@ Only download the models you want. For an original SRT, you need one speech mode
 
 | App and optional files      |    Size |
 | --------------------------- | ------: |
-| Windows x64 ZIP (2.6.0)     | 0.26 GB |
-| NVIDIA GPU pack (once)      | 0.97 GB |
+| Windows x64 ZIP (2.6.5)     | 0.22 GB |
+| NVIDIA GPU pack (once)      | 1.02 GB |
 | Speaker marks (Windows x64) |  290 MB |
 
 Use Auto to try GPU acceleration first. Whisper and local translation can use Vulkan or CPU while the NVIDIA pack is downloading.

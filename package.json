@@ -51,7 +51,6 @@
       "build/icon.png",
       "assets/**",
       "!assets/nya.wav",
-      "!assets/app-icon-96.png",
       "!assets/demo/**",
       "!assets/hero/**",
       "!assets/hy-mt3-benchmark*",

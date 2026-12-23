@@ -30,15 +30,17 @@ Twórz napisy SRT z filmów i nagrań na swoim komputerze. Do rozpoznawania mowy
 - W Windows x64 w sekcji **Ustawienia → Transkrypcja** możesz włączyć oznaczanie zmiany mówcy znakiem `-` bez podawania imion. Ta eksperymentalna funkcja przy pierwszym użyciu pobiera ok. 290 MB.
 - Naturalny podział napisów; koreański, japoński i chiński bez końcowej kropki (wielokropki, `?` i `!` pozostają).
 - Automatyczne pobieranie modeli, kolejka, postęp na żywo i lokalna historia.
+- Listę napisów można w trakcie zadania przeszukiwać, kopiować i zwijać; eksperymentalnie widać też przybliżony pozostały czas.
+- Gdy karta NVIDIA ma dość wolnej pamięci, tłumaczenie lokalne samo przetwarza kilka grup napisów naraz; nie trzeba nic ustawiać.
 - Modele naprawy synchronizacji, automatyczne aktualizacje i opcjonalne anonimowe statystyki.
 
 ## Pierwsze kroki
 
 ### Użytkownicy
 
-**[Pobierz najnowszy ZIP dla Windows x64 (ok. 0,26 GB)](https://github.com/Blue-B/Cueaxis/releases/latest)**
+**[Pobierz najnowszy ZIP dla Windows x64 (ok. 0,22 GB)](https://github.com/Blue-B/Cueaxis/releases/latest)**
 
-W sekcji Assets wybierz `Cueaxis-v<wersja>-win-x64.zip`, a nie archiwum z kodem źródłowym. Rozpakuj całość do nowego folderu i uruchom z niego `Cueaxis.exe`. Nie musisz instalować Pythona ani CUDA Toolkit. Na komputerach z kartą NVIDIA aplikacja jednorazowo pobiera w tle pakiet przyspieszenia GPU i sprawdza pliki. W systemie Linux uruchom program ze źródeł według instrukcji poniżej.
+W sekcji Assets wybierz `Cueaxis-v<wersja>-win-x64.zip`, a nie archiwum z kodem źródłowym. Rozpakuj całość do nowego folderu i uruchom z niego `Cueaxis.exe`. Nie musisz instalować Pythona ani CUDA Toolkit. Na komputerach z kartą NVIDIA aplikacja jednorazowo pobiera w tle pakiet przyspieszenia GPU i sprawdza pliki. W systemie Linux uruchom program ze źródeł według instrukcji poniżej albo [zbuduj AppImage lub .deb](#budowanie-linux).
 
 1. Przy pierwszym uruchomieniu aplikacja proponuje modele rozpoznawania mowy i tłumaczenia offline dopasowane do komputera. Możesz je zmienić. Po wybraniu **Pobierz później** tłumaczenie pozostaje wyłączone do czasu wyboru tłumacza. Aplikacja zapyta o zgodę przed pobraniem brakującego modelu.
 2. Przeciągnij plik wideo lub audio do okna albo kliknij **Wybierz pliki**. W polu **Język transkrypcji** pozostaw **Automatycznie** lub wybierz język nagrania.
@@ -62,8 +64,8 @@ Nie musisz pobierać wszystkich modeli. Do napisów w oryginale wystarczy jeden 
 
 | Aplikacja i dodatki             | Rozmiar |
 | ------------------------------- | ------: |
-| Windows x64 ZIP (2.6.0)         | 0.26 GB |
-| Pakiet GPU NVIDIA (jednorazowo) | 0.97 GB |
+| Windows x64 ZIP (2.6.5)         | 0.22 GB |
+| Pakiet GPU NVIDIA (jednorazowo) | 1.02 GB |
 | Zmiany mówcy (Windows x64)      |  290 MB |
 
 W trybie automatycznym aplikacja najpierw próbuje użyć GPU. W trakcie pobierania pakietu NVIDIA Whisper i tłumaczenie lokalne mogą korzystać z Vulkan lub CPU.
