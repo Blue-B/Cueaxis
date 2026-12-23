@@ -747,5 +747,17 @@
   "edExportFailed": "내보내지 못했어요. 다른 파일 형식으로 해 보세요.",
   "edTrackFailed": "이 영상은 이 형식에 자막을 넣을 수 없어요. MKV로 해 보세요.",
   "edDiskFull": "디스크 공간이 부족해요.",
-  "edSameFile": "원본 영상과 다른 이름으로 저장해 주세요."
+  "edSameFile": "원본 영상과 다른 이름으로 저장해 주세요.",
+  "navStudio": "스튜디오",
+  "stSub": "자막을 영상과 함께 보면서 고치고, 영상에 넣어 내보내요",
+  "stDrop": "영상과 자막 파일을 여기에 놓으세요",
+  "stDropHint": "SRT 하나만 놓아도 돼요. 같은 폴더에 이름이 같은 영상이 있으면 함께 열려요.",
+  "stNeedsSrt": "이 영상에 넣을 자막 파일(SRT)을 놓아 주세요",
+  "stPick": "파일 고르기",
+  "stForget": "다른 영상으로",
+  "stWork": "작업한 파일",
+  "stUnsupported": "영상, 소리, SRT 파일만 열 수 있어요",
+  "histPickAll": "모두 선택",
+  "histDeletePicked": "선택한 기록 삭제",
+  "histDeleteBody": "기록만 지우고 영상과 자막 파일은 그대로 둬요."
 }

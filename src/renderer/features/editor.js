@@ -24,6 +24,7 @@ const ED_MIN_CUE = 0.1; // seconds
 const ED_UNDO_MAX = 200;
 
 let _ed = null; // the open document, or null
+let _edWaiting = ''; // the start page's video that still has no subtitle file
 let _edExporting = false;
 let _edFrame = 0;
 const _edZooms = [10, 20, 40, 80, 160, 320]; // timeline pixels per second
@@ -63,16 +64,88 @@ async function openEditor(srtPaths, mediaPath, srt = srtPaths[0], back = 'worksp
     return false;
   }
   const cues = parseSrtCues(res.text).map(({ start, end, text }) => ({ start, end, text }));
+  _edWaiting = '';
   _ed = {
     ...{ srt, srtPaths, mediaPath: mediaPath || '', language: _edLanguage(srt) },
     ...{ cues, selected: cues[0] || null, undo: [], redo: [], dirty: false, typing: null },
     ...{ time: 0, media: null, playable: false, back },
   };
   _edEl('edSearch').value = '';
-  setView('editor');
-  renderEditor();
+  setView('editor'); // draws it
   await _edLoadMedia();
   return true;
+}
+
+// Files from outside: a subtitle file opens with its video. A video alone goes with the open subtitles, or waits for some.
+async function openStudioFiles(paths) {
+  const d = _edText();
+  const srts = paths.filter(isSrtFile);
+  const media = paths.find(isVideoFile);
+  if (!srts.length && !media) return showToast(d.stUnsupported, { tone: 'error' });
+  if (_ed && !srts.length) {
+    _ed.mediaPath = media;
+    return _edLoadMedia();
+  }
+  const found = await window.electronAPI.studioFiles(paths).catch(() => null);
+  if (!found || (!found.srtPaths.length && !found.mediaPath)) return showToast(d.toastOpenFailed, { tone: 'error' });
+  if (found.srtPaths.length)
+    return openEditor(found.srtPaths, found.mediaPath || _ed?.mediaPath || _edWaiting, undefined, 'editor');
+  _edWaiting = found.mediaPath;
+  renderEditor();
+}
+
+async function _edPickFiles() {
+  const d = _edText();
+  const media = SUPPORTED_EXTENSIONS.map((ext) => ext.slice(1));
+  const picked = await window.electronAPI.showOpenDialog({
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: d.fileFilterMedia, extensions: _edWaiting ? ['srt'] : ['srt', ...media] }],
+  });
+  if (!picked.canceled && picked.filePaths.length) await openStudioFiles(picked.filePaths);
+}
+
+// Work that can be opened: this session's finished files (also when History is off), then History.
+function _edWork() {
+  const queued = fileQueue
+    .filter((file) => file.status === 'completed')
+    .map((file) => ({ name: file.path, media: file.path, srts: _outputEntries(file).filter(isSrtFile) }));
+  const past = loadHistory().map((entry) => ({
+    ...{ name: entry.name || '', media: entry.sourcePath || '', srts: _historySubtitles(entry), ts: entry.ts },
+  }));
+  const seen = new Set();
+  return [...queued, ...past].filter(({ srts }) => {
+    if (!srts.length || seen.has(srts[0])) return false;
+    return seen.add(srts[0]);
+  });
+}
+
+function _edRenderStart() {
+  const d = _edText();
+  const name = (filePath) => filePath.split(/[\\/]/).pop();
+  _edEl('stTitle').textContent = _edWaiting ? d.stNeedsSrt : d.stDrop;
+  _edEl('stHint').textContent = _edWaiting ? name(_edWaiting) : d.stDropHint;
+  _edEl('stForget').hidden = !_edWaiting;
+  const work = _edWork();
+  _edEl('stWork').hidden = !work.length;
+  _edEl('stWorkList').replaceChildren(
+    ...work.map(({ name: file, media, srts, ts }) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'history-item st-work';
+      row.title = srts.join('\n');
+      const title = document.createElement('span');
+      title.className = 'history-item-name';
+      title.textContent = name(file);
+      const meta = document.createElement('span');
+      meta.className = 'history-item-meta';
+      meta.textContent = [srts.length > 1 ? d.stFiles(srts.length) : '', ts ? timeAgo(ts) : '']
+        .filter(Boolean)
+        .join(' · ');
+      row.append(title, meta);
+      row.addEventListener('click', () => openEditor(srts, isSrtFile(media) ? '' : media, undefined, 'editor'));
+      return row;
+    })
+  );
 }
 
 // True when nothing would be lost: no unsaved edits, or the user lets them go.
@@ -258,7 +331,9 @@ async function _edRefreshRunView(srt) {
 // ---- Drawing --------------------------------------------------------------------------------------------------
 
 function renderEditor() {
-  if (!_ed) return;
+  _edEl('edStart').hidden = Boolean(_ed);
+  _edEl('edOpen').hidden = !_ed;
+  if (!_ed) return _edRenderStart();
   _edRenderHead();
   _edRenderList();
   _edRenderStyle();
@@ -688,7 +763,33 @@ function _edKeys(event) {
   action();
 }
 
+// The whole page takes files, with or without an open document.
+function _edInitDrop() {
+  const view = _edEl('viewEditor');
+  const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes('Files');
+  const mark = (on) => view.classList.toggle('drag-active', on);
+  view.addEventListener('dragover', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    mark(true);
+  });
+  view.addEventListener('dragleave', (event) => view.contains(event.relatedTarget) || mark(false));
+  view.addEventListener('drop', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    mark(false);
+    const paths = [...event.dataTransfer.files].map((file) => window.electronAPI.getFilePathFromFile(file));
+    openStudioFiles(paths.filter(Boolean));
+  });
+}
+
 function initEditor() {
+  _edInitDrop();
+  _edEl('stPick').addEventListener('click', _edPickFiles);
+  _edEl('stForget').addEventListener('click', () => {
+    _edWaiting = '';
+    _edRenderStart();
+  });
   const click = (id, action) => _edEl(id).addEventListener('click', () => _ed && action());
   click('edBackBtn', _edClose);
   click('edSaveBtn', _edSave);

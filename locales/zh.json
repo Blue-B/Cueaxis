@@ -747,5 +747,17 @@
   "edExportFailed": "导出失败。请尝试其他文件格式。",
   "edTrackFailed": "此视频无法以该格式添加字幕。请尝试 MKV。",
   "edDiskFull": "磁盘空间不足。",
-  "edSameFile": "请使用与原视频不同的名称保存。"
+  "edSameFile": "请使用与原视频不同的名称保存。",
+  "navStudio": "工作室",
+  "stSub": "边看视频边修改字幕，并把字幕导出到视频中",
+  "stDrop": "将视频和字幕文件拖到这里",
+  "stDropHint": "只拖入 SRT 也可以：同一文件夹中的同名视频会一起打开。",
+  "stNeedsSrt": "请拖入这个视频的字幕文件（SRT）",
+  "stPick": "选择文件",
+  "stForget": "换一个视频",
+  "stWork": "处理过的文件",
+  "stUnsupported": "只能打开视频、音频和 SRT 文件",
+  "histPickAll": "全选",
+  "histDeletePicked": "删除所选记录",
+  "histDeleteBody": "只删除历史记录，视频和字幕文件会保留。"
 }

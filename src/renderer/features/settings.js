@@ -990,6 +990,7 @@ function initSettingsView() {
       }
     });
   }
+  initHistoryPicks();
   // History search
   const historySearch = document.getElementById('historySearch');
   if (historySearch) {

@@ -366,6 +366,10 @@
             <svg class="icon" aria-hidden="true"><use href="#i-history" /></svg>
             <span data-i18n="navHistory">기록</span>
           </button>
+          <button type="button" class="nav-item" id="navStudio" data-view="editor">
+            <svg class="icon" aria-hidden="true"><use href="#i-file-video" /></svg>
+            <span data-i18n="navStudio">스튜디오</span>
+          </button>
           <button type="button" class="nav-item" id="navModels" data-view="models">
             <svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg>
             <span data-i18n="navModels">모델</span>
@@ -871,228 +875,258 @@
 
         <!-- ---- History ---- -->
         <section class="view" id="viewEditor">
-          <header class="ed-head">
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              id="edBackBtn"
-              data-i18n-title="edBack"
-              data-i18n-aria-label="edBack"
-            >
-              <svg class="icon" aria-hidden="true"><use href="#i-chevron-left" /></svg>
-            </button>
-            <span class="select-wrap ed-file"
-              ><select class="select" id="edFileSelect" data-i18n-aria-label="edFile"></select
-              ><svg class="icon select-chev" aria-hidden="true"><use href="#i-chevron-down" /></svg
-            ></span>
-            <span class="ed-dirty" id="edDirty" role="status"></span>
-            <span class="ed-gap"></span>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              id="edUndoBtn"
-              data-i18n-title="edUndo"
-              data-i18n-aria-label="edUndo"
-            >
-              <svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg>
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              id="edRedoBtn"
-              data-i18n-title="edRedo"
-              data-i18n-aria-label="edRedo"
-            >
-              <svg class="icon" aria-hidden="true"><use href="#i-redo" /></svg>
-            </button>
-            <button type="button" class="btn btn-primary btn-sm" id="edSaveBtn" data-i18n="edSave"></button>
-          </header>
-          <div class="ed-body">
-            <div class="ed-left">
-              <div class="ed-stage" id="edStage">
-                <div class="ed-frame" id="edFrame">
-                  <video id="edVideo" preload="auto" hidden></video>
-                  <div class="ed-stage-note" id="edStageNote">
-                    <p id="edStageText"></p>
-                    <button
-                      type="button"
-                      class="btn btn-secondary btn-sm"
-                      id="edPickVideo"
-                      data-i18n="edPickVideo"
-                    ></button>
-                  </div>
-                  <div class="ed-overlay" id="edOverlay"></div>
-                </div>
-              </div>
-              <div class="ed-controls">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  id="edPlayBtn"
-                  data-i18n-title="edPlay"
-                  data-i18n-aria-label="edPlay"
-                >
-                  <svg class="icon" aria-hidden="true"><use id="edPlayIcon" href="#i-play" /></svg>
-                </button>
-                <span class="mono ed-clock" id="edClock"></span>
-                <span class="ed-gap"></span>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm"
-                  id="edZoomOut"
-                  data-i18n-title="edZoomOut"
-                  data-i18n-aria-label="edZoomOut"
-                >
-                  <svg class="icon" aria-hidden="true"><use href="#i-minus" /></svg>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm"
-                  id="edZoomIn"
-                  data-i18n-title="edZoomIn"
-                  data-i18n-aria-label="edZoomIn"
-                >
-                  <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
-                </button>
-              </div>
-              <div class="ed-timeline" id="edTimeline">
-                <div class="ed-track" id="edTrack">
-                  <div id="edTicks"></div>
-                  <div id="edBlocks"></div>
-                  <div class="ed-playhead" id="edPlayhead"></div>
+          <div class="panel-scroll view-panel" id="edStart">
+            <header class="page-head">
+              <h1 class="page-title" data-i18n="navStudio"></h1>
+              <p class="page-sub" data-i18n="stSub"></p>
+            </header>
+            <div class="dropzone is-empty st-drop" id="stDrop">
+              <div class="drop-empty">
+                <h2 class="drop-title" id="stTitle"></h2>
+                <p class="drop-hint" id="stHint"></p>
+                <div class="drop-actions">
+                  <button type="button" class="btn btn-primary btn-lg btn-pill" id="stPick">
+                    <svg class="icon icon-20" aria-hidden="true"><use href="#i-folder-open" /></svg>
+                    <span data-i18n="stPick"></span>
+                  </button>
+                  <button type="button" class="btn btn-ghost" id="stForget" data-i18n="stForget" hidden></button>
                 </div>
               </div>
             </div>
-            <aside class="ed-side">
-              <div class="segmented ed-tabs" id="edTabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  data-tab="lines"
-                  aria-controls="edPane-lines"
-                  aria-selected="true"
-                  data-i18n="edTabLines"
-                ></button>
-                <button
-                  type="button"
-                  role="tab"
-                  data-tab="style"
-                  aria-controls="edPane-style"
-                  aria-selected="false"
-                  data-i18n="edTabStyle"
-                ></button>
-                <button
-                  type="button"
-                  role="tab"
-                  data-tab="export"
-                  aria-controls="edPane-export"
-                  aria-selected="false"
-                  data-i18n="edTabExport"
-                ></button>
-              </div>
-              <div class="ed-pane ed-pane-lines" id="edPane-lines" role="tabpanel">
-                <div class="search-field">
-                  <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
-                  <input id="edSearch" type="search" data-i18n-placeholder="edSearch" data-i18n-aria-label="edSearch" />
+            <section id="stWork" hidden>
+              <h2 class="st-heading" data-i18n="stWork"></h2>
+              <div class="history-list" id="stWorkList"></div>
+            </section>
+          </div>
+          <div class="ed-open" id="edOpen" hidden>
+            <header class="ed-head">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                id="edBackBtn"
+                data-i18n-title="edBack"
+                data-i18n-aria-label="edBack"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+              </button>
+              <span class="select-wrap ed-file"
+                ><select class="select" id="edFileSelect" data-i18n-aria-label="edFile"></select
+                ><svg class="icon select-chev" aria-hidden="true"><use href="#i-chevron-down" /></svg
+              ></span>
+              <span class="ed-dirty" id="edDirty" role="status"></span>
+              <span class="ed-gap"></span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                id="edUndoBtn"
+                data-i18n-title="edUndo"
+                data-i18n-aria-label="edUndo"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg>
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                id="edRedoBtn"
+                data-i18n-title="edRedo"
+                data-i18n-aria-label="edRedo"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-redo" /></svg>
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" id="edSaveBtn" data-i18n="edSave"></button>
+            </header>
+            <div class="ed-body">
+              <div class="ed-left">
+                <div class="ed-stage" id="edStage">
+                  <div class="ed-frame" id="edFrame">
+                    <video id="edVideo" preload="auto" hidden></video>
+                    <div class="ed-stage-note" id="edStageNote">
+                      <p id="edStageText"></p>
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        id="edPickVideo"
+                        data-i18n="edPickVideo"
+                      ></button>
+                    </div>
+                    <div class="ed-overlay" id="edOverlay"></div>
+                  </div>
                 </div>
-                <div class="ed-tools">
+                <div class="ed-controls">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    id="edPlayBtn"
+                    data-i18n-title="edPlay"
+                    data-i18n-aria-label="edPlay"
+                  >
+                    <svg class="icon" aria-hidden="true"><use id="edPlayIcon" href="#i-play" /></svg>
+                  </button>
+                  <span class="mono ed-clock" id="edClock"></span>
+                  <span class="ed-gap"></span>
                   <button
                     type="button"
                     class="btn btn-ghost btn-sm"
-                    id="edAddBtn"
-                    data-i18n="edAdd"
-                    data-i18n-title="edAddTitle"
-                  ></button>
+                    id="edZoomOut"
+                    data-i18n-title="edZoomOut"
+                    data-i18n-aria-label="edZoomOut"
+                  >
+                    <svg class="icon" aria-hidden="true"><use href="#i-minus" /></svg>
+                  </button>
                   <button
                     type="button"
                     class="btn btn-ghost btn-sm"
-                    id="edSplitBtn"
-                    data-i18n="edSplit"
-                    data-i18n-title="edSplitTitle"
+                    id="edZoomIn"
+                    data-i18n-title="edZoomIn"
+                    data-i18n-aria-label="edZoomIn"
+                  >
+                    <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+                  </button>
+                </div>
+                <div class="ed-timeline" id="edTimeline">
+                  <div class="ed-track" id="edTrack">
+                    <div id="edTicks"></div>
+                    <div id="edBlocks"></div>
+                    <div class="ed-playhead" id="edPlayhead"></div>
+                  </div>
+                </div>
+              </div>
+              <aside class="ed-side">
+                <div class="segmented ed-tabs" id="edTabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    data-tab="lines"
+                    aria-controls="edPane-lines"
+                    aria-selected="true"
+                    data-i18n="edTabLines"
                   ></button>
                   <button
                     type="button"
-                    class="btn btn-ghost btn-sm"
-                    id="edMergeBtn"
-                    data-i18n="edMerge"
-                    data-i18n-title="edMergeTitle"
+                    role="tab"
+                    data-tab="style"
+                    aria-controls="edPane-style"
+                    aria-selected="false"
+                    data-i18n="edTabStyle"
                   ></button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="edDeleteBtn" data-i18n="histDelete"></button>
-                </div>
-                <ul class="ed-list" id="edCueList"></ul>
-                <p class="helper" id="edListEmpty" hidden></p>
-                <p class="helper" id="edCount"></p>
-              </div>
-              <div class="ed-pane" id="edPane-style" role="tabpanel" hidden>
-                <label class="ed-field"
-                  ><span data-i18n="edSize"></span
-                  ><input type="range" class="slider" id="edSize" min="3" max="10" step="0.5"
-                /></label>
-                <label class="ed-field"><span data-i18n="edColor"></span><input type="color" id="edColor" /></label>
-                <label class="ed-field"
-                  ><span data-i18n="edBold"></span
-                  ><span class="switch"><input type="checkbox" id="edBold" /><span class="switch-track"></span></span
-                ></label>
-                <div class="ed-field ed-field-stack">
-                  <span id="edEdgeLabel" data-i18n="edEdge"></span>
-                  <div class="segmented" id="edEdge" role="radiogroup" aria-labelledby="edEdgeLabel">
-                    <button type="button" role="radio" data-value="outline" data-i18n="edEdgeOutline"></button>
-                    <button type="button" role="radio" data-value="box" data-i18n="edEdgeBox"></button>
-                    <button type="button" role="radio" data-value="none" data-i18n="edEdgeNone"></button>
-                  </div>
-                </div>
-                <div class="ed-field ed-field-stack">
-                  <span id="edPositionLabel" data-i18n="edPosition"></span>
-                  <div class="segmented" id="edPosition" role="radiogroup" aria-labelledby="edPositionLabel">
-                    <button type="button" role="radio" data-value="bottom" data-i18n="edBottom"></button>
-                    <button type="button" role="radio" data-value="top" data-i18n="edTop"></button>
-                  </div>
-                </div>
-                <label class="ed-field"
-                  ><span data-i18n="edMargin"></span
-                  ><input type="range" class="slider" id="edMargin" min="0" max="30" step="1"
-                /></label>
-                <p class="helper" data-i18n="edStyleNote"></p>
-              </div>
-              <div class="ed-pane" id="edPane-export" role="tabpanel" hidden>
-                <div class="ed-kinds" role="radiogroup" data-i18n-aria-label="edTabExport">
-                  <label class="ed-kind"
-                    ><input type="radio" name="edKind" value="burn" checked /><span data-i18n="edKind_burn"></span
-                  ></label>
-                  <label class="ed-kind"
-                    ><input type="radio" name="edKind" value="track" /><span data-i18n="edKind_track"></span
-                  ></label>
-                  <label class="ed-kind"
-                    ><input type="radio" name="edKind" value="file" /><span data-i18n="edKind_file"></span
-                  ></label>
-                </div>
-                <p class="helper" id="edExportNote"></p>
-                <label class="ed-field"
-                  ><span data-i18n="edFormat"></span
-                  ><span class="select-wrap"
-                    ><select class="select" id="edFormat"></select
-                    ><svg class="icon select-chev" aria-hidden="true"><use href="#i-chevron-down" /></svg></span
-                ></label>
-                <button
-                  type="button"
-                  class="btn btn-primary btn-lg btn-block"
-                  id="edExportBtn"
-                  data-i18n="edTabExport"
-                ></button>
-                <div id="edExportRun" hidden>
-                  <div class="ed-export-line">
-                    <span data-i18n="edExporting"></span><span class="mono" id="edExportPercent"></span>
-                  </div>
-                  <div class="thin-progress"><div id="edExportFill"></div></div>
                   <button
                     type="button"
-                    class="btn btn-secondary btn-block"
-                    id="edExportStop"
-                    data-i18n="btnCancel"
+                    role="tab"
+                    data-tab="export"
+                    aria-controls="edPane-export"
+                    aria-selected="false"
+                    data-i18n="edTabExport"
                   ></button>
                 </div>
-              </div>
-            </aside>
+                <div class="ed-pane ed-pane-lines" id="edPane-lines" role="tabpanel">
+                  <div class="search-field">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+                    <input
+                      id="edSearch"
+                      type="search"
+                      data-i18n-placeholder="edSearch"
+                      data-i18n-aria-label="edSearch"
+                    />
+                  </div>
+                  <div class="ed-tools">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      id="edAddBtn"
+                      data-i18n="edAdd"
+                      data-i18n-title="edAddTitle"
+                    ></button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      id="edSplitBtn"
+                      data-i18n="edSplit"
+                      data-i18n-title="edSplitTitle"
+                    ></button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      id="edMergeBtn"
+                      data-i18n="edMerge"
+                      data-i18n-title="edMergeTitle"
+                    ></button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="edDeleteBtn" data-i18n="histDelete"></button>
+                  </div>
+                  <ul class="ed-list" id="edCueList"></ul>
+                  <p class="helper" id="edListEmpty" hidden></p>
+                  <p class="helper" id="edCount"></p>
+                </div>
+                <div class="ed-pane" id="edPane-style" role="tabpanel" hidden>
+                  <label class="ed-field"
+                    ><span data-i18n="edSize"></span
+                    ><input type="range" class="slider" id="edSize" min="3" max="10" step="0.5"
+                  /></label>
+                  <label class="ed-field"><span data-i18n="edColor"></span><input type="color" id="edColor" /></label>
+                  <label class="ed-field"
+                    ><span data-i18n="edBold"></span
+                    ><span class="switch"><input type="checkbox" id="edBold" /><span class="switch-track"></span></span
+                  ></label>
+                  <div class="ed-field ed-field-stack">
+                    <span id="edEdgeLabel" data-i18n="edEdge"></span>
+                    <div class="segmented" id="edEdge" role="radiogroup" aria-labelledby="edEdgeLabel">
+                      <button type="button" role="radio" data-value="outline" data-i18n="edEdgeOutline"></button>
+                      <button type="button" role="radio" data-value="box" data-i18n="edEdgeBox"></button>
+                      <button type="button" role="radio" data-value="none" data-i18n="edEdgeNone"></button>
+                    </div>
+                  </div>
+                  <div class="ed-field ed-field-stack">
+                    <span id="edPositionLabel" data-i18n="edPosition"></span>
+                    <div class="segmented" id="edPosition" role="radiogroup" aria-labelledby="edPositionLabel">
+                      <button type="button" role="radio" data-value="bottom" data-i18n="edBottom"></button>
+                      <button type="button" role="radio" data-value="top" data-i18n="edTop"></button>
+                    </div>
+                  </div>
+                  <label class="ed-field"
+                    ><span data-i18n="edMargin"></span
+                    ><input type="range" class="slider" id="edMargin" min="0" max="30" step="1"
+                  /></label>
+                  <p class="helper" data-i18n="edStyleNote"></p>
+                </div>
+                <div class="ed-pane" id="edPane-export" role="tabpanel" hidden>
+                  <div class="ed-kinds" role="radiogroup" data-i18n-aria-label="edTabExport">
+                    <label class="ed-kind"
+                      ><input type="radio" name="edKind" value="burn" checked /><span data-i18n="edKind_burn"></span
+                    ></label>
+                    <label class="ed-kind"
+                      ><input type="radio" name="edKind" value="track" /><span data-i18n="edKind_track"></span
+                    ></label>
+                    <label class="ed-kind"
+                      ><input type="radio" name="edKind" value="file" /><span data-i18n="edKind_file"></span
+                    ></label>
+                  </div>
+                  <p class="helper" id="edExportNote"></p>
+                  <label class="ed-field"
+                    ><span data-i18n="edFormat"></span
+                    ><span class="select-wrap"
+                      ><select class="select" id="edFormat"></select
+                      ><svg class="icon select-chev" aria-hidden="true"><use href="#i-chevron-down" /></svg></span
+                  ></label>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-lg btn-block"
+                    id="edExportBtn"
+                    data-i18n="edTabExport"
+                  ></button>
+                  <div id="edExportRun" hidden>
+                    <div class="ed-export-line">
+                      <span data-i18n="edExporting"></span><span class="mono" id="edExportPercent"></span>
+                    </div>
+                    <div class="thin-progress"><div id="edExportFill"></div></div>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-block"
+                      id="edExportStop"
+                      data-i18n="btnCancel"
+                    ></button>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </div>
         </section>
 
@@ -1113,6 +1147,7 @@
                     aria-label="검색"
                   />
                 </div>
+                <button id="histDeleteBtn" type="button" class="btn btn-secondary btn-sm hist-delete" hidden></button>
                 <button
                   id="clearHistoryBtn"
                   type="button"
@@ -1142,6 +1177,9 @@
                 ><span class="stat-label" data-i18n="statThisWeekLabel">이번 주</span>
               </div>
             </div>
+            <label class="hist-all" id="histAllRow" hidden
+              ><input type="checkbox" class="check" id="histAll" /><span id="histAllText"></span
+            ></label>
             <div id="historyList" class="history-list"></div>
           </div>
         </section>

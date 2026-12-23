@@ -747,5 +747,17 @@
   "edExportFailed": "Could not export. Try another file format.",
   "edTrackFailed": "Subtitles cannot be added to this video in this format. Try MKV.",
   "edDiskFull": "The disk is full.",
-  "edSameFile": "Choose a name other than the original video."
+  "edSameFile": "Choose a name other than the original video.",
+  "navStudio": "Studio",
+  "stSub": "Edit subtitles beside the video and export them into it",
+  "stDrop": "Drop a video and its subtitle file here",
+  "stDropHint": "An SRT alone works too: a video with the same name in the same folder opens with it.",
+  "stNeedsSrt": "Now drop the subtitle file (SRT) for this video",
+  "stPick": "Choose files",
+  "stForget": "Use another video",
+  "stWork": "Your files",
+  "stUnsupported": "Only video, audio and SRT files can be opened",
+  "histPickAll": "Select all",
+  "histDeletePicked": "Delete selected",
+  "histDeleteBody": "Only the history entries are removed. Your videos and subtitle files stay."
 }

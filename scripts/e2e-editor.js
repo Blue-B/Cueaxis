@@ -2,7 +2,7 @@
 
 /**
  * E2E test of the subtitle editor: a made-up clip and .srt are opened from History, played, edited, saved and exported
- * with the bundled ffmpeg.
+ * with the bundled ffmpeg. Also the Studio page (dropped files, this session's work) and deleting several History entries.
  *
  * Usage: node scripts/e2e-editor.js [folder for screenshots]
  */
@@ -227,6 +227,115 @@ async function run() {
     await w.waitForTimeout(200);
     await shot('dark');
   }
+  // The Studio page: outside files by drop, and this session's work even when History keeps nothing.
+  const drop = async (files) => {
+    await w.evaluate(() => {
+      document.getElementById('e2eFiles')?.remove();
+      const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, id: 'e2eFiles' });
+      document.body.append(input);
+    });
+    await w.setInputFiles('#e2eFiles', files);
+    await w.evaluate(() => {
+      const data = new DataTransfer();
+      for (const file of document.getElementById('e2eFiles').files) data.items.add(file);
+      const at = { bubbles: true, cancelable: true, dataTransfer: data };
+      document.getElementById('viewEditor').dispatchEvent(new DragEvent('dragover', at));
+      document.getElementById('viewEditor').dispatchEvent(new DragEvent('drop', at));
+    });
+  };
+  const opened = (srtPath, mediaPath) =>
+    w.waitForFunction(
+      ([srtFile, media]) => _ed?.srt === srtFile && _ed.mediaPath === media && _ed.media,
+      [srtPath, mediaPath]
+    );
+  const away = fs.mkdtempSync(path.join(folder, 'away-'));
+  const otherSrt = path.join(away, 'other.srt');
+  const otherVideo = path.join(folder, 'plain.mp4');
+  fs.writeFileSync(otherSrt, SRT);
+  fs.copyFileSync(video, otherVideo);
+  fs.writeFileSync(path.join(folder, 'plain2_ko.srt'), SRT); // another video's subtitles
+  await w.evaluate(() => saveHistoryList([]));
+  await w.keyboard.press('Control+s'); // the 3000 lines above count as an edit
+  await w.waitForFunction(() => !_ed.dirty);
+  await w.click('#edBackBtn');
+  await w.waitForFunction(() => currentView() !== 'editor');
+  await w.keyboard.press('3');
+  await w.waitForFunction(() => currentView() === 'editor' && !_ed);
+  await shot('studio');
+  assert.strictEqual(await w.locator('.st-work').count(), 1);
+  await w.click('.st-work');
+  await opened(srt, video);
+  await w.click('#edBackBtn');
+  await w.waitForFunction(() => !_ed && !document.getElementById('edStart').hidden);
+  ok('Studio opens a finished file that History does not have');
+
+  await drop([srt]);
+  await opened(srt, video);
+  await w.click('#edBackBtn');
+  await w.waitForFunction(() => !_ed);
+  await drop([otherVideo]);
+  await w.waitForFunction((file) => _edWaiting === file, otherVideo);
+  await shot('studio-waiting');
+  await drop([otherSrt]);
+  await opened(otherSrt, otherVideo);
+  await w.click('#edBackBtn');
+  await w.waitForFunction(() => !_ed);
+  await drop([video, otherSrt]);
+  await opened(otherSrt, video);
+  await drop([otherVideo]);
+  await opened(otherSrt, otherVideo);
+  await drop([path.join(ROOT, 'package.json')]);
+  await w.waitForFunction((text) => document.body.innerText.includes(text), '영상, 소리, SRT 파일만 열 수 있어요');
+  await opened(otherSrt, otherVideo);
+  ok('dropped files open: subtitles alone, a video first, both, another video, and nothing else');
+
+  // History: a range, a search that lets go of what it hides, and delete of the ticked entries only.
+  await w.evaluate((file) => {
+    const entries = Array.from({ length: 6 }, (_, i) => ({
+      ts: i + 1,
+      name: `clip ${i + 1}.mp4`,
+      path: file,
+      status: 'success',
+    }));
+    saveHistoryList(entries);
+    setView('history');
+    renderHistory();
+  }, srt);
+  const pick = w.locator('[data-hist-pick]');
+  await pick.nth(1).click();
+  await pick.nth(3).click({ modifiers: ['Shift'] });
+  assert.strictEqual(await w.locator('#histAllText').innerText(), '3개 선택됨');
+  await shot('history-picked');
+  await w.fill('#historySearch', 'clip 3');
+  assert.strictEqual(await w.locator('#histAllText').innerText(), '1개 선택됨');
+  await w.fill('#historySearch', '');
+  await pick.nth(1).click();
+  await w.click('#histDeleteBtn');
+  await w.waitForFunction(() => _isSheetOpen());
+  await shot('history-confirm');
+  await w.keyboard.press('Escape');
+  await w.waitForFunction(() => !_isSheetOpen());
+  assert.strictEqual(await pick.count(), 6);
+  await w.click('#histDeleteBtn');
+  await w.waitForFunction(() => _isSheetOpen());
+  await w.click('#confirmSheet .btn-primary, #confirmSheet .btn-danger');
+  await w.waitForFunction(() => document.querySelectorAll('[data-hist-pick]').length === 4);
+  const left = JSON.parse(fs.readFileSync(path.join(userData, 'history.json'), 'utf8'));
+  assert.deepStrictEqual(
+    (left.list || left).map((item) => item.ts),
+    [1, 4, 5, 6]
+  );
+  assert.ok(fs.existsSync(srt));
+  await w.check('#histAll');
+  await w.click('#histDeleteBtn');
+  await w.waitForFunction(() => _isSheetOpen());
+  await w.click('#confirmSheet .btn-primary, #confirmSheet .btn-danger');
+  await w.waitForFunction(() => !document.querySelector('[data-hist-pick]'));
+  assert.strictEqual(await w.locator('#histDeleteBtn').isVisible(), false);
+  assert.strictEqual(await w.locator('#histAllRow').isVisible(), false);
+  ok('History deletes the ticked entries and leaves the files');
+  await w.evaluate(() => setView('editor'));
+
   // Closing the window with unsaved edits asks; the first answer keeps the window.
   await w.locator('#edTabs [data-tab="lines"]').click();
   await w.click('#edAddBtn');

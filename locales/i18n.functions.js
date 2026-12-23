@@ -4,6 +4,9 @@
 /* global module */
 module.exports = {
   ko: {
+    histDeleteTitle: (n) => `기록 ${n}개를 지울까요?`,
+    histPicked: (n) => `${n}개 선택됨`,
+    stFiles: (n) => `자막 파일 ${n}개`,
     edLines: (n) => `자막 ${n}개`,
     removedFromQueue: (name) => `대기열에서 제거됨: ${name}`,
     pendingFilesRemoved: (n) => `대기 중인 파일 ${n}개를 뺐어요`,
@@ -112,6 +115,9 @@ module.exports = {
     logGroupMoreItems: (n) => `외 ${n}개 항목`,
   },
   en: {
+    histDeleteTitle: (n) => `Delete ${n} history ${n === 1 ? 'entry' : 'entries'}?`,
+    histPicked: (n) => `${n} selected`,
+    stFiles: (n) => `${n} subtitle files`,
     edLines: (n) => `${n} subtitle${n === 1 ? '' : 's'}`,
     removedFromQueue: (name) => `Removed from queue: ${name}`,
     pendingFilesRemoved: (n) => `${n} pending file(s) removed.`,
@@ -226,6 +232,9 @@ module.exports = {
     logGroupMoreItems: (n) => `${n} more items`,
   },
   ja: {
+    histDeleteTitle: (n) => `履歴 ${n}件を削除しますか？`,
+    histPicked: (n) => `${n}件を選択中`,
+    stFiles: (n) => `字幕ファイル ${n}件`,
     edLines: (n) => `字幕 ${n}件`,
     removedFromQueue: (name) => `キューから削除: ${name}`,
     pendingFilesRemoved: (n) => `待機中の${n}件のファイルを削除しました。`,
@@ -336,6 +345,9 @@ module.exports = {
     logGroupMoreItems: (n) => `他 ${n} 件`,
   },
   zh: {
+    histDeleteTitle: (n) => `删除 ${n} 条历史记录吗？`,
+    histPicked: (n) => `已选择 ${n} 条`,
+    stFiles: (n) => `${n} 个字幕文件`,
     edLines: (n) => `${n} 条字幕`,
     removedFromQueue: (name) => `已从队列中删除: ${name}`,
     pendingFilesRemoved: (n) => `已删除${n}个等待中的文件。`,
@@ -443,6 +455,9 @@ module.exports = {
     logGroupMoreItems: (n) => `另 ${n} 项`,
   },
   pl: {
+    histDeleteTitle: (n) => `Usunąć wpisy historii (${n})?`,
+    histPicked: (n) => `Zaznaczono: ${n}`,
+    stFiles: (n) => `Pliki z napisami: ${n}`,
     edLines: (n) => `Napisy: ${n}`,
     removedFromQueue: (name) => `Usunięto z kolejki: ${name}`,
     pendingFilesRemoved: (n) => `Usunięto oczekujące pliki: ${n}`,

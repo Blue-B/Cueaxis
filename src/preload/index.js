@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Subtitle editor: save the opened .srt, describe its video, export (asks where to save) and stop the export
   subtitleSave: (filePath, cues) => ipcRenderer.invoke('subtitle-save', filePath, cues),
   mediaProbe: (filePath) => ipcRenderer.invoke('media-probe', filePath),
+  studioFiles: (paths) => ipcRenderer.invoke('studio-files', paths),
   subtitleExport: (request) => ipcRenderer.invoke('subtitle-export', request),
   subtitleExportCancel: () => ipcRenderer.invoke('subtitle-export-cancel'),
   onSubtitleExportProgress: (callback) => {

@@ -4,6 +4,7 @@ const { pathToFileURL } = require('url');
 const { dialog } = require('electron');
 const C = require('../../shared/ipc-channels');
 const { isMediaPath } = require('./files');
+const { MEDIA_EXTENSIONS } = require('./transcription');
 const { decodeSrtText } = require('../services/srt-cleanup');
 const { writeFileAtomic } = require('../services/file-safety');
 const errLogger = require('../services/error-logger');
@@ -11,6 +12,38 @@ const exporter = require('../services/subtitle-export');
 
 const isSrtPath = (filePath) => isMediaPath(filePath) && path.extname(filePath).toLowerCase() === '.srt';
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+const isFile = (filePath) => fs.statSync(filePath, { throwIfNoEntry: false })?.isFile() === true;
+const stem = (filePath) => path.basename(filePath, path.extname(filePath)).toLowerCase();
+// "trip.srt", "trip_ko.srt" and "trip.pt-br.srt" belong to "trip.mp4"; "trip2.srt" and "trip_part2.srt" do not.
+const belongsTo = (srtPath, mediaPath) =>
+  stem(srtPath).startsWith(stem(mediaPath)) &&
+  /^([._-][a-z]{2,3}(-[a-z]{2,4})?)?$/.test(stem(srtPath).slice(stem(mediaPath).length));
+
+// The subtitle files and the video among the dropped or picked files. When only one of the two was given, the other is
+// looked for beside it.
+function studioFiles(paths) {
+  const given = (Array.isArray(paths) ? paths : []).filter((filePath) => isMediaPath(filePath) && isFile(filePath));
+  const isMedia = (filePath) => MEDIA_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+  let srtPaths = given.filter(isSrtPath);
+  let mediaPath = given.find(isMedia) || '';
+  if (given.length && !(srtPaths.length && mediaPath)) {
+    const folder = path.dirname(srtPaths[0] || mediaPath || given[0]);
+    let beside = [];
+    try {
+      beside = fs
+        .readdirSync(folder)
+        .sort()
+        .map((name) => path.join(folder, name));
+    } catch (_error) {
+      /* a folder that cannot be listed: only what was given */
+    }
+    if (mediaPath) srtPaths = beside.filter((file) => isSrtPath(file) && belongsTo(file, mediaPath) && isFile(file));
+    else if (srtPaths.length)
+      mediaPath = beside.find((file) => isMedia(file) && belongsTo(srtPaths[0], file) && isFile(file)) || '';
+  }
+  return { srtPaths, mediaPath };
+}
 
 // Replaces the subtitle file that was opened, keeping its byte-order mark and line ends.
 function saveSubtitles(filePath, cues) {
@@ -76,8 +109,9 @@ function registerEditorHandlers(ipcMain, getMainWindow, getFfmpegPath) {
     const media = await exporter.probeMedia(getFfmpegPath(), filePath);
     return { success: true, font, url: pathToFileURL(filePath).href, ...media };
   });
+  ipcMain.handle(C.STUDIO_FILES, (_event, paths) => studioFiles(paths));
   ipcMain.handle(C.SUBTITLE_EXPORT, (_event, request) => exportSubtitles(getMainWindow(), getFfmpegPath(), request));
   ipcMain.handle(C.SUBTITLE_EXPORT_CANCEL, () => exporter.cancelExport());
 }
 
-module.exports = { exportSubtitles, registerEditorHandlers, saveSubtitles };
+module.exports = { exportSubtitles, registerEditorHandlers, saveSubtitles, studioFiles };

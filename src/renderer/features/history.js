@@ -100,16 +100,63 @@ async function saveHistoryList(list) {
   }
 }
 
-// 히스토리 항목 개별 삭제 (ts 기준). 기록 항목만 지우고 원본 파일은 건드리지 않는다.
-function deleteHistoryItem(ts) {
-  if (ts == null) return;
-  const key = String(ts);
-  const list = (_historyCache || []).filter((x) => String(x.ts) !== key);
-  saveHistoryList(list);
-  const q = document.getElementById('historySearch')?.value || '';
-  renderHistory(q);
+// The ticked entries (their ts as text). Only entries on screen stay ticked, so a search never hides one from a delete.
+const _histPicked = new Set();
+let _histLastPick = null;
+
+// Removes entries from the list only; the files stay where they are.
+function deleteHistoryItems(keys) {
+  const gone = new Set([...keys].map(String));
+  saveHistoryList((_historyCache || []).filter((x) => !gone.has(String(x.ts))));
+  renderHistory();
 }
-window.deleteHistoryItem = deleteHistoryItem;
+
+async function deletePickedHistory() {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const keys = [..._histPicked];
+  if (!keys.length) return;
+  if (await uiConfirm(d.histDeleteTitle(keys.length), d.histDeleteBody, d.histDelete)) deleteHistoryItems(keys);
+}
+
+function _renderHistoryPicks() {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const boxes = [...document.querySelectorAll('#historyList [data-hist-pick]')];
+  boxes.forEach((box) => (box.checked = _histPicked.has(box.dataset.histPick)));
+  const all = document.getElementById('histAll');
+  all.checked = boxes.length > 0 && _histPicked.size === boxes.length;
+  all.indeterminate = _histPicked.size > 0 && !all.checked;
+  document.getElementById('histAllRow').hidden = !boxes.length;
+  document.getElementById('histAllText').textContent = _histPicked.size
+    ? d.histPicked(_histPicked.size)
+    : d.histPickAll;
+  const button = document.getElementById('histDeleteBtn');
+  button.hidden = !_histPicked.size;
+  button.textContent = d.histDeletePicked;
+}
+
+function initHistoryPicks() {
+  document.getElementById('histAll').addEventListener('change', (event) => {
+    _histPicked.clear();
+    if (event.target.checked)
+      document
+        .querySelectorAll('#historyList [data-hist-pick]')
+        .forEach((box) => _histPicked.add(box.dataset.histPick));
+    _renderHistoryPicks();
+  });
+  document.getElementById('histDeleteBtn').addEventListener('click', deletePickedHistory);
+  document.getElementById('historyList').addEventListener('click', (event) => {
+    const box = event.target.closest('[data-hist-pick]');
+    if (!box) return;
+    // Shift ticks everything between the last ticked entry and this one.
+    const keys = [...document.querySelectorAll('#historyList [data-hist-pick]')].map((item) => item.dataset.histPick);
+    const at = keys.indexOf(box.dataset.histPick);
+    const from = event.shiftKey ? keys.indexOf(_histLastPick) : -1;
+    const range = from < 0 ? [box.dataset.histPick] : keys.slice(Math.min(from, at), Math.max(from, at) + 1);
+    range.forEach((key) => (box.checked ? _histPicked.add(key) : _histPicked.delete(key)));
+    _histLastPick = box.dataset.histPick;
+    _renderHistoryPicks();
+  });
+}
 
 // One finished job for the anonymous daily counts (only ok and a short error code).
 function recordJobForStats(file, errorMsg) {
@@ -204,6 +251,9 @@ function renderHistory(filter = document.getElementById('historySearch')?.value)
     ? list.filter((x) => (x.name || '').toLowerCase().includes(q) || (x.path || '').toLowerCase().includes(q))
     : list;
 
+  const shown = new Set(filtered.map((x) => String(x.ts)));
+  _histPicked.forEach((key) => shown.has(key) || _histPicked.delete(key));
+
   const d = I18N[currentUiLang] || I18N.ko;
   if (!filtered.length) {
     setSafeHtml(
@@ -214,6 +264,7 @@ function renderHistory(filter = document.getElementById('historySearch')?.value)
         <p>${q ? d.histNoResultHint || 'Try another search' : d.emptyHistoryHelp || d.histEmptyHint || 'Process a file to see it here'}</p>
       </div>`
     );
+    _renderHistoryPicks();
     return;
   }
 
@@ -222,7 +273,8 @@ function renderHistory(filter = document.getElementById('historySearch')?.value)
     filtered
       .map(
         (it) => `
-    <div class="history-item">
+    <div class="history-item has-pick">
+      <input type="checkbox" class="check" data-hist-pick="${_esc(String(it.ts))}" aria-label="${_esc(it.name || '')}" />
       <span class="history-item-status ${it.status === 'success' || it.status === 'skipped' ? it.status : 'failed'}" title="${_esc({ success: d.qCompleted, partial: d.qPartial, skipped: d.qSkipped }[it.status] || d.qError)}"></span>
       <span class="history-item-name" title="${_esc(it.path || it.name)}">${_esc(it.name || '')}</span>
       <span class="history-item-meta">${it.status === 'partial' ? _esc(d.qPartial) + ' ' : ''}${timeAgo(it.ts)}</span>
@@ -279,7 +331,8 @@ function renderHistory(filter = document.getElementById('historySearch')?.value)
   });
   //  - data-hist-del → 해당 기록 항목만 삭제 (실제 파일은 건드리지 않음)
   listEl.querySelectorAll('[data-hist-del]').forEach((btn) => {
-    btn.addEventListener('click', () => deleteHistoryItem(btn.getAttribute('data-hist-del')));
+    btn.addEventListener('click', () => deleteHistoryItems([btn.getAttribute('data-hist-del')]));
   });
+  _renderHistoryPicks();
 }
 window.renderHistory = renderHistory;

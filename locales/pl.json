@@ -747,5 +747,17 @@
   "edExportFailed": "Eksport się nie udał. Spróbuj innego formatu.",
   "edTrackFailed": "W tym formacie nie da się dodać napisów do tego filmu. Spróbuj MKV.",
   "edDiskFull": "Brak miejsca na dysku.",
-  "edSameFile": "Wybierz inną nazwę niż oryginalny film."
+  "edSameFile": "Wybierz inną nazwę niż oryginalny film.",
+  "navStudio": "Studio",
+  "stSub": "Popraw napisy obok filmu i wyeksportuj je razem z nim",
+  "stDrop": "Upuść tutaj film i plik z napisami",
+  "stDropHint": "Wystarczy sam plik SRT: film o tej samej nazwie z tego samego folderu otworzy się razem z nim.",
+  "stNeedsSrt": "Teraz upuść plik z napisami (SRT) do tego filmu",
+  "stPick": "Wybierz pliki",
+  "stForget": "Użyj innego filmu",
+  "stWork": "Twoje pliki",
+  "stUnsupported": "Można otworzyć tylko pliki wideo, audio i SRT",
+  "histPickAll": "Zaznacz wszystko",
+  "histDeletePicked": "Usuń zaznaczone",
+  "histDeleteBody": "Usuwane są tylko wpisy historii. Filmy i pliki z napisami zostają."
 }
