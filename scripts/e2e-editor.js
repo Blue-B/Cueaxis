@@ -1,0 +1,255 @@
+'use strict';
+
+/**
+ * E2E test of the subtitle editor: a made-up clip and .srt are opened from History, played, edited, saved and exported
+ * with the bundled ffmpeg.
+ *
+ * Usage: node scripts/e2e-editor.js [folder for screenshots]
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { createE2eUserData } = require('./e2e-user-data');
+const { probeMedia } = require('../src/main/services/subtitle-export');
+
+let playwright;
+try {
+  playwright = require('playwright');
+} catch (_) {
+  console.log('[e2e-editor] playwright not installed — skipping.');
+  process.exit(0);
+}
+
+const ROOT = path.resolve(__dirname, '..');
+const ffmpeg = require('ffmpeg-static');
+const shots = process.argv[2];
+const ok = (message) => console.log('  ✓', message);
+
+const SRT = [
+  '1\r\n00:00:01,000 --> 00:00:03,500\r\n첫 번째 자막이에요\r\n',
+  '2\r\n00:00:04,000 --> 00:00:06,500\r\n두 번째 자막은\r\n두 줄이에요\r\n',
+  '3\r\n00:00:07,000 --> 00:00:09,000\r\n마지막 줄\r\n',
+].join('\r\n');
+
+async function run() {
+  const userData = createE2eUserData('editor');
+  // Characters that would break a URL or a filter if the path were not escaped.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'wst editor #1 50%25 자막-'));
+  process.on('exit', () => fs.rmSync(folder, { recursive: true, force: true }));
+  const video = path.join(folder, "여행 '하루'.mp4");
+  const srt = path.join(folder, "여행 '하루'_ko.srt");
+  fs.writeFileSync(srt, `﻿${SRT}`);
+  const made = spawnSync(ffmpeg, [
+    ...['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25:d=10', '-f', 'lavfi', '-i', 'sine=d=10'],
+    ...['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', video],
+  ]);
+  assert.strictEqual(made.status, 0, String(made.stderr));
+  const entry = { ts: 1, name: path.basename(video), path: srt, sourcePath: video, outputPaths: [srt], status: 'done' };
+  fs.writeFileSync(path.join(userData, 'history.json'), JSON.stringify([entry]));
+
+  const app = await playwright._electron.launch({
+    args: ['.'],
+    cwd: ROOT,
+    env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', E2E_SMOKE: '1', WHISPER_PORTABLE_DATA: userData },
+  });
+  const errors = [];
+  const w = await app.firstWindow({ timeout: 30000 });
+  w.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  w.on('pageerror', (e) => errors.push(String(e.stack || e)));
+  await w.waitForFunction(() => window.__E2E_HOOK__);
+  await w.waitForTimeout(1500); // the renderer's start-up; with a history there is no first-run setup
+  await w.evaluate(() => applyI18n('ko'));
+  const shot = async (name) => shots && (await w.screenshot({ path: path.join(shots, `${name}.png`) }));
+  const saveAs = (file) =>
+    app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, file);
+
+  // Opened from History, with its video.
+  await w.click('.nav-item[data-view="history"]');
+  await shot('history');
+  await w.click('[data-hist-edit]');
+  await w.waitForFunction(() => document.getElementById('edVideo').videoWidth === 1280, null, { timeout: 10000 });
+  assert.strictEqual(await w.locator('.ed-cue').count(), 3);
+  assert.strictEqual(await w.locator('#edSaveBtn').isDisabled(), true);
+  ok('opens from History and the video loads');
+
+  await w.locator('.ed-cue').nth(1).click();
+  assert.match(await w.locator('#edOverlay').innerText(), /두 번째 자막은\n두 줄이에요/);
+  await shot('lines');
+  await w.click('#edPlayBtn');
+  await w.waitForFunction(() => document.getElementById('edVideo').currentTime > 4.4);
+  await w.click('#edPlayBtn');
+  ok('a clicked line shows on the picture and the video plays');
+
+  // Typing is one undo step; time fields refuse an end before the start.
+  const area = w.locator('.ed-cue textarea');
+  await area.click();
+  await area.press('End');
+  await area.pressSequentially('!!');
+  await w.click('#edUndoBtn');
+  assert.strictEqual(await area.inputValue(), '두 번째 자막은\n두 줄이에요');
+  await w.click('#edRedoBtn');
+  assert.match(await area.inputValue(), /!!/);
+  const end = w.locator('.ed-time').nth(1);
+  const endBefore = await end.inputValue();
+  await end.fill('00:00:01.000');
+  await end.press('Enter');
+  assert.strictEqual(await w.locator('.ed-time').nth(1).inputValue(), endBefore);
+  await w.locator('.ed-time').nth(1).fill('6.8');
+  await w.locator('.ed-time').nth(1).press('Enter');
+  assert.match(await w.locator('.ed-time').nth(1).inputValue(), /06[.,]800$/);
+  await w.click('#edSplitBtn');
+  assert.strictEqual(await w.locator('.ed-cue').count(), 4);
+  await w.click('#edUndoBtn');
+  assert.strictEqual(await w.locator('.ed-cue').count(), 3);
+  ok('typing, undo, redo, times and split');
+
+  // The last block is dragged half a second later.
+  const block = w.locator('.ed-block').nth(2);
+  const box = await block.boundingBox();
+  await w.mouse.move(box.x + box.width / 2, box.y + 10);
+  await w.mouse.down();
+  await w.mouse.move(box.x + box.width / 2 + 20, box.y + 10, { steps: 4 });
+  await w.mouse.up();
+  assert.match(await w.locator('.ed-time').first().inputValue(), /07[.,]500$/);
+  ok('a dragged block moves its times');
+
+  // Leaving keeps the edits; Back asks first.
+  await w.click('.nav-item[data-view="history"]');
+  await w.click('[data-hist-edit]');
+  assert.strictEqual(await w.locator('#edSaveBtn').isDisabled(), false);
+  await w.click('#edBackBtn');
+  await w.waitForFunction(() => _isSheetOpen());
+  await shot('unsaved');
+  await w.keyboard.press('Escape');
+  await w.waitForFunction(() => !_isSheetOpen());
+  assert.strictEqual(await w.evaluate(() => currentView()), 'editor');
+  await w.keyboard.press('Control+s');
+  await w.waitForFunction(() => document.getElementById('edSaveBtn').disabled);
+  const saved = fs.readFileSync(srt, 'utf8');
+  assert.ok(saved.startsWith('﻿1\r\n00:00:01,000 --> 00:00:03,500\r\n'), JSON.stringify(saved.slice(0, 60)));
+  assert.match(saved, /두 줄이에요!!|두 번째 자막은!!/);
+  assert.match(saved, /00:00:07,500 --> 00:00:09,500/);
+  ok('unsaved edits are kept and asked about; the save keeps the BOM and line ends');
+
+  await w.click('#edTabs [data-tab="style"]');
+  await w.click('#edEdge [data-value="box"]');
+  await w.locator('.ed-cue, #edTabs').first().waitFor();
+  await shot('style-box');
+  await w.click('#edEdge [data-value="outline"]');
+  await shot('style');
+
+  await w.click('#edTabs [data-tab="export"]');
+  await shot('export');
+  for (const [kind, format, ext] of [
+    ['burn', 'mp4-h264', 'mp4'],
+    ['track', 'mkv', 'mkv'],
+    ['file', 'vtt', 'vtt'],
+  ]) {
+    const output = path.join(folder, `${kind}.${ext}`);
+    await saveAs(output);
+    await w.check(`input[name="edKind"][value="${kind}"]`);
+    await w.selectOption('#edFormat', format);
+    await w.click('#edExportBtn');
+    await w.waitForFunction(() => !_edExporting, null, { timeout: 120000 });
+    assert.ok(fs.statSync(output).size > 20, output);
+    if (kind === 'file') assert.match(fs.readFileSync(output, 'utf8'), /^WEBVTT/);
+    else assert.strictEqual((await probeMedia(ffmpeg, output)).width, 1280);
+    if (kind === 'burn') {
+      await shot('exported');
+      if (shots) {
+        // The preview against the made video, at the same moment.
+        await w.evaluate(() => _edSeek(5));
+        await w.waitForTimeout(400);
+        await w.locator('#edFrame').screenshot({ path: path.join(shots, 'match-preview.png') });
+        spawnSync(ffmpeg, ['-y', '-ss', '5', '-i', output, '-frames:v', '1', path.join(shots, 'match-export.png')]);
+      }
+    }
+  }
+  ok('burned-in MP4, MKV with a subtitle track and VTT are made');
+
+  // A finished job's file list opens it too; long subtitles stay quick; the interface language can change meanwhile.
+  await w.evaluate(
+    ({ video, srt }) => {
+      fileQueue.push({
+        path: video,
+        name: 'trip.mp4',
+        size: 1,
+        type: 'video',
+        status: 'completed',
+        outputs: { ko: srt },
+      });
+      selectedRunIndex = 0;
+      setView('workspace');
+      renderRunOutputs(fileQueue[0]);
+      document.querySelector('#runOutputList button:last-child').click();
+    },
+    { video, srt }
+  );
+  await w.waitForFunction(() => currentView() === 'editor' && _ed.playable);
+  const slowest = await w.evaluate(() => {
+    const cues = Array.from({ length: 3000 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.8, text: `줄 ${i}` }));
+    _edCommit(cues, cues[1500]);
+    const started = performance.now();
+    renderEditor();
+    document.body.offsetHeight;
+    const drawn = performance.now();
+    for (let i = 0; i < 20; i++) _edRenderTime();
+    document.body.offsetHeight;
+    const result = [Math.round(drawn - started), Math.round((performance.now() - drawn) / 20)];
+    _edStep('undo', 'redo');
+    return result;
+  });
+  assert.ok(slowest[0] < 1500 && slowest[1] < 16, `3000 lines: ${slowest}`);
+  await w.evaluate(() => applyI18n('en'));
+  assert.strictEqual(await w.locator('#edCount').innerText(), '3 subtitles');
+  await w.evaluate(() => applyI18n('ko'));
+  ok(`opens from a finished job; 3000 lines draw in ${slowest[0]} ms, ${slowest[1]} ms per frame`);
+
+  if (shots) {
+    await w.click('#edTabs [data-tab="lines"]');
+    for (const [width, height] of [
+      [1040, 680],
+      [1280, 820],
+    ]) {
+      await app.evaluate(
+        ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size),
+        [width, height]
+      );
+      await w.waitForTimeout(400);
+      await shot(`size-${width}`);
+    }
+    await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await w.waitForTimeout(200);
+    await shot('dark');
+  }
+  // Closing the window with unsaved edits asks; the first answer keeps the window.
+  await w.locator('#edTabs [data-tab="lines"]').click();
+  await w.click('#edAddBtn');
+  w.on('dialog', () => {}); // else playwright answers the page's own question
+  const asked = await app.evaluate(async ({ BrowserWindow, dialog }) => {
+    let options = null;
+    dialog.showMessageBoxSync = (_window, given) => ((options = given), 0);
+    const [window] = BrowserWindow.getAllWindows();
+    window.close();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return { options, closed: window.isDestroyed() };
+  });
+  assert.strictEqual(asked.closed, false);
+  assert.ok(asked.options?.message && asked.options.buttons.length === 2);
+  await w.keyboard.press('Control+s');
+  await w.waitForFunction(() => !_ed.dirty);
+  ok('closing the window with unsaved edits asks first');
+  assert.deepStrictEqual(errors, []);
+  await app.close();
+  console.log('[e2e-editor] all passed');
+}
+
+run().catch((error) => {
+  console.error('[e2e-editor] failed:', error);
+  process.exit(1);
+});

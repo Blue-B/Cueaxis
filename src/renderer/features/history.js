@@ -176,6 +176,11 @@ function timeAgo(ts) {
   return Math.floor(diff / 604800) + (lang === 'en' ? u.w : ' ' + u.w);
 }
 
+// The .srt files an entry made, for the editor.
+function _historySubtitles(entry) {
+  return [...new Set([...(entry.outputPaths || []), entry.path])].filter((p) => p && isSrtFile(p));
+}
+
 // filter: the search text; by default what the History search box holds, so a redraw keeps the list filtered.
 function renderHistory(filter = document.getElementById('historySearch')?.value) {
   const list = loadHistory();
@@ -222,6 +227,7 @@ function renderHistory(filter = document.getElementById('historySearch')?.value)
       <span class="history-item-name" title="${_esc(it.path || it.name)}">${_esc(it.name || '')}</span>
       <span class="history-item-meta">${it.status === 'partial' ? _esc(d.qPartial) + ' ' : ''}${timeAgo(it.ts)}</span>
       <span class="history-item-actions">
+        ${_historySubtitles(it).length ? `<button type="button" class="history-item-btn" data-hist-edit="${_esc(String(it.ts))}">${d.edEdit}</button>` : ''}
         <button type="button" class="history-item-btn" data-hist-open="${_esc(it.path || '')}">${d.histOpen || 'Open'}</button>
         <button type="button" class="history-item-btn" data-hist-folder="${_esc(it.path || '')}">${d.histFolder || 'Folder'}</button>
         <button type="button" class="history-item-btn history-item-btn-del" data-hist-del="${_esc(String(it.ts))}" title="${d.histDelete || 'Delete'}">${d.histDelete || 'Delete'}</button>
@@ -252,6 +258,13 @@ function renderHistory(filter = document.getElementById('historySearch')?.value)
           }
         } catch (_e) {}
       }
+    });
+  });
+  listEl.querySelectorAll('[data-hist-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const entry = list.find((it) => String(it.ts) === btn.getAttribute('data-hist-edit'));
+      const media = entry.sourcePath || '';
+      openEditor(_historySubtitles(entry), isSrtFile(media) ? '' : media, undefined, 'history');
     });
   });
   listEl.querySelectorAll('[data-hist-folder]').forEach((btn) => {

@@ -1,0 +1,83 @@
+const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { dialog } = require('electron');
+const C = require('../../shared/ipc-channels');
+const { isMediaPath } = require('./files');
+const { decodeSrtText } = require('../services/srt-cleanup');
+const { writeFileAtomic } = require('../services/file-safety');
+const errLogger = require('../services/error-logger');
+const exporter = require('../services/subtitle-export');
+
+const isSrtPath = (filePath) => isMediaPath(filePath) && path.extname(filePath).toLowerCase() === '.srt';
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+// Replaces the subtitle file that was opened, keeping its byte-order mark and line ends.
+function saveSubtitles(filePath, cues) {
+  if (!isSrtPath(filePath)) return { success: false, error: 'invalid path' };
+  try {
+    const before = decodeSrtText(fs.readFileSync(filePath));
+    let text = exporter.toSrt(exporter.cleanCues(cues));
+    if (before.includes('\r\n')) text = text.replace(/\n/g, '\r\n');
+    writeFileAtomic(filePath, (before.startsWith('\ufeff') ? '\ufeff' : '') + text, 'overwrite', { subtitle: true });
+    return { success: true };
+  } catch (error) {
+    errLogger.logError('editor:save', error.message, error);
+    return { success: false, error: error.message };
+  }
+}
+
+async function exportSubtitles(window, ffmpeg, request) {
+  const { kind, format, srtPath, mediaPath, style, language } = request || {};
+  const spec = exporter.FORMATS[kind]?.[format];
+  if (!spec || !isSrtPath(srtPath)) return { success: false, error: 'failed' };
+  if (kind !== 'file' && !isMediaPath(mediaPath)) return { success: false, error: 'no-video' };
+  try {
+    const cues = exporter.cleanCues(request.cues);
+    if (!cues.length) return { success: false, error: 'no-cues' };
+    const source = kind === 'file' ? srtPath : mediaPath;
+    const name = `${path.basename(source, path.extname(source))}${kind === 'file' ? '' : '.subtitled'}.${spec.ext}`;
+    const picked = await dialog.showSaveDialog(window, {
+      defaultPath: path.join(path.dirname(source), name),
+      filters: [{ name: spec.ext.toUpperCase(), extensions: [spec.ext] }],
+    });
+    if (picked.canceled || !picked.filePath) return { success: false, error: 'cancelled' };
+    const output =
+      path.extname(picked.filePath).toLowerCase() === `.${spec.ext}`
+        ? picked.filePath
+        : `${picked.filePath}.${spec.ext}`;
+    if (kind === 'file') {
+      const text = { srt: exporter.toSrt, vtt: exporter.toVtt, ass: (list) => exporter.toAss(list, style, request) };
+      writeFileAtomic(output, text[format](cues), 'overwrite', { subtitle: true });
+    } else {
+      if (samePath(output, mediaPath)) return { success: false, error: 'same-file' };
+      const send = (percent) => {
+        if (window && !window.isDestroyed()) window.webContents.send(C.SUBTITLE_EXPORT_PROGRESS, percent);
+      };
+      send(0);
+      await exporter.exportVideo({
+        ...{ ffmpeg, kind, format, input: mediaPath, output, cues, style, language, onProgress: send },
+      });
+    }
+    return { success: true, path: output };
+  } catch (error) {
+    if (error.code !== 'cancelled') errLogger.logError('editor:export', `${kind} ${format}`, error);
+    const code = error.code === 'ENOSPC' ? 'disk-full' : error.code;
+    return { success: false, error: ['cancelled', 'no-video', 'disk-full', 'busy'].includes(code) ? code : 'failed' };
+  }
+}
+
+function registerEditorHandlers(ipcMain, getMainWindow, getFfmpegPath) {
+  ipcMain.handle(C.SUBTITLE_SAVE, (_event, filePath, cues) => saveSubtitles(filePath, cues));
+  // The preview plays the file itself; its size, length and the subtitle font come from here.
+  ipcMain.handle(C.MEDIA_PROBE, async (_event, filePath) => {
+    const font = exporter.SUBTITLE_FONT;
+    if (!isMediaPath(filePath) || !fs.existsSync(filePath)) return { success: false, font };
+    const media = await exporter.probeMedia(getFfmpegPath(), filePath);
+    return { success: true, font, url: pathToFileURL(filePath).href, ...media };
+  });
+  ipcMain.handle(C.SUBTITLE_EXPORT, (_event, request) => exportSubtitles(getMainWindow(), getFfmpegPath(), request));
+  ipcMain.handle(C.SUBTITLE_EXPORT_CANCEL, () => exporter.cancelExport());
+}
+
+module.exports = { exportSubtitles, registerEditorHandlers, saveSubtitles };

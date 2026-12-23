@@ -4,6 +4,7 @@
 /* global module */
 module.exports = {
   ko: {
+    edLines: (n) => `자막 ${n}개`,
     removedFromQueue: (name) => `대기열에서 제거됨: ${name}`,
     pendingFilesRemoved: (n) => `대기 중인 파일 ${n}개를 뺐어요`,
     completedFilesRemoved: (n) => `완료된 항목 ${n}개를 대기열에서 뺐어요`,
@@ -111,6 +112,7 @@ module.exports = {
     logGroupMoreItems: (n) => `외 ${n}개 항목`,
   },
   en: {
+    edLines: (n) => `${n} subtitle${n === 1 ? '' : 's'}`,
     removedFromQueue: (name) => `Removed from queue: ${name}`,
     pendingFilesRemoved: (n) => `${n} pending file(s) removed.`,
     completedFilesRemoved: (n) => `${n} completed item(s) removed from the queue.`,
@@ -224,6 +226,7 @@ module.exports = {
     logGroupMoreItems: (n) => `${n} more items`,
   },
   ja: {
+    edLines: (n) => `字幕 ${n}件`,
     removedFromQueue: (name) => `キューから削除: ${name}`,
     pendingFilesRemoved: (n) => `待機中の${n}件のファイルを削除しました。`,
     completedFilesRemoved: (n) => `完了した${n}件をキューから削除しました。`,
@@ -333,6 +336,7 @@ module.exports = {
     logGroupMoreItems: (n) => `他 ${n} 件`,
   },
   zh: {
+    edLines: (n) => `${n} 条字幕`,
     removedFromQueue: (name) => `已从队列中删除: ${name}`,
     pendingFilesRemoved: (n) => `已删除${n}个等待中的文件。`,
     completedFilesRemoved: (n) => `已从队列中删除${n}个已完成项。`,
@@ -439,6 +443,7 @@ module.exports = {
     logGroupMoreItems: (n) => `另 ${n} 项`,
   },
   pl: {
+    edLines: (n) => `Napisy: ${n}`,
     removedFromQueue: (name) => `Usunięto z kolejki: ${name}`,
     pendingFilesRemoved: (n) => `Usunięto oczekujące pliki: ${n}`,
     completedFilesRemoved: (n) => `Usunięto z kolejki ukończone elementy: ${n}`,

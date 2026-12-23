@@ -382,6 +382,7 @@ function applyI18n(lang) {
       renderHistory();
     } catch (_e) {}
   }
+  if (currentView === 'editor') renderEditor();
   if (currentView === 'models' && typeof renderModels === 'function') {
     try {
       renderModels();

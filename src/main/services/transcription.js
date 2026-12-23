@@ -5191,6 +5191,7 @@ function getModelsStorage() {
 }
 
 module.exports = {
+  getFfmpegPath,
   applyGpuSelection,
   cancelDownloads: cancelActiveDownloads,
   cancelModelDownload,

@@ -1540,6 +1540,7 @@ function loadMainProcess({
         listeners.closed();
       },
     };
+    window.webContents = { on() {} };
     windows.push(window);
     return window;
   };

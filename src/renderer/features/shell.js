@@ -84,6 +84,7 @@ function setView(view) {
     });
     return;
   }
+  if (view !== 'editor') editorPause();
   if (view === 'workspace') {
     container.removeAttribute('data-view');
     shell?.removeAttribute('data-view');
@@ -97,6 +98,7 @@ function setView(view) {
     shell?.setAttribute('data-view', view);
     if (view === 'history') renderHistory();
     if (view === 'models') renderModels();
+    if (view === 'editor') renderEditor(); // drawn again: the language or theme may have changed meanwhile
   }
   document.querySelectorAll('.nav-item[data-view]').forEach((button) => {
     const on = button.dataset.view === view;
@@ -244,6 +246,7 @@ function selectSettingsCategory(category) {
 
 function openSettingsShell(category) {
   if (currentView() !== 'settings') _viewBeforeSettings = currentView();
+  editorPause();
   if (category) selectSettingsCategory(category);
   if (typeof refreshSettingsModelRows === 'function') refreshSettingsModelRows();
   if (typeof syncOutputControls === 'function') syncOutputControls();
@@ -607,6 +610,16 @@ function renderRunOutputs(file) {
       sub.textContent = _outputLabel(file, p);
       text.append(name, sub);
       li.appendChild(text);
+      if (isSrtFile(p)) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'btn btn-ghost btn-sm';
+        edit.textContent = (I18N[currentUiLang] || I18N.ko).edEdit;
+        edit.addEventListener('click', () => {
+          openEditor(entries.filter(isSrtFile), isSrtFile(file.path) ? '' : file.path, p);
+        });
+        li.appendChild(edit);
+      }
       return li;
     })
   );
@@ -1228,6 +1241,7 @@ function initShell() {
   initActivityLogFit();
   initActivityLogCopy();
   initLiveDocHeader();
+  initEditor();
   initTour();
   document.getElementById('viewWorkspace').dataset.mode = 'compose';
   // Shortcut hints follow the platform: Ctrl on Windows and Linux, ⌘ on macOS.

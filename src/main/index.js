@@ -90,10 +90,12 @@ const { registerTranscriptionHandlers } = require('./ipc/transcription');
 const { registerTranslationHandlers } = require('./ipc/translation');
 const { registerModelHandlers, cleanupModels } = require('./ipc/models');
 const { registerFileHandlers } = require('./ipc/files');
+const { registerEditorHandlers } = require('./ipc/editor');
 const { registerHistoryHandlers } = require('./ipc/history');
 const { checkForUpdates, rememberUpdateCheck, registerSettingsHandlers, systemUiLanguage } = require('./ipc/settings');
 const appUpdater = require('./services/app-updater');
 const cudaPack = require('./services/cuda-pack');
+const { cancelExport } = require('./services/subtitle-export');
 const usageStats = require('./services/usage-stats');
 const C = require('../shared/ipc-channels');
 
@@ -109,6 +111,7 @@ const JOB_CHANNELS = new Set([
   C.DOWNLOAD_SYNC_ENGINE,
   C.DOWNLOAD_SPEAKER_DIARIZATION,
   C.LOCAL_MODEL_DOWNLOAD,
+  C.SUBTITLE_EXPORT,
 ]);
 
 // Idle sleep would stop a long batch halfway, so the PC stays awake while an extraction or translation runs (the
@@ -190,6 +193,7 @@ const trustedIpcMain = {
     ipcMain.handle(channel, (event, ...args) => {
       if (!isTrustedIpcSender(event, mainWindow)) throw new Error(`Blocked IPC from untrusted sender: ${channel}`);
       if (!JOB_CHANNELS.has(channel)) return handler(event, ...args);
+      if (channel === C.SUBTITLE_EXPORT) return runAwake(() => appUpdater.runJob(() => handler(event, ...args)));
       if (!PACK_JOB_CHANNELS.has(channel)) return appUpdater.runJob(() => handler(event, ...args));
       // The job first waits for a running NVIDIA pack installation to roll back. A Stop pressed during that wait must
       // still cancel it, so the handler can ask whether a Stop came in since the request arrived.
@@ -204,6 +208,7 @@ registerTranscriptionHandlers(trustedIpcMain, transcription);
 registerTranslationHandlers(trustedIpcMain, transcription.translator);
 registerModelHandlers(trustedIpcMain, transcription, () => mainWindow);
 registerFileHandlers(trustedIpcMain, () => mainWindow);
+registerEditorHandlers(trustedIpcMain, () => mainWindow, transcription.getFfmpegPath);
 registerHistoryHandlers(trustedIpcMain, app);
 registerSettingsHandlers(trustedIpcMain, app, transcription);
 
@@ -226,6 +231,25 @@ function askBeforeClosing(event) {
   if (!runningJobs || closeConfirmed || cleaningUp || quitRequested) return;
   event.preventDefault();
   if (!closeQuestionOpen) confirmClose(mainWindow);
+}
+
+// The editor holds the page back while it has unsaved changes (beforeunload). Once the app is quitting there is no way
+// back, so it is only asked while the window is being closed.
+function askBeforeLosingEdits(event) {
+  if (quitRequested) return event.preventDefault();
+  const lang = transcription.translator.apiKeys?.uiLanguage || systemUiLanguage();
+  const text = require(`../../locales/${lang}.json`);
+  const choice = dialog.showMessageBoxSync(mainWindow, {
+    type: 'warning',
+    title: 'Cueaxis',
+    message: text.edUnsavedTitle,
+    detail: text.edUnsavedBody,
+    buttons: [text.edKeepEditing, text.edDiscard],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (choice === 1) event.preventDefault(); // lets the window close
 }
 
 async function confirmClose(window) {
@@ -265,6 +289,7 @@ function openMainWindow() {
   mainWindow = createWindow(app, transcription, checkAndRemember);
   closeConfirmed = false;
   mainWindow.on('close', askBeforeClosing);
+  mainWindow.webContents.on('will-prevent-unload', askBeforeLosingEdits);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -331,6 +356,7 @@ app.on('before-quit', (event) => {
   cleaningUp = true;
   allowSleep();
   transcription.stop();
+  cancelExport();
   transcription.killInstallProcesses(); // archive extraction of a model install, which a job Stop leaves running
   Promise.allSettled([cleanupModels(), transcription.forceMemoryCleanup('cuda', true)])
     // A downloaded update the user did not restart for is swapped in after this normal exit. It is started after the

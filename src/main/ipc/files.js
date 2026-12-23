@@ -88,17 +88,19 @@ const OPENABLE_FILE_EXTENSIONS = new Set([
 
 const isOpenableName = (filePath) => OPENABLE_FILE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
+// Absolute paths only, and no alternate data stream ('a.exe:x.srt') or device path ('\\?\', '\\.\').
+function isMediaPath(filePath) {
+  return (
+    isSafeLocalPath(filePath) &&
+    path.isAbsolute(filePath) &&
+    !/^[\\/]{2}[?.][\\/]/.test(filePath) &&
+    !(process.platform === 'win32' && filePath.indexOf(':', 2) !== -1) &&
+    isOpenableName(filePath)
+  );
+}
+
 async function openMediaFile(filePath) {
-  // Absolute paths only, and no alternate data stream ('a.exe:x.srt') or device path ('\\?\', '\\.\').
-  if (
-    !isSafeLocalPath(filePath) ||
-    !path.isAbsolute(filePath) ||
-    /^[\\/]{2}[?.][\\/]/.test(filePath) ||
-    (process.platform === 'win32' && filePath.indexOf(':', 2) !== -1) ||
-    !isOpenableName(filePath)
-  ) {
-    return { success: false, error: 'not allowed' };
-  }
+  if (!isMediaPath(filePath)) return { success: false, error: 'not allowed' };
   try {
     if (!(await fs.promises.stat(filePath)).isFile()) return { success: false, error: 'not a file' };
     // A link or a short 8.3 name that ends in .mp4 could point at a program: check the name it resolves to as well.
@@ -175,4 +177,11 @@ function registerFileHandlers(ipcMain, getMainWindow) {
   });
 }
 
-module.exports = { isAllowedExternalUrl, openMediaFile, openPathSafely, readSrtText, registerFileHandlers };
+module.exports = {
+  isAllowedExternalUrl,
+  isMediaPath,
+  openMediaFile,
+  openPathSafely,
+  readSrtText,
+  registerFileHandlers,
+};

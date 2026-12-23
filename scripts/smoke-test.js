@@ -432,6 +432,7 @@ function readMainSource() {
     'src/main/ipc/translation.js',
     'src/main/ipc/models.js',
     'src/main/ipc/files.js',
+    'src/main/ipc/editor.js',
     'src/main/ipc/history.js',
     'src/main/ipc/settings.js',
   ]);
@@ -450,6 +451,7 @@ function readRendererSource() {
     'src/renderer/features/history.js',
     'src/renderer/features/live-doc.js',
     'src/renderer/features/sheets.js',
+    'src/renderer/features/editor.js',
     'src/renderer/features/shell.js',
     'src/renderer/features/tour.js',
     'src/renderer/index.js',
@@ -461,12 +463,13 @@ function runRefactoredLayout() {
   const required = [
     'src/main/index.js',
     'src/main/window.js',
-    ...['transcription', 'translation', 'models', 'files', 'history', 'settings'].map(
+    ...['transcription', 'translation', 'models', 'files', 'editor', 'history', 'settings'].map(
       (name) => `src/main/ipc/${name}.js`
     ),
     ...[
       'transcription',
       'srt-cleanup',
+      'subtitle-export',
       'local-translator',
       'translator',
       'mymemory-translator',
@@ -555,6 +558,7 @@ function runRefactoredLayout() {
     'features/processing.js',
     'features/live-doc.js',
     'features/sheets.js',
+    'features/editor.js',
     'features/shell.js',
     'features/tour.js',
     'index.js',

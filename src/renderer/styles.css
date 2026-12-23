@@ -691,6 +691,7 @@ textarea:focus-visible {
   display: flex;
 }
 .main-container[data-view='history'] #viewHistory,
+.main-container[data-view='editor'] #viewEditor,
 .main-container[data-view='models'] #viewModels {
   display: flex;
 }
@@ -5734,4 +5735,318 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
 /* "Recommended" in front of the inspector's speech model: the PC's pick, not the user's. */
 .insp-value .pick-badge {
   margin: 0 6px 0 0;
+}
+
+/* ---- Subtitle editor ---- */
+#viewEditor {
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+.ed-head,
+.ed-controls,
+.ed-tools,
+.ed-export-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ed-head {
+  padding: 10px 16px;
+  background: var(--bg-window);
+  border-bottom: 1px solid var(--separator);
+}
+.ed-gap {
+  flex: 1;
+}
+.ed-file {
+  max-width: 46%;
+}
+.ed-file .select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.ed-dirty {
+  color: var(--warning-text);
+  font-size: calc(13px * var(--text-scale));
+  white-space: nowrap;
+}
+.ed-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  min-height: 0;
+}
+.ed-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ed-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  margin: 16px 16px 0;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: #0c0c0e;
+}
+.ed-frame {
+  position: relative;
+  overflow: hidden;
+}
+.ed-frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ed-frame video[hidden] {
+  display: none;
+}
+.ed-stage-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: #c9c9d0;
+  text-align: center;
+}
+.ed-stage-note[hidden] {
+  display: none;
+}
+.ed-overlay {
+  position: absolute;
+  display: flex; /* no line box around the text: it would leave a gap below it */
+  justify-content: center;
+  left: 5%;
+  right: 5%;
+  text-align: center;
+  pointer-events: none;
+}
+.ed-overlay > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+}
+.ed-controls {
+  padding: 10px 16px;
+}
+.ed-clock {
+  color: var(--text-2);
+}
+.ed-timeline {
+  flex: none;
+  height: 92px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--bg-window);
+  border-top: 1px solid var(--separator);
+}
+.ed-track {
+  position: relative;
+  height: 76px;
+  touch-action: none;
+  user-select: none;
+}
+.ed-tick {
+  position: absolute;
+  top: 4px;
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 11px;
+  pointer-events: none;
+}
+.ed-block {
+  position: absolute;
+  top: 28px;
+  height: 40px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-sunken);
+  font-size: 12px;
+  line-height: 15px;
+  cursor: ew-resize;
+}
+.ed-block.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.ed-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.ed-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-window);
+  border-left: 1px solid var(--separator);
+}
+.ed-tabs {
+  margin: 14px 16px 0;
+}
+.ed-tabs button {
+  flex: 1;
+  justify-content: center;
+}
+.ed-tabs button[aria-selected='true'] {
+  background: var(--bg-selected);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.ed-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+}
+.ed-pane[hidden] {
+  display: none;
+}
+.ed-pane-lines {
+  gap: 8px;
+  overflow: hidden;
+}
+.ed-pane .helper {
+  margin: 0;
+}
+.ed-pane .search-field input {
+  width: 100%;
+}
+.ed-tools {
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.ed-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.ed-cue {
+  border-radius: var(--r-md);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+}
+.ed-cue button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: inherit;
+  text-align: left;
+}
+.ed-cue button:hover {
+  background: var(--bg-hover);
+}
+.ed-cue-time {
+  color: var(--text-3);
+}
+.ed-cue.is-now .ed-cue-time {
+  color: var(--accent-text);
+}
+.ed-cue-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ed-cue.is-selected {
+  padding: 8px;
+  background: var(--accent-tint);
+}
+.ed-cue-times {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ed-time,
+.ed-cue-edit {
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-window);
+  color: var(--text);
+}
+.ed-time {
+  width: 108px;
+  height: 28px;
+  padding: 0 8px;
+}
+.ed-cue-edit {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  resize: vertical;
+}
+.ed-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+.ed-field-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.ed-field-stack .segmented button {
+  flex: 1;
+  justify-content: center;
+}
+.ed-field input[type='color'] {
+  width: 44px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: none;
+}
+.ed-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ed-kind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+.ed-kind input {
+  accent-color: var(--accent-strong);
+}
+.ed-kind:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.ed-export-line {
+  justify-content: space-between;
+}
+#edExportRun .thin-progress {
+  margin: 10px 0 14px;
 }

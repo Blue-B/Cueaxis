@@ -69,6 +69,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return ipcRenderer.invoke('read-srt-text', filePath);
   },
 
+  // Subtitle editor: save the opened .srt, describe its video, export (asks where to save) and stop the export
+  subtitleSave: (filePath, cues) => ipcRenderer.invoke('subtitle-save', filePath, cues),
+  mediaProbe: (filePath) => ipcRenderer.invoke('media-probe', filePath),
+  subtitleExport: (request) => ipcRenderer.invoke('subtitle-export', request),
+  subtitleExportCancel: () => ipcRenderer.invoke('subtitle-export-cancel'),
+  onSubtitleExportProgress: (callback) => {
+    const handler = (_event, percent) => callback(percent);
+    ipcRenderer.on('subtitle-export-progress', handler);
+    return () => ipcRenderer.removeListener('subtitle-export-progress', handler);
+  },
+
   // Models page storage block: folder path, bytes used by all models, free space
   getModelsStorage: () => ipcRenderer.invoke('get-models-storage'),
 

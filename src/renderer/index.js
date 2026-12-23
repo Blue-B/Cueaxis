@@ -430,6 +430,7 @@ function showUpdateBanner(updateInfo) {
         window.electronAPI.openExternal(currentUpdateInfo.releaseUrl);
         return;
       }
+      if (!(await editorMayClose())) return;
       // The app closes after its clean-up (up to about 15 s); a second click would otherwise look like a failure.
       currentUpdateInfo = { ...currentUpdateInfo, state: 'restarting' };
       renderUpdateBanner();
