@@ -5331,7 +5331,7 @@ async function runSegmentedStopAndLanguage() {
         },
       });
       return {
-        run: (language) => sandbox.run(input, 'tiny', language, 'auto', path.join(root, 'out.srt')),
+        run: (language, finished) => sandbox.run(input, 'tiny', language, 'auto', path.join(root, 'out.srt'), finished),
         log,
         languages,
         standardPath: () => standardPath,
@@ -5366,6 +5366,42 @@ async function runSegmentedStopAndLanguage() {
     await assert.rejects(reused.run('auto'), /Stopped by user/);
     assert.strictEqual(fs.existsSync(sibling), true, 'a reused sibling WAV may be the user file and stays');
     fs.rmSync(sibling);
+
+    // One failed part is tried again alone; the parts before it are not transcribed a second time.
+    const once = make({
+      device: 'cuda',
+      onSegment: (n) => {
+        if (n === 2) throw new Error('crash');
+      },
+    });
+    await once.run('auto');
+    assert.deepStrictEqual(once.languages, ['auto', 'ja', 'ja', 'ja'], 'three parts and one retry');
+    assert.strictEqual(once.standardPath(), false);
+    // It fails again: the next device gets the finished part, and its language, and does only the rest.
+    const finished = new Map();
+    const broken = make({
+      device: 'cuda',
+      onSegment: (n) => {
+        if (n >= 2) throw new Error('crash');
+      },
+    });
+    await assert.rejects(broken.run('auto', finished), /crash/);
+    assert.strictEqual(broken.languages.length, 3, 'one part, then two tries of the second');
+    assert.strictEqual(broken.standardPath(), false, 'no single pass over the whole file on the failing device');
+    assert.deepStrictEqual(segmentsLeft(), []);
+    const next = make({});
+    await next.run('auto', finished);
+    assert.deepStrictEqual(next.languages, ['ja', 'ja'], 'only the two missing parts, in the language of the first');
+    assert.strictEqual(fs.readFileSync(path.join(root, 'out.srt'), 'utf8').match(/-->/g).length, 18);
+    // A part that hit its time limit goes to the next device at once.
+    const slow = make({
+      device: 'cuda',
+      onSegment: (n) => {
+        if (n === 2) throw Object.assign(new Error('late'), { timedOut: true });
+      },
+    });
+    await assert.rejects(slow.run('auto'), (error) => error.message === 'late' && !error.timedOut);
+    assert.strictEqual(slow.languages.length, 2);
 
     // Each segment's whisper-cli has exited by then, and with it its video memory: nothing to wait for.
     const cuda = make({ device: 'cuda' });

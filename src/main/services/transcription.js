@@ -2035,9 +2035,11 @@ function processSegment(
     proc.once('close', () => childProcessIds.delete(proc.pid));
     proc.once('error', () => childProcessIds.delete(proc.pid));
 
+    let timedOut = false;
     const segTimeout = setTimeout(() => {
       if (proc && !proc.killed) {
         console.log(`[Segment TIMEOUT] ${path.basename(segmentPath)} - exceeded ${Math.round(timeoutMs / 1000)} s`);
+        timedOut = true;
         proc.kill('SIGKILL');
       }
     }, timeoutMs);
@@ -2142,7 +2144,7 @@ function processSegment(
             '. Required shared libraries (.so) not found. ' +
             'Ensure libwhisper.so and libggml*.so are in whisper-cpp/ folder.';
         }
-        reject(new Error(segError));
+        reject(Object.assign(new Error(segError), { timedOut }));
       }
     });
 
@@ -4133,7 +4135,8 @@ function reportsMissingDylib(stderrText) {
 
 // Single File Subtitle Extraction (Promise-based) - whisper.cpp 버전
 // srtOutputOverride: 배치 basename 충돌 시 강제할 출력 SRT 경로 (null이면 기본 규칙)
-function extractSingleFileOnce(filePath, model, language, device, srtOutputOverride = null) {
+// finished: the 30-minute parts a run on another device already transcribed; they are not transcribed again.
+function extractSingleFileOnce(filePath, model, language, device, srtOutputOverride = null, finished = new Map()) {
   const extraction = new Promise((resolve, reject) => {
     async function runExtraction() {
       console.log(`[START] Processing: ${path.basename(filePath)}`);
@@ -4386,26 +4389,43 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             // With Auto, segments 2..N use the language segment 1 detected, so a segment that opens with a song in
             // another language is not transcribed in that language. Only when segment 1 had real dialogue: a silent
             // or music-only first part would otherwise force its guess (often English) on the whole film.
-            const segmentSrt = await processSegment(
-              segment.path,
-              modelPath,
-              chosenDevice,
-              clipLanguage(language, segmentLanguage),
-              exeCwd,
-              exePath,
-              // 세그먼트 N개 중 i번째: 전체 진행률 = (완료 세그먼트 + 현재 세그먼트 진행률)/전체
-              (segPct) =>
-                sendExtractionProgress(
-                  ((i + segPct / 100) / segments.length) * 100,
-                  extractionTimeLeft?.whisper(
-                    segPct,
-                    segment.startTime / mediaDurationSec,
-                    (segments[i + 1]?.startTime ?? mediaDurationSec) / mediaDurationSec
-                  )
-                ),
-              checkLongGaps,
-              { recoverSkipped, recoverMissed }
-            );
+            const transcribeSegment = () =>
+              processSegment(
+                segment.path,
+                modelPath,
+                chosenDevice,
+                clipLanguage(language, segmentLanguage),
+                exeCwd,
+                exePath,
+                // 세그먼트 N개 중 i번째: 전체 진행률 = (완료 세그먼트 + 현재 세그먼트 진행률)/전체
+                (segPct) =>
+                  sendExtractionProgress(
+                    ((i + segPct / 100) / segments.length) * 100,
+                    extractionTimeLeft?.whisper(
+                      segPct,
+                      segment.startTime / mediaDurationSec,
+                      (segments[i + 1]?.startTime ?? mediaDurationSec) / mediaDurationSec
+                    )
+                  ),
+                checkLongGaps,
+                { recoverSkipped, recoverMissed }
+              );
+            const part = `${segment.startTime}-${segments[i + 1]?.startTime ?? 'end'}`;
+            let segmentSrt = finished.get(part)?.srt;
+            if (segmentSrt === undefined) {
+              segmentSrt = await transcribeSegment().catch(async (error) => {
+                // One more try for this part only. A part that ran into its time limit would only do so again.
+                if (isUserStopped || error.timedOut) throw error;
+                console.warn(`[Split] Segment ${i + 1} failed, trying it again: ${error.message}`);
+                sendToRenderer('output-update', `Segment ${i + 1}/${segments.length} failed, trying it again...\n`);
+                await forceMemoryCleanup(chosenDevice, true);
+                return transcribeSegment();
+              });
+              finished.set(part, { srt: segmentSrt, detected: detectedLanguage });
+            } else {
+              detectedLanguage = finished.get(part).detected;
+              sendToRenderer('output-update', `Segment ${i + 1}/${segments.length} was already finished, keeping it\n`);
+            }
             currentProcess = null;
             srtContents.push(segmentSrt);
             startTimes.push(segment.startTime);
@@ -4464,8 +4484,14 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
             removeOwnWav();
             return reject(new Error('Stopped by user'));
           }
-          // 분할 처리 실패 시 원본 방식으로 재시도
           console.error('[Split] Segmented processing failed:', segErr.message);
+          // The next device takes over with the finished parts, which the single-pass method would throw away.
+          if (chosenDevice !== 'cpu') {
+            removeOwnWav();
+            segErr.timedOut = false; // one part, not the whole file: worth trying on the next device
+            return reject(segErr);
+          }
+          // 분할 처리 실패 시 원본 방식으로 재시도
           sendToRenderer('output-update', `Segmented processing failed, trying standard method...\n`);
           // 아래 일반 처리로 계속 진행
         }
@@ -4874,10 +4900,11 @@ async function extractSingleFileOnDevices(filePath, model, language, device, srt
   }
 
   let lastError = null;
+  const finished = new Map();
   for (let index = 0; index < candidates.length; index++) {
     const candidate = candidates[index];
     try {
-      return await extractSingleFileOnce(filePath, model, language, candidate, srtOutputOverride);
+      return await extractSingleFileOnce(filePath, model, language, candidate, srtOutputOverride, finished);
     } catch (error) {
       lastError = error;
       if (candidate === 'cpu' || !isWhisperFallbackEligible(error)) throw error;

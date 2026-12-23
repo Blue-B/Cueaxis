@@ -318,6 +318,50 @@ async function runCudaPackTests() {
       server.close();
     }
 
+    {
+      // The same app window recovers by itself: from an outage, also when a job runs in between. Files that do not
+      // match the manifest are not fetched again and again (1 GB each time).
+      let failing = true;
+      const good = serveAsset(payload);
+      const server = await startServer((request, response) =>
+        failing ? response.writeHead(503).end() : good(request, response)
+      );
+      const app = makeApp('app-self-retry');
+      const pack = createCudaPack(
+        options(path.join(root, 'ud-self-retry'), app, server.origin, { failRetryMs: [30, 60] })
+      );
+      pack.start();
+      await wait(() => pack.getStatus().state === 'failed');
+      assert.strictEqual(pack.getStatus().reason, 'network');
+      const before = server.requests.length;
+      await wait(() => server.requests.length > before + 1); // more than one retry
+      await pack.runJob(async () => {
+        const during = server.requests.length;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        assert.strictEqual(server.requests.length, during, 'no download next to a job');
+        failing = false;
+      });
+      await wait(() => pack.isActive());
+      expectLinked(app);
+      server.close();
+
+      const wrong = await startServer(serveAsset(payload));
+      const wrongTree = path.join(root, 'wrong-tree');
+      writeTree(wrongTree, { ...files, [PACK_WHISPER_FILES[0]]: 'something else' });
+      const bad = createCudaPack(
+        options(path.join(root, 'ud-no-retry'), makeApp('app-no-retry'), wrong.origin, {
+          failRetryMs: [10],
+          extractZip: extractorFor(wrongTree),
+        })
+      );
+      bad.start();
+      await wait(() => bad.getStatus().state === 'failed');
+      const asked = wrong.requests.length;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      assert.strictEqual(wrong.requests.length, asked, 'a wrong pack is not downloaded again by itself');
+      wrong.close();
+    }
+
     // (e) no NVIDIA GPU: no request at all, and the pack is not required by anything.
     {
       const server = await startServer(serveAsset(payload));

@@ -345,19 +345,39 @@ async function runSpeakerParallelTests() {
     assert.strictEqual(of('speaker').length, 1, 'no detection of the next part after Stop');
     assertClean('long, Stop');
 
-    // A part fails: the single-pass rerun uses the detection that is already running.
+    // A part fails once: only that part is transcribed again, next to the detection that is already running.
     done = long('vulkan');
     await both();
     finishWhisper(of('whisper')[0], 1);
-    await until(() => of('whisper').length === 2, 'the single-pass run');
+    await until(() => of('whisper').length === 2, 'the second try of part 1');
+    finishWhisper(of('whisper')[1]);
+    of('speaker')[0].end(0, TURNS);
+    await until(() => of('whisper').length === 3 && of('speaker').length === 2, 'part 2');
+    finishWhisper(of('whisper')[2]);
+    of('speaker')[1].end(0, TURNS);
+    await done;
+    assert.strictEqual(of('speaker').length, 2, 'each part is searched once');
+    assert.strictEqual(fs.readFileSync(out, 'utf8'), longSequential);
+    assertClean('long, part failed once');
+
+    // Part 2 fails twice on the GPU: the CPU transcribes part 2 only, and the detection runs on.
+    done = long('vulkan');
+    await both();
+    finishWhisper(of('whisper')[0]);
+    for (const n of [2, 3]) {
+      await until(() => of('whisper').length === n, `whisper ${n}`);
+      finishWhisper(of('whisper')[n - 1], 3221226505);
+    }
+    await until(() => of('whisper').length === 4, 'part 2 on the CPU');
     of('speaker')[0].end(0, TURNS);
     await until(() => of('speaker').length === 2, 'detection 2');
     of('speaker')[1].end(0, TURNS);
-    finishWhisper(of('whisper')[1]);
+    finishWhisper(of('whisper')[3]);
     await done;
+    assert.strictEqual(of('whisper').length, 4, 'part 1 is not transcribed again');
     assert.strictEqual(of('speaker').length, 2, 'each part is searched once');
-    assert.strictEqual(fs.readFileSync(out, 'utf8'), sequential);
-    assertClean('long, failed part');
+    assert.strictEqual(fs.readFileSync(out, 'utf8'), longSequential);
+    assertClean('long, part 2 on the next device');
 
     // The other two engines: next to a GPU run, after a CPU run, once over a GPU -> CPU fallback.
     const engines = {

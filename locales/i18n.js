@@ -856,7 +856,7 @@ const I18N = {
     chipAccelPreparing: (backend) => `NVIDIA 가속 준비 중, ${backend === 'vulkan' ? 'Vulkan으로' : 'CPU로'} 작동 중`,
     packFailReason: (reason) =>
       ((r) => r[reason === 'app-drive' || reason === 'disk-space' ? 'disk' : reason] || r.failed)({
-        network: '받을 곳에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.',
+        network: '받을 곳에 연결하지 못했어요. 인터넷이 연결되면 알아서 이어 받아요.',
         'not-found': '받을 곳에서 가속 파일을 찾지 못했어요. 아직 공개되지 않았을 수 있어요.',
         disk: '디스크 공간이 부족해요.',
         readonly: '앱 폴더에 쓸 수 없어요.',
@@ -1792,7 +1792,7 @@ const I18N = {
       `NVIDIA acceleration getting ready, running on ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}`,
     packFailReason: (reason) =>
       ((r) => r[reason === 'app-drive' || reason === 'disk-space' ? 'disk' : reason] || r.failed)({
-        network: "Couldn't connect to the download address. Check your internet connection.",
+        network: "Couldn't connect to the download address. The download goes on by itself once you are back online.",
         'not-found': 'The download address has no acceleration file for this version yet.',
         disk: 'Not enough disk space.',
         readonly: 'The app folder is read-only.',
@@ -2723,7 +2723,7 @@ const I18N = {
     chipAccelPreparing: (backend) => `NVIDIA高速化を準備中, ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}で動作中`,
     packFailReason: (reason) =>
       ((r) => r[reason === 'app-drive' || reason === 'disk-space' ? 'disk' : reason] || r.failed)({
-        network: 'ダウンロード先に接続できませんでした。インターネット接続を確認してください。',
+        network: 'ダウンロード先に接続できませんでした。インターネットにつながると自動で続きを受け取ります。',
         'not-found': 'ダウンロード先に高速化ファイルが見つかりません。まだ公開されていない可能性があります。',
         disk: 'ディスクの空き容量が足りません。',
         readonly: 'アプリのフォルダに書き込めません。',
@@ -3626,7 +3626,7 @@ const I18N = {
     chipAccelPreparing: (backend) => `NVIDIA 加速准备中, 正在使用 ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}`,
     packFailReason: (reason) =>
       ((r) => r[reason === 'app-drive' || reason === 'disk-space' ? 'disk' : reason] || r.failed)({
-        network: '无法连接到下载地址，请检查网络。',
+        network: '无法连接到下载地址。网络恢复后会自动继续下载。',
         'not-found': '下载地址上找不到加速文件，可能尚未发布。',
         disk: '磁盘空间不足。',
         readonly: '应用文件夹不可写。',
@@ -4564,7 +4564,7 @@ const I18N = {
       `Przyspieszenie NVIDIA w przygotowaniu, działa na ${backend === 'vulkan' ? 'Vulkan' : 'CPU'}`,
     packFailReason: (reason) =>
       ((r) => r[reason === 'app-drive' || reason === 'disk-space' ? 'disk' : reason] || r.failed)({
-        network: 'Nie można połączyć się z adresem pobierania. Sprawdź połączenie z internetem.',
+        network: 'Nie można połączyć się z adresem pobierania. Pobieranie wznowi się samo, gdy wróci internet.',
         'not-found': 'Pod adresem pobierania nie ma pliku przyspieszenia. Może jeszcze nie został opublikowany.',
         disk: 'Za mało miejsca na dysku.',
         readonly: 'Folder aplikacji jest tylko do odczytu.',

@@ -767,6 +767,20 @@ const LOG_FROM_ENGLISH = [
     pl: 'Przetwarzanie fragmentu $1/$2',
   },
   {
+    re: /^Segment (\d+)\/(\d+) failed, trying it again\.\.\.$/,
+    ko: '구간 $1/$2에서 실패해 그 구간만 다시 시도해요',
+    ja: '区間 $1/$2 で失敗したため、その区間だけ再試行します',
+    zh: '第 $1/$2 段失败，只重试这一段',
+    pl: 'Fragment $1/$2 nie powiódł się, ponawiam tylko ten fragment',
+  },
+  {
+    re: /^Segment (\d+)\/(\d+) was already finished, keeping it$/,
+    ko: '구간 $1/$2은(는) 이미 끝나서 그대로 써요',
+    ja: '区間 $1/$2 は完了済みのため、そのまま使います',
+    zh: '第 $1/$2 段已完成，直接沿用',
+    pl: 'Fragment $1/$2 jest już gotowy, zostaje bez zmian',
+  },
+  {
     re: /^Merging (\d+) subtitle segments\.\.\.$/,
     ko: '자막 구간 $1개를 합치는 중…',
     ja: '字幕の区間 $1 個を結合中…',

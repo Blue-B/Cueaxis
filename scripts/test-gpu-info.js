@@ -131,6 +131,7 @@ async function run() {
   assert.strictEqual(classifyDownloadError({ code: 'ENOTFOUND' }), 'network');
   assert.strictEqual(classifyDownloadError({ code: 'ECONNREFUSED' }), 'network');
   assert.strictEqual(classifyDownloadError({ response: { status: 404 } }), 'not-found');
+  assert.strictEqual(classifyDownloadError({ response: { status: 503 } }), 'network');
   assert.strictEqual(classifyDownloadError({ message: 'getaddrinfo ENOTFOUND github.com' }), 'network');
   assert.strictEqual(classifyDownloadError(new Error('something else')), 'failed');
   console.log(

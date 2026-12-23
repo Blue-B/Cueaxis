@@ -38,6 +38,8 @@ const GIB = 1024 ** 3;
 const STAMP_NAME = '.verified.json'; // pack folder: sizes + mtimes after the full SHA-256 check of the extracted files
 const ACTIVATED_NAME = '.activated.json'; // pack folder: identities of the app-folder files after their SHA-256 check
 const LOCK_RETRY_MS = 5000; // how often a waiting instance asks again
+// Waits before a download that failed for 'network' starts again by itself; the last one repeats.
+const FAIL_RETRY_MS = [1, 5, 15, 30].map((minutes) => minutes * 60 * 1000);
 const WRITE_DENIED = new Set(['EACCES', 'EPERM', 'EROFS']);
 
 const log = (...args) => console.log('[CUDA pack]', ...args);
@@ -108,10 +110,12 @@ const NETWORK_CODES = new Set([
   'EHOSTUNREACH',
   'ECONNABORTED',
   'ERR_NETWORK',
+  'ERR_STREAM_PREMATURE_CLOSE',
 ]);
 function classifyDownloadError(error) {
   const status = error?.response?.status;
   if ([403, 404, 410].includes(status)) return 'not-found';
+  if (status === 408 || status === 429 || status >= 500) return 'network'; // a busy server, not a missing pack
   if (NETWORK_CODES.has(error?.code) || (error?.request && !error?.response)) return 'network';
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EAI_AGAIN|Network Error|socket hang up/i.test(error?.message || ''))
     return 'network';
@@ -226,6 +230,7 @@ function createCudaPack(options) {
     startDelayMs = START_DELAY_MS,
     idleDelayMs = IDLE_DELAY_MS,
     lockRetryMs = LOCK_RETRY_MS,
+    failRetryMs = FAIL_RETRY_MS,
     extractZip = defaultExtractZip,
     // Test seams for the volume/space behaviour of the app folder.
     linkSync = fs.linkSync,
@@ -258,6 +263,7 @@ function createCudaPack(options) {
     needGB: 0,
     listener: () => {},
     busyJobs: 0,
+    networkFailures: 0, // in a row
     timer: null,
     controller: null,
     trackers: new Set(),
@@ -621,6 +627,7 @@ function createCudaPack(options) {
         isCancelled: () => signal.aborted,
         retryLimit: 3,
       });
+      pack.networkFailures = 0;
       setState('extracting');
       removeTree(paths.staging);
       fs.mkdirSync(paths.staging);
@@ -644,8 +651,10 @@ function createCudaPack(options) {
       } else {
         if (error.reason) reportFailure(error);
         else {
-          warn('install failed, continuing on Vulkan/CPU (retried at the next start):', error.message);
-          setState('failed', { reason: classifyDownloadError(error) });
+          warn('install failed, continuing on Vulkan/CPU:', error.message);
+          const reason = classifyDownloadError(error);
+          if (reason === 'network') pack.networkFailures++;
+          setState('failed', { reason });
         }
       }
       return;
@@ -753,12 +762,19 @@ function createCudaPack(options) {
         pack.controller = null;
         if (pack.state === 'waiting') schedule(lockRetryMs);
         else if (['paused', 'missing'].includes(pack.state)) schedule(idleDelayMs);
+        else scheduleFailRetry();
       }
     })();
     // The task may already be finished when it is stored (nothing to wait for), so clear it here, not inside.
     pack.runPromise = task;
     await task;
     if (pack.runPromise === task) pack.runPromise = null;
+  }
+
+  // The partial zip stays, so a retry goes on where the last one stopped.
+  function scheduleFailRetry() {
+    if (pack.state !== 'failed' || pack.reason !== 'network') return;
+    schedule(failRetryMs[Math.min(pack.networkFailures, failRetryMs.length) - 1]);
   }
 
   function schedule(delay) {
@@ -819,7 +835,10 @@ function createCudaPack(options) {
         return await job();
       } finally {
         pack.busyJobs--;
-        if (!pack.busyJobs && ['missing', 'paused', 'waiting'].includes(pack.state)) schedule(idleDelayMs);
+        if (!pack.busyJobs) {
+          if (['missing', 'paused', 'waiting'].includes(pack.state)) schedule(idleDelayMs);
+          else scheduleFailRetry();
+        }
       }
     },
     _pack: pack,
