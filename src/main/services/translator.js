@@ -291,6 +291,15 @@ function isWrittenLikeLanguage(texts, targetLang) {
   return letters.filter((char) => script.test(char)).length / letters.length >= 0.8;
 }
 
+// The writing system a language code stands for. Japanese and Chinese share the Han letters.
+function scriptOf(lang) {
+  try {
+    return new Intl.Locale(lang).maximize().script.replace(/^(Jpan|Hans|Hant)$/, 'Hani');
+  } catch {
+    return null; // no such code
+  }
+}
+
 // A line that already is in the target language (a video in two languages): Hangul and kana each name one language.
 // Such a line is kept and not sent, so no engine rewords it or is paid for it.
 function isAlreadyTranslated(text, targetLang) {
@@ -299,7 +308,10 @@ function isAlreadyTranslated(text, targetLang) {
 
 // Other writing systems do not name a language. In a file that mixes them, the lines in the target's own one may come
 // back unchanged because they are done already; whether the engine translates shows in the other lines.
-function maybeAlreadyTranslated(texts, targetLang) {
+// Not when the spoken language is known and shares that writing system: unchanged French is no English.
+function maybeAlreadyTranslated(texts, targetLang, spokenLang) {
+  if (spokenLang && spokenLang !== 'auto' && scriptOf(spokenLang) === scriptOf(targetLang))
+    return texts.map(() => false);
   const like = texts.map((text) => isWrittenLikeLanguage([text], targetLang));
   const mixed = texts.some((text, i) => !like[i] && /\p{L}/u.test(text));
   return like.map((line) => mixed && line);
@@ -384,7 +396,8 @@ function sanitizeFirstRunWizard(value) {
   if (value.step !== 'download') return null;
   const speech = id(value.speech);
   const translation = id(value.translation);
-  return speech && translation ? { step: 'download', speech, translation } : null;
+  // later: the user put the model downloads off, so a restart does not start them.
+  return speech && translation ? { step: 'download', speech, translation, later: value.later === true } : null;
 }
 
 function normalizeCustomProviders(list) {
@@ -428,8 +441,6 @@ class EnhancedSubtitleTranslator {
     this.lastRequestTime = 0;
     this._throttleMultipliers = new Map(); // 공급자별 429 배가 배율 (MED-4)
     this.maxRetries = 3; // 번역 실패 최소화를 위해 재시도 횟수 증가
-    this.batchSize = 5; // 3 → 5 (5개씩 묶어서 처리)
-    this.mainWindow = null; // mainWindow 참조 저장
     this._aborted = false; // 사용자 중지 플래그
     this._requestAbort = new AbortController();
     this._abortEpoch = 0;
@@ -443,6 +454,7 @@ class EnhancedSubtitleTranslator {
     // unchanged and does translate, see engineTranslates): their text was kept as it is.
     this.alreadyInTargetLanguage = false;
     // The legacy code page (CP949, Windows-1252, ...) the last translateSRTFile read its input in, null for UTF-8/16.
+    this.spokenLang = null; // what the last translateSRTFile knew about its input's language
     this.sourceEncoding = null;
     // The HTTP status and count of the lines the engine refused in a row (noteRefusedLine), counted only until a line
     // of the file is translated (_refusalsArmed).
@@ -496,11 +508,6 @@ class EnhancedSubtitleTranslator {
 
   throwIfAborted(signal = this._requestAbort?.signal) {
     if (this._aborted || signal?.aborted) throw new Error('ABORTED: Translation stopped by user');
-  }
-
-  // MainWindow 설정
-  setMainWindow(window) {
-    this.mainWindow = window;
   }
 
   // 현재 처리 중인 파일 설정 (파일별 캐시 격리)
@@ -642,7 +649,6 @@ class EnhancedSubtitleTranslator {
       chatgpt: 5, // 고급 모델 - 중간 배치 (2→5)
       gemini: 6, // Gemini - 중간 배치 (빠른 응답)
       claude: 5,
-      offline: 15, // 오프라인 - 가장 큰 배치 (네트워크 없음)
     };
 
     if (batchSizes[service]) return batchSizes[service];
@@ -1528,6 +1534,9 @@ class EnhancedSubtitleTranslator {
       hi: 'Hindi (हिन्दी)',
       th: 'Thai (ไทย)',
       vi: 'Vietnamese (Tiếng Việt)',
+      nl: 'Dutch (Nederlands)',
+      el: 'Greek (Ελληνικά)',
+      uk: 'Ukrainian (Українська)',
       tr: 'Turkish (Türkçe)',
       // translateAuto 기본값이 'KO'(대문자)로 올 수 있어 유지.
       // 하이픈/영문 키(ko-KR, en-US, zh-CN 등)는 translation IPC TARGET_LANG_RE가
@@ -1777,7 +1786,9 @@ ${lines}`;
       const results = [];
       let localProcessed = 0;
       let localUntranslated = 0;
-      const maybeDone = localResults ? maybeAlreadyTranslated(texts, targetLang || 'ko') : [];
+      const maybeDone = localResults
+        ? maybeAlreadyTranslated(texts, targetLang || 'ko', _sourceLang || this.spokenLang)
+        : [];
       try {
         for (let i = 0; i < texts.length; i++) {
           if (this._aborted) throw new Error('ABORTED: Translation stopped by user');
@@ -1990,6 +2001,7 @@ ${lines}`;
     // 구버전 설정에 남은 경량 항목은 OpenAI로 보낸다.
     if (method === 'chatgpt-nano') method = 'chatgpt';
     this.sourceEncoding = null;
+    this.spokenLang = outputOptions.spokenLang || null;
     try {
       const { text: srtContent, encoding } = decodeSrtTextWithEncoding(fs.readFileSync(inputPath));
       this.sourceEncoding = encoding;
@@ -2127,7 +2139,7 @@ ${lines}`;
           translatedLines.push(turn);
           console.log('[Non-Dialogue] Skipping translation');
         } else if (isAlreadyTranslated(speaker.text, targetLang)) {
-          translatedLines.push(turn);
+          translatedLines.push(collapseCommaRuns(turn));
           alreadyTranslated++;
         } else {
           if (speaker.dash) speakerStarts.add(textsToTranslate.length);
@@ -2208,7 +2220,7 @@ ${lines}`;
     // 정상 번역은 원문과 정규화 결과가 달라 이 비율에 도달하지 않는다.
     let unchanged = 0;
     let rewritten = 0; // lines the engine answered with other text
-    const maybeDone = maybeAlreadyTranslated(textsToTranslate, targetLang);
+    const maybeDone = maybeAlreadyTranslated(textsToTranslate, targetLang, sourceLang || this.spokenLang);
     const done = { lines: 0, unchanged: 0 }; // lines that may already have been in the target language
     const others = { lines: 0, unchanged: 0 };
     for (let k = 0; k < translatedTexts.length; k++) {
@@ -2230,8 +2242,13 @@ ${lines}`;
         group.unchanged++;
       } else if (out !== src) rewritten++;
     }
-    // Two languages in one file, and the lines that surely needed it were translated: the engine works.
-    const translatedOthers = done.lines > 0 && others.lines > 0 && others.unchanged / others.lines < 0.8;
+    // Two languages in one file, and the lines that surely needed it were translated: the engine works. Not when most
+    // lines failed with an error: one that got through says nothing about them.
+    const translatedOthers =
+      done.lines > 0 &&
+      others.lines > 0 &&
+      others.unchanged / others.lines < 0.8 &&
+      this.untranslatedLines / translatedTexts.length < 0.8;
     // A few lines beside more that were not sent: left unchanged, they are names or a word like "Okay".
     const fewBesideDone = textsToTranslate.length < 5 && alreadyTranslated > textsToTranslate.length;
     const unchangedRatio = translatedTexts.length > 0 ? unchanged / translatedTexts.length : 0;

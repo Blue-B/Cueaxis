@@ -20,7 +20,6 @@
   "btnRetryFailedLanguages": "重试失败的语言",
   "dropTitle": "拖入视频，自动生成字幕",
   "dropHint1": "视频、音频或 SRT，所有处理都在这台电脑上完成",
-  "dropHint2": "MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT",
   "clearQueueBtn": "清空队列",
   "clearCompletedBtn": "清除已完成",
   "clearCompletedBtnTitle": "仅从队列中移除已完成项",
@@ -237,7 +236,6 @@
   "clickToCopy": "点击复制",
   "fileNameCopied": "已复制文件名",
   "pathCopied": "已复制路径",
-  "copyPath": "路径",
   "deviceSyncLockNote": "Sync仅支持CUDA或CPU。没有NVIDIA CUDA时，即使选择GPU也会使用CPU。AMD/Intel使用CPU。日常任务推荐支持Vulkan的large-v3-turbo。首次使用需下载约4.5GB。",
   "deviceSyncBlackwellNote": "Sync 引擎暂不支持此显卡，Sync 模型将在 CPU 上运行，速度会慢很多。如需更快，请使用 Large v3 Turbo",
   "errorTranslationPassthrough": "翻译引擎几乎所有行都未能翻译（本地模型可能崩溃）。字幕未被翻译。请重试，或将处理设备改为 CPU，或选择其他翻译方式。",
@@ -319,7 +317,10 @@
     "pl": "波兰语",
     "tr": "土耳其语",
     "fa": "波斯语",
-    "uk": "乌克兰语"
+    "uk": "乌克兰语",
+    "vi": "越南语",
+    "nl": "荷兰语",
+    "el": "希腊语"
   },
   "engineSupportNote": {
     "deepl": "DeepL 不支持波斯语。"

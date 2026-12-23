@@ -20,7 +20,6 @@
   "btnRetryFailedLanguages": "Retry failed languages",
   "dropTitle": "Drop a video and get subtitles",
   "dropHint1": "Video, audio or SRT; everything stays on this PC",
-  "dropHint2": "MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT",
   "clearQueueBtn": "Clear Queue",
   "clearCompletedBtn": "Clear Completed",
   "clearCompletedBtnTitle": "Remove only completed items from the queue",
@@ -237,7 +236,6 @@
   "clickToCopy": "Click to copy",
   "fileNameCopied": "Filename copied",
   "pathCopied": "Path copied",
-  "copyPath": "Path",
   "deviceSyncLockNote": "Sync supports CUDA or CPU only. If NVIDIA CUDA is unavailable, GPU selection also runs on CPU. AMD/Intel use CPU. For normal work, large-v3-turbo with Vulkan support is recommended. The first use downloads about 4.5GB.",
   "deviceSyncBlackwellNote": "The Sync engine does not support this graphics card yet, so Sync models run on the CPU and are much slower. For speed, use Large v3 Turbo",
   "errorTranslationPassthrough": "The translation engine failed on almost all lines (the local model may have crashed). Subtitles were not translated. Try again, switch the device to CPU, or pick another translation method.",
@@ -319,7 +317,10 @@
     "pl": "Polish",
     "tr": "Turkish",
     "fa": "Persian",
-    "uk": "Ukrainian"
+    "uk": "Ukrainian",
+    "vi": "Vietnamese",
+    "nl": "Dutch",
+    "el": "Greek"
   },
   "engineSupportNote": {
     "deepl": "DeepL does not support Persian."

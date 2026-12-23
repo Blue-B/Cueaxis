@@ -442,7 +442,6 @@ async function continueProcessing() {
 
     currentProcessingIndex = i;
     file.status = 'translating';
-    file._startedAt = Date.now(); // the job's duration for the usage counts (also for a retried translation)
     window.electronAPI?.recordJobResult?.({ started: true }).catch(() => {}); // started minus finished: stopped jobs
     file._statsRecorded = false;
     file.progress = 0;
@@ -584,7 +583,6 @@ async function continueProcessing() {
 
   currentProcessingIndex = i;
   file.status = 'processing';
-  file._startedAt = Date.now();
   window.electronAPI?.recordJobResult?.({ started: true }).catch(() => {});
   file._statsRecorded = false;
   file.progress = 0;

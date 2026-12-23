@@ -11,12 +11,6 @@
   var root = document.documentElement;
   root.setAttribute('data-theme', dark ? 'dark' : 'light');
   try {
-    var size = localStorage.getItem('textSize');
-    if (size === 'small' || size === 'large' || size === 'xlarge') root.setAttribute('data-text-size', size);
-  } catch (_e) {
-    /* storage unavailable: normal size */
-  }
-  try {
     // Text size (Settings > General): small | normal | large | xlarge sets --text-scale in styles.css.
     var size = localStorage.getItem('textSize');
     if (size === 'small' || size === 'large' || size === 'xlarge') root.setAttribute('data-text-size', size);

@@ -20,7 +20,6 @@
   "btnRetryFailedLanguages": "失敗した言語を再試行",
   "dropTitle": "動画をドロップすると、字幕を作ります",
   "dropHint1": "動画、音声、SRT。すべてこのPC内で処理します",
-  "dropHint2": "MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT",
   "clearQueueBtn": "キューを削除",
   "clearCompletedBtn": "完了を削除",
   "clearCompletedBtnTitle": "完了した項目のみキューから削除",
@@ -237,7 +236,6 @@
   "clickToCopy": "クリックしてコピー",
   "fileNameCopied": "ファイル名をコピーしました",
   "pathCopied": "パスをコピーしました",
-  "copyPath": "パス",
   "deviceSyncLockNote": "SyncはCUDAまたはCPU専用です。NVIDIA CUDAが使えない場合、GPUを選んでもCPUで実行します。AMD/IntelではCPUを使います。通常の作業にはVulkan対応のlarge-v3-turboを推奨します。初回は約4.5GBをダウンロードします。",
   "deviceSyncBlackwellNote": "このグラフィックカードには Sync エンジンがまだ対応していないため、Sync モデルは CPU で動作し、かなり遅くなります。速く処理するには Large v3 Turbo を使ってください",
   "errorTranslationPassthrough": "翻訳エンジンがほぼ全ての行を翻訳できませんでした（ローカルモデルがクラッシュした可能性）。字幕は翻訳されていません。再試行するか、処理デバイスをCPUに変更するか、別の翻訳方式を選んでください。",
@@ -319,7 +317,10 @@
     "pl": "ポーランド語",
     "tr": "トルコ語",
     "fa": "ペルシア語",
-    "uk": "ウクライナ語"
+    "uk": "ウクライナ語",
+    "vi": "ベトナム語",
+    "nl": "オランダ語",
+    "el": "ギリシャ語"
   },
   "engineSupportNote": {
     "deepl": "DeepL はペルシア語をサポートしていません。"

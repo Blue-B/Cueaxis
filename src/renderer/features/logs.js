@@ -432,7 +432,6 @@ const LOG_I18N = {
   // Korean: main sends these local-translation lines in the formal style; the app's own lines end in ~요.
   ko: [
     { re: /^(로컬 번역: 번역하지 못한 줄은 원문 그대로) 둡니다/, to: '$1 둬요' },
-    { re: /^(로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로) 전환합니다/, to: '$1 바꿔요' },
     { re: /^(로컬 번역: .+에서 하나씩 번역으로 다시) 시도합니다/, to: '$1 시도해요' },
     {
       re: /^(로컬 번역: 그래픽카드에서 동시 번역을 처음 준비하고) 있습니다 \(몇 분 걸릴 수 있습니다\)/,
@@ -442,6 +441,14 @@ const LOG_I18N = {
     { re: /^(로컬 번역: GPU 메모리가 부족해 CPU로) 진행합니다/, to: '$1 진행해요' },
   ],
   en: [
+    {
+      re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/,
+      to: 'Missed-speech check: transcribing $1 stretches that speech detection left out…',
+    },
+    {
+      re: /^말소리 감지에서 빠진 말 다시 받아쓰기 완료: (\d+)줄 되찾음/,
+      to: 'Missed-speech check completed: recovered $1 cues',
+    },
     { re: /^긴 무음을 건너는 (\d+)줄 확인 중…/, to: 'Long-silence check: checking $1 cues that span a long silence…' },
     {
       re: /^긴 무음을 건너는 줄 확인 완료: (\d+)줄 시작을 옮김 \((\d+)\/(\d+)줄 확인\)/,
@@ -466,10 +473,6 @@ const LOG_I18N = {
       to: 'Local translation: preparing parallel translation on this graphics card for the first time (this can take a few minutes)',
     },
     {
-      re: /^로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로 전환합니다/,
-      to: 'Local translation: parallel processing unavailable; switching to one at a time',
-    },
-    {
       re: /^로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도합니다/,
       to: 'Local translation: insufficient memory; retrying one at a time on the same GPU',
     },
@@ -487,6 +490,11 @@ const LOG_I18N = {
     },
   ],
   ja: [
+    {
+      re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/,
+      to: '抜けた音声の確認: 音声検出から漏れた$1か所を文字起こし中…',
+    },
+    { re: /^말소리 감지에서 빠진 말 다시 받아쓰기 완료: (\d+)줄 되찾음/, to: '抜けた音声の確認完了: $1行を復元' },
     { re: /^긴 무음을 건너는 (\d+)줄 확인 중…/, to: '長い無音の確認: 長い無音をまたぐ$1行を確認中…' },
     {
       re: /^긴 무음을 건너는 줄 확인 완료: (\d+)줄 시작을 옮김 \((\d+)\/(\d+)줄 확인\)/,
@@ -509,10 +517,6 @@ const LOG_I18N = {
     {
       re: /^로컬 번역: 그래픽카드에서 동시 번역을 처음 준비하고 있습니다 \(몇 분 걸릴 수 있습니다\)/,
       to: 'ローカル翻訳: このグラフィックカードで同時翻訳を初めて準備しています（数分かかることがあります）',
-    },
-    {
-      re: /^로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로 전환합니다/,
-      to: 'ローカル翻訳: 同時処理を利用できないため個別処理に切り替えます',
     },
     {
       re: /^로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도합니다/,
@@ -542,6 +546,14 @@ const LOG_I18N = {
   ],
   pl: [
     {
+      re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/,
+      to: 'Sprawdzanie brakującej mowy: transkrybuję $1 fragmentów, których nie znalazło wykrywanie mowy…',
+    },
+    {
+      re: /^말소리 감지에서 빠진 말 다시 받아쓰기 완료: (\d+)줄 되찾음/,
+      to: 'Sprawdzanie brakującej mowy zakończone: odzyskano $1 wierszy',
+    },
+    {
       re: /^긴 무음을 건너는 (\d+)줄 확인 중…/,
       to: 'Sprawdzanie długiej ciszy: sprawdzam $1 wierszy obejmujących długą ciszę…',
     },
@@ -568,10 +580,6 @@ const LOG_I18N = {
       to: 'Tłumaczenie lokalne: pierwsze przygotowanie tłumaczenia równoległego na tej karcie graficznej (może potrwać kilka minut)',
     },
     {
-      re: /^로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로 전환합니다/,
-      to: 'Tłumaczenie lokalne: przetwarzanie równoległe niedostępne; przełączam na tryb pojedynczy',
-    },
-    {
       re: /^로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도합니다/,
       to: 'Tłumaczenie lokalne: za mało pamięci; ponawiam pojedynczo na tym samym GPU',
     },
@@ -589,6 +597,8 @@ const LOG_I18N = {
     },
   ],
   zh: [
+    { re: /^말소리 감지에서 빠진 구간 (\d+)곳 받아쓰는 중…/, to: '漏识别检查：正在识别语音检测漏掉的 $1 处语音…' },
+    { re: /^말소리 감지에서 빠진 말 다시 받아쓰기 완료: (\d+)줄 되찾음/, to: '漏识别检查完成：找回 $1 行' },
     { re: /^긴 무음을 건너는 (\d+)줄 확인 중…/, to: '长静音检查：正在检查跨越长静音的 $1 行…' },
     {
       re: /^긴 무음을 건너는 줄 확인 완료: (\d+)줄 시작을 옮김 \((\d+)\/(\d+)줄 확인\)/,
@@ -608,10 +618,6 @@ const LOG_I18N = {
     {
       re: /^로컬 번역: 그래픽카드에서 동시 번역을 처음 준비하고 있습니다 \(몇 분 걸릴 수 있습니다\)/,
       to: '本地翻译：正在此显卡上首次准备并行翻译（可能需要几分钟）',
-    },
-    {
-      re: /^로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로 전환합니다/,
-      to: '本地翻译：无法并行处理，切换为逐条处理',
     },
     {
       re: /^로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도합니다/,

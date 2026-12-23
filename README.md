@@ -230,10 +230,10 @@ MyMemory has daily limits; for longer jobs, consider another engine.
 
 - UI: Korean, English, Japanese, Chinese, Polish
 - 15 target languages for translation: ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
-- Whisper: automatic detection or 14 manual choices, including Ukrainian (`uk`). The manual list is not the limit of automatic detection.
+- Whisper: automatic detection or 17 manual choices, including Ukrainian (`uk`). The manual list is not the limit of automatic detection.
 - Cohere Transcribe 2 and Nano support 14 spoken languages: Korean, English, Japanese, Chinese, Vietnamese, Arabic, French, German, Spanish, Portuguese, Italian, Dutch, Greek, Polish
 
-For Greek, Dutch or Vietnamese, leave **Transcription language** on **Auto**. For languages outside this list, use Whisper.
+For spoken languages outside this list, use Whisper.
 
 ## Data storage
 

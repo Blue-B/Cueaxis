@@ -29,7 +29,26 @@ function rebuildLanguageSelectOptions(lang) {
   const sel = document.getElementById('languageSelect');
   if (!sel) return;
   const originalValue = sel.value;
-  const codes = ['auto', 'ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'hu', 'ar', 'pl', 'uk'];
+  const codes = [
+    'auto',
+    'ko',
+    'en',
+    'ja',
+    'zh',
+    'es',
+    'fr',
+    'de',
+    'it',
+    'pt',
+    'ru',
+    'hu',
+    'ar',
+    'pl',
+    'uk',
+    'vi',
+    'nl',
+    'el',
+  ];
   sel.replaceChildren();
   codes.forEach((code) => {
     const opt = document.createElement('option');

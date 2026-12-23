@@ -2,7 +2,7 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.6.5] - 2026-12-21
+## [2.6.5] - 2026-12-23
 
 The subtitle list on the processing view can be searched, copied and folded, problems reported in #88 to #95 are fixed, and the Windows download is about 32 MB smaller. Linux packages (AppImage, .deb) can be built from source. Local translation moves to node-llama-cpp 3.22.4, a failed file says more plainly what went wrong, and an experimental time left shows while files are processed. Local translation is faster: the app window no longer takes graphics card time during a job, and up to 16 groups of subtitles are translated at once on NVIDIA cards.
 
@@ -18,6 +18,7 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **A privacy section in the README (5 languages):** what is sent once a day with the update check, what is never sent, the random install id, how to turn it off, and that online translation engines get the subtitle text from the user's PC while the local translator sends nothing.
 - **Cohere stops when it does not support the spoken language:** on “Auto”, speech in a language outside its 14 came back as nonsense without an error. In a file longer than 4 minutes, four 20-second pieces are now heard first; when the engine's own confidence in them is low, the file ends there with the reason and the advice to choose a Whisper model. The engine runs with its batched beam search on “Auto”, which made that check about 2.5 times faster on nonsense that repeats itself (Ukrainian 71 s to 29 s) and changed nothing in supported languages. A shorter file is judged once it is transcribed. If only the rest of a long file turns out that way, its subtitles are kept and the Activity log (a toast when the log is not on screen) says so.
 - **Cohere on “Auto” keeps both languages of a mixed video:** the engine writes each piece of audio in one language, so with 30-second pieces a sentence in the other language could go missing. “Auto” now uses 10-second pieces. In 14 test clips that switch between two languages, 1 of 154 sentences was missing instead of 23. Clips in one language made about as many errors as before on average (12.0 instead of 12.2 % over 56 clips), though the wording can differ. A chosen language still uses 30-second pieces.
+- **Vietnamese, Dutch and Greek** can be chosen as the spoken language. Cohere supports them, but until now they were only reachable through “Auto”.
 - **Claude Opus 5.6 and Sonnet 5.6** are in the list of Claude models (released December 21, 2026). The default stays Claude Sonnet 5.5.
 - **Linux build check on GitHub:** `.github/workflows/linux.yml` builds both Linux packages, checks their contents and starts the AppImage under Xvfb for pull requests to main that touch the app or its packaging, and for version tags. The packages stay with the workflow run for 14 days; they are not attached to the release.
 
@@ -73,6 +74,9 @@ The subtitle list on the processing view can be searched, copied and folded, pro
 - **The subtitle list follows the translation:** when the list was at its end, as it is after speech recognition, it stayed there while the file was translated. It now keeps the line being translated in view, in every target language and in subtitles with speaker dashes.
 - **A notice did not show while the Activity log was folded:** it was written only to the folded log. It is now a toast as well.
 - **Local translation ended with “Failed to create context” when the graphics driver refused the memory** after the model had loaded. It now tries once more and then goes on with the CPU, as it did for the other out-of-memory messages.
+- **“Download later” was forgotten when the app was closed during first-run setup:** on a PC with an NVIDIA card, closing the app while the acceleration pack downloaded made the next start download the postponed models too.
+- **Two lines of the missed-speech check stayed Korean in the Activity log** in every interface language.
+- **A media file with a very long comment or description tag** (about 4 KB or more) skipped the missed-speech check. The tags are no longer copied into the temporary WAV.
 
 Thanks to @ThorstenWessel for the reports #88 to #95.
 

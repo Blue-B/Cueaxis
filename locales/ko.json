@@ -20,7 +20,6 @@
   "btnRetryFailedLanguages": "실패한 언어 다시 시도",
   "dropTitle": "영상을 여기에 끌어다 놓으세요",
   "dropHint1": "동영상, 오디오, SRT 파일을 넣을 수 있어요. 처리는 모두 이 PC에서 해요",
-  "dropHint2": "MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT",
   "clearQueueBtn": "대기열 삭제",
   "clearCompletedBtn": "완료 제거",
   "clearCompletedBtnTitle": "완료된 항목만 대기열에서 빼기",
@@ -237,7 +236,6 @@
   "clickToCopy": "클릭하여 복사",
   "fileNameCopied": "파일명 복사됨",
   "pathCopied": "경로 복사됨",
-  "copyPath": "경로",
   "deviceSyncLockNote": "싱크 특화 모델은 CUDA나 CPU로만 돌아가요. NVIDIA CUDA가 없으면 GPU를 골라도 CPU로 실행해요. AMD/Intel에서는 CPU를 쓰니, 평소 작업에는 Vulkan을 지원하는 Large v3 Turbo를 권해요. 처음 쓸 때 약 4.5GB를 받아요.",
   "deviceSyncBlackwellNote": "이 그래픽카드는 싱크 특화 모델이 아직 지원하지 않아서 CPU로 돌아가고 많이 느려요. 빠르게 하려면 Large v3 Turbo를 쓰세요",
   "errorTranslationPassthrough": "거의 모든 줄을 번역하지 못해서 자막이 번역되지 않았어요(이 PC 번역 모델이 실패했을 수 있어요). 다시 시도하거나, 처리 장치를 CPU로 바꾸거나, 다른 번역 방식을 고르세요.",
@@ -319,7 +317,10 @@
     "pl": "폴란드어",
     "tr": "터키어",
     "fa": "페르시아어",
-    "uk": "우크라이나어"
+    "uk": "우크라이나어",
+    "vi": "베트남어",
+    "nl": "네덜란드어",
+    "el": "그리스어"
   },
   "engineSupportNote": {
     "deepl": "DeepL은 페르시아어를 지원하지 않아요"

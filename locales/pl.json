@@ -20,7 +20,6 @@
   "btnRetryFailedLanguages": "Ponów nieudane języki",
   "dropTitle": "Upuść wideo, a przygotujemy napisy",
   "dropHint1": "Wideo, audio lub SRT; wszystko zostaje na tym komputerze",
-  "dropHint2": "MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT",
   "clearQueueBtn": "Wyczyść",
   "clearCompletedBtn": "Usuń ukończone",
   "clearCompletedBtnTitle": "Usuń z kolejki tylko ukończone elementy",
@@ -237,7 +236,6 @@
   "clickToCopy": "Kliknij aby skopiować",
   "fileNameCopied": "Nazwa pliku skopiowana",
   "pathCopied": "Ścieżka skopiowana",
-  "copyPath": "Ścieżka",
   "deviceSyncLockNote": "Sync obsługuje tylko CUDA lub CPU. Gdy CUDA NVIDIA jest niedostępna, wybór GPU również uruchamia CPU. AMD/Intel używają CPU. Do zwykłych zadań polecany jest large-v3-turbo z Vulkanem. Pierwsze użycie pobiera około 4,5 GB.",
   "deviceSyncBlackwellNote": "Silnik Sync nie obsługuje jeszcze tej karty graficznej, więc modele Sync działają na CPU i są znacznie wolniejsze. Aby było szybciej, użyj Large v3 Turbo",
   "errorTranslationPassthrough": "Silnik tłumaczenia zawiódł na prawie wszystkich liniach (model lokalny mógł ulec awarii). Napisy nie zostały przetłumaczone. Spróbuj ponownie, zmień urządzenie na CPU lub wybierz inną metodę tłumaczenia.",
@@ -319,7 +317,10 @@
     "pl": "Polski",
     "tr": "Turecki",
     "fa": "Perski",
-    "uk": "Ukraiński"
+    "uk": "Ukraiński",
+    "vi": "Wietnamski",
+    "nl": "Niderlandzki",
+    "el": "Grecki"
   },
   "engineSupportNote": {
     "deepl": "DeepL nie obsługuje języka perskiego."

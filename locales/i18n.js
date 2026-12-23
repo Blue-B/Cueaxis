@@ -28,7 +28,6 @@ const I18N = {
     btnRetryFailedLanguages: '실패한 언어 다시 시도',
     dropTitle: '영상을 여기에 끌어다 놓으세요',
     dropHint1: '동영상, 오디오, SRT 파일을 넣을 수 있어요. 처리는 모두 이 PC에서 해요',
-    dropHint2: 'MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT',
     clearQueueBtn: '대기열 삭제',
     clearCompletedBtn: '완료 제거',
     clearCompletedBtnTitle: '완료된 항목만 대기열에서 빼기',
@@ -267,7 +266,6 @@ const I18N = {
     clickToCopy: '클릭하여 복사',
     fileNameCopied: '파일명 복사됨',
     pathCopied: '경로 복사됨',
-    copyPath: '경로',
     deviceSyncLockNote:
       '싱크 특화 모델은 CUDA나 CPU로만 돌아가요. NVIDIA CUDA가 없으면 GPU를 골라도 CPU로 실행해요. AMD/Intel에서는 CPU를 쓰니, 평소 작업에는 Vulkan을 지원하는 Large v3 Turbo를 권해요. 처음 쓸 때 약 4.5GB를 받아요.',
     deviceSyncBlackwellNote:
@@ -356,6 +354,9 @@ const I18N = {
       tr: '터키어',
       fa: '페르시아어',
       uk: '우크라이나어',
+      vi: '베트남어',
+      nl: '네덜란드어',
+      el: '그리스어',
     },
     engineSupportNote: {
       deepl: 'DeepL은 페르시아어를 지원하지 않아요',
@@ -873,7 +874,6 @@ const I18N = {
     btnRetryFailedLanguages: 'Retry failed languages',
     dropTitle: 'Drop a video and get subtitles',
     dropHint1: 'Video, audio or SRT; everything stays on this PC',
-    dropHint2: 'MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT',
     clearQueueBtn: 'Clear Queue',
     clearCompletedBtn: 'Clear Completed',
     clearCompletedBtnTitle: 'Remove only completed items from the queue',
@@ -1117,7 +1117,6 @@ const I18N = {
     clickToCopy: 'Click to copy',
     fileNameCopied: 'Filename copied',
     pathCopied: 'Path copied',
-    copyPath: 'Path',
     deviceSyncLockNote:
       'Sync supports CUDA or CPU only. If NVIDIA CUDA is unavailable, GPU selection also runs on CPU. AMD/Intel use CPU. For normal work, large-v3-turbo with Vulkan support is recommended. The first use downloads about 4.5GB.',
     deviceSyncBlackwellNote:
@@ -1206,6 +1205,9 @@ const I18N = {
       tr: 'Turkish',
       fa: 'Persian',
       uk: 'Ukrainian',
+      vi: 'Vietnamese',
+      nl: 'Dutch',
+      el: 'Greek',
     },
     engineSupportNote: {
       deepl: 'DeepL does not support Persian.',
@@ -1736,7 +1738,6 @@ const I18N = {
     btnRetryFailedLanguages: '失敗した言語を再試行',
     dropTitle: '動画をドロップすると、字幕を作ります',
     dropHint1: '動画、音声、SRT。すべてこのPC内で処理します',
-    dropHint2: 'MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT',
     clearQueueBtn: 'キューを削除',
     clearCompletedBtn: '完了を削除',
     clearCompletedBtnTitle: '完了した項目のみキューから削除',
@@ -1979,7 +1980,6 @@ const I18N = {
     clickToCopy: 'クリックしてコピー',
     fileNameCopied: 'ファイル名をコピーしました',
     pathCopied: 'パスをコピーしました',
-    copyPath: 'パス',
     deviceSyncLockNote:
       'SyncはCUDAまたはCPU専用です。NVIDIA CUDAが使えない場合、GPUを選んでもCPUで実行します。AMD/IntelではCPUを使います。通常の作業にはVulkan対応のlarge-v3-turboを推奨します。初回は約4.5GBをダウンロードします。',
     deviceSyncBlackwellNote:
@@ -2068,6 +2068,9 @@ const I18N = {
       tr: 'トルコ語',
       fa: 'ペルシア語',
       uk: 'ウクライナ語',
+      vi: 'ベトナム語',
+      nl: 'オランダ語',
+      el: 'ギリシャ語',
     },
     engineSupportNote: {
       deepl: 'DeepL はペルシア語をサポートしていません。',
@@ -2587,7 +2590,6 @@ const I18N = {
     btnRetryFailedLanguages: '重试失败的语言',
     dropTitle: '拖入视频，自动生成字幕',
     dropHint1: '视频、音频或 SRT，所有处理都在这台电脑上完成',
-    dropHint2: 'MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT',
     clearQueueBtn: '清空队列',
     clearCompletedBtn: '清除已完成',
     clearCompletedBtnTitle: '仅从队列中移除已完成项',
@@ -2816,7 +2818,6 @@ const I18N = {
     clickToCopy: '点击复制',
     fileNameCopied: '已复制文件名',
     pathCopied: '已复制路径',
-    copyPath: '路径',
     deviceSyncLockNote:
       'Sync仅支持CUDA或CPU。没有NVIDIA CUDA时，即使选择GPU也会使用CPU。AMD/Intel使用CPU。日常任务推荐支持Vulkan的large-v3-turbo。首次使用需下载约4.5GB。',
     deviceSyncBlackwellNote:
@@ -2904,6 +2905,9 @@ const I18N = {
       tr: '土耳其语',
       fa: '波斯语',
       uk: '乌克兰语',
+      vi: '越南语',
+      nl: '荷兰语',
+      el: '希腊语',
     },
     engineSupportNote: {
       deepl: 'DeepL 不支持波斯语。',
@@ -3413,7 +3417,6 @@ const I18N = {
     btnRetryFailedLanguages: 'Ponów nieudane języki',
     dropTitle: 'Upuść wideo, a przygotujemy napisy',
     dropHint1: 'Wideo, audio lub SRT; wszystko zostaje na tym komputerze',
-    dropHint2: 'MP4, AVI, MKV, MOV, WMV, WEBM, TS, MTS, MPG, 3GP, SRT',
     clearQueueBtn: 'Wyczyść',
     clearCompletedBtn: 'Usuń ukończone',
     clearCompletedBtnTitle: 'Usuń z kolejki tylko ukończone elementy',
@@ -3659,7 +3662,6 @@ const I18N = {
     clickToCopy: 'Kliknij aby skopiować',
     fileNameCopied: 'Nazwa pliku skopiowana',
     pathCopied: 'Ścieżka skopiowana',
-    copyPath: 'Ścieżka',
     deviceSyncLockNote:
       'Sync obsługuje tylko CUDA lub CPU. Gdy CUDA NVIDIA jest niedostępna, wybór GPU również uruchamia CPU. AMD/Intel używają CPU. Do zwykłych zadań polecany jest large-v3-turbo z Vulkanem. Pierwsze użycie pobiera około 4,5 GB.',
     deviceSyncBlackwellNote:
@@ -3748,6 +3750,9 @@ const I18N = {
       tr: 'Turecki',
       fa: 'Perski',
       uk: 'Ukraiński',
+      vi: 'Wietnamski',
+      nl: 'Niderlandzki',
+      el: 'Grecki',
     },
     engineSupportNote: {
       deepl: 'DeepL nie obsługuje języka perskiego.',

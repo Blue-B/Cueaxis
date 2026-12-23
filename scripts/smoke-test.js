@@ -4464,7 +4464,7 @@ async function runCohereProgressKeepsMoving() {
   const { run: cohereDoubtsLanguage } = sandboxMainFunction('cohereDoubtsLanguage', {});
   let clock = 1_000_000;
   // Starts one job with a fake engine. The test moves the clock, fires the progress timer and ends the engine.
-  const start = async (device = 'gpu', durationSec = audioSec, language = 'en') => {
+  const start = async (device = 'gpu', durationSec = audioSec, language = 'en', cutPieces = null) => {
     let ticker = null;
     const log = [];
     const timeLimits = []; // hours, one per engine run
@@ -4474,7 +4474,7 @@ async function runCohereProgressKeepsMoving() {
     const sandbox = sandboxMainFunction('runCohereExtraction', {
       cohereDoubtsLanguage,
       LANGUAGE_CHECK_MIN_SEC: 240,
-      writeCompactWav: (_wav, _sample, pieces) => samples.push(pieces),
+      writeCompactWav: cutPieces || ((_wav, _sample, pieces) => samples.push(pieces)),
       Date: { now: () => clock },
       setInterval: (fn, ms) => {
         assert.strictEqual(ms, TICK_MS);
@@ -4737,6 +4737,21 @@ async function runCohereProgressKeepsMoving() {
     assert.strictEqual(lateWarnings.length, 1);
     assert.match(lateWarnings[0], /^\[Warning\] "movie\.mp4": the spoken language may be one Cohere/);
     assert.match(long.log.at(-1), /^SRT saved: /);
+    // The pieces cannot be cut from this WAV: the whole file runs at once and is judged when it is done.
+    const cannotCut = () => {
+      throw new Error('WAV is not 16 kHz mono 16-bit PCM');
+    };
+    for (const [confidence, supported] of [
+      [0.95, true],
+      [0.7, false],
+    ]) {
+      const uncut = await start('gpu', audioSec, 'auto', cannotCut);
+      assert.strictEqual(uncut.engine().wav, 'movie.wav');
+      uncut.finish(0, [segment(60, confidence)]);
+      if (supported) assert.strictEqual(await uncut.job, path.join(root, 'movie.srt'));
+      else await assert.rejects(uncut.job, /does not seem to support the spoken language/);
+      assert.strictEqual(uncut.engines.length, 1);
+    }
     // Stop during the check.
     const stoppedCheck = await start('gpu', audioSec, 'auto');
     stoppedCheck.sandbox.state.stop();

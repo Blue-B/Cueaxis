@@ -1593,11 +1593,6 @@ textarea:focus-visible {
   background: var(--bg-sunken);
   margin: 7px 0;
 }
-.sk-shimmer,
-.cue-skeleton .sk {
-  position: relative;
-  overflow: hidden;
-}
 /* Placeholder lines stay still: anything that moves smoothly makes the GPU redraw the window every frame, and speech
    recognition and local translation need that GPU (see floatWispy). */
 .cue-tr.is-pending {

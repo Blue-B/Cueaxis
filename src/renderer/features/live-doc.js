@@ -345,7 +345,7 @@ function _cueRow(cue, index, live, translating) {
     body.appendChild(tr);
   } else if (translating) {
     const pending = document.createElement('div');
-    pending.className = 'cue-tr is-pending sk-shimmer';
+    pending.className = 'cue-tr is-pending';
     body.appendChild(pending);
   }
   li.append(idx, stamp, body);

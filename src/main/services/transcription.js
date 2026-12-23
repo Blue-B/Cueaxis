@@ -2389,6 +2389,8 @@ function convertToWav(inputPath) {
       '1', // 모노
       '-c:a',
       'pcm_s16le', // 16-bit PCM
+      '-map_metadata',
+      '-1', // a long description tag would push the audio past the header writeCompactWav reads
       wavPath,
     ];
 
@@ -4034,17 +4036,24 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
     );
 
   try {
-    const checkFirst = lang === 'auto' && durationSec > LANGUAGE_CHECK_MIN_SEC;
+    let checkFirst = lang === 'auto' && durationSec > LANGUAGE_CHECK_MIN_SEC;
     if (checkFirst) {
       const sampleWav = path.join(outputDir, 'language-check.wav');
       const pieces = [1, 3, 5, 7].map((k) => {
         const start = (durationSec * 1000 * k) / 8 - 10000;
         return { start, end: start + 20000 };
       });
-      writeCompactWav(wavPath, sampleWav, pieces, 500);
-      const { json } = await runEngine(sampleWav);
-      if (cohereDoubtsLanguage(json?.transcription || [])) throw languageError();
-      fs.rmSync(`${outBase}.json`, { force: true });
+      try {
+        writeCompactWav(wavPath, sampleWav, pieces, 500);
+      } catch (e) {
+        console.warn(`[Cohere] language check skipped: ${e.message}`);
+        checkFirst = false; // the finished transcript is judged instead
+      }
+      if (checkFirst) {
+        const { json } = await runEngine(sampleWav);
+        if (cohereDoubtsLanguage(json?.transcription || [])) throw languageError();
+        fs.rmSync(`${outBase}.json`, { force: true });
+      }
     }
     const finishedRun = await runEngine();
     const { json } = finishedRun;
@@ -4899,7 +4908,6 @@ function sendToRenderer(channel, payload) {
 
 function setMainWindow(window) {
   mainWindow = window;
-  translator.setMainWindow(window);
   // 로컬 번역 엔진도 진행 로그를 보낼 창이 필요하다. 순환 참조를 피하려고
   // 여기서 지연 로드한다(local-translator는 transcription을 require하지 않는다).
   try {

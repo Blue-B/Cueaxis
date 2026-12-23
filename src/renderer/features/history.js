@@ -111,16 +111,14 @@ function deleteHistoryItem(ts) {
 }
 window.deleteHistoryItem = deleteHistoryItem;
 
-// One finished job for the anonymous daily counts (only ok, a short error code and how long it took).
+// One finished job for the anonymous daily counts (only ok and a short error code).
 function recordJobForStats(file, errorMsg) {
   if (!file || file._statsRecorded || !window.electronAPI?.recordJobResult) return;
   if (!['completed', 'error'].includes(file.status)) return;
   file._statsRecorded = true;
   const ok = file.status === 'completed';
   const code = ok ? '' : jobFailureCode(errorMsg || file.lastError);
-  window.electronAPI
-    .recordJobResult({ ok, code, seconds: file._startedAt ? (Date.now() - file._startedAt) / 1000 : 0 })
-    .catch(() => {});
+  window.electronAPI.recordJobResult({ ok, code }).catch(() => {});
 }
 
 function saveFileToHistory(file, errorMsg) {

@@ -225,10 +225,10 @@ MyMemory ma dzienne limity; przy dłuższych zadaniach rozważ inny silnik.
 
 - Interfejs: koreański, angielski, japoński, chiński, polski
 - 15 języków docelowych tłumaczenia: ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
-- Whisper wykrywa język automatycznie. Ręcznie można wybrać 14 języków, w tym ukraiński (`uk`). Automatyczne wykrywanie obejmuje też języki spoza listy.
+- Whisper wykrywa język automatycznie. Ręcznie można wybrać 17 języków, w tym ukraiński (`uk`). Automatyczne wykrywanie obejmuje też języki spoza listy.
 - Cohere Transcribe 2 i Nano obsługują 14 języków nagrania: koreański, angielski, japoński, chiński, wietnamski, arabski, francuski, niemiecki, hiszpański, portugalski, włoski, niderlandzki, grecki, polski
 
-Dla greckiego, niderlandzkiego i wietnamskiego pozostaw **Język transkrypcji** na **Automatycznie**. Do języków spoza tej listy użyj Whisper.
+Do języków spoza tej listy użyj Whisper.
 
 ## Przechowywanie danych
 

@@ -285,13 +285,13 @@ async function run() {
   // A setup closed during the downloads returns to them: the saved step survives a config reload.
   const wizardSaved = await w.evaluate(async () => {
     await window.electronAPI.saveApiKeys({
-      firstRunWizard: { step: 'download', speech: 'whisper-base', translation: 'hy-mt-mt3-1.8b' },
+      firstRunWizard: { step: 'download', speech: 'whisper-base', translation: 'hy-mt-mt3-1.8b', later: true },
     });
     const keys = (await window.electronAPI.loadApiKeys()).keys;
     await window.electronAPI.saveApiKeys({ firstRunWizard: null });
     return keys.firstRunWizard;
   });
-  if (wizardSaved?.step !== 'download' || wizardSaved.speech !== 'whisper-base')
+  if (wizardSaved?.step !== 'download' || wizardSaved.speech !== 'whisper-base' || wizardSaved.later !== true)
     fail('Wizard resume state was not saved');
   ok(
     'First run: four-step setup, language preselected, not dismissable, every model selectable with fit text, online translator pick, Back during the disk check starts nothing and keeps the setup unfinished, Back from failed downloads, Skip for now keeps the picks and the other download, a job waits for that download, resume state saved'

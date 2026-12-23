@@ -17,7 +17,6 @@ function runLogLocalizationTests() {
     '로컬 번역: GPU 메모리가 부족해 CPU로 진행합니다',
     '로컬 번역: 실행 정보',
     '로컬 번역: 처리 완료',
-    '로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로 전환합니다',
     '로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도합니다',
     '로컬 번역: 병렬 실행 준비에 실패해 같은 GPU에서 하나씩 번역으로 다시 시도합니다',
     '로컬 번역: 번역하지 못한 줄은 원문 그대로 둡니다',
@@ -29,7 +28,6 @@ function runLogLocalizationTests() {
       '로컬 번역: GPU 메모리가 부족해 CPU로 진행해요',
       '로컬 번역: 실행 정보',
       '로컬 번역: 처리 완료',
-      '로컬 번역: 동시 처리를 사용할 수 없어 개별 처리로 바꿔요',
       '로컬 번역: 메모리가 부족해 같은 GPU에서 하나씩 번역으로 다시 시도해요',
       '로컬 번역: 병렬 실행 준비에 실패해 같은 GPU에서 하나씩 번역으로 다시 시도해요',
       '로컬 번역: 번역하지 못한 줄은 원문 그대로 둬요',
@@ -39,7 +37,6 @@ function runLogLocalizationTests() {
       'Local translation: using CPU because of insufficient GPU memory',
       'Local translation: runtime',
       'Local translation: completed',
-      'Local translation: parallel processing unavailable; switching to one at a time',
       'Local translation: insufficient memory; retrying one at a time on the same GPU',
       'Local translation: parallel setup failed; retrying one at a time on the same GPU',
       'Local translation: kept the source text for a line that could not be translated',
@@ -49,7 +46,6 @@ function runLogLocalizationTests() {
       'ローカル翻訳: GPUメモリが不足しているためCPUで続行します',
       'ローカル翻訳: 実行情報',
       'ローカル翻訳: 処理完了',
-      'ローカル翻訳: 同時処理を利用できないため個別処理に切り替えます',
       'ローカル翻訳: メモリ不足のため、同じGPUで1件ずつ再試行します',
       'ローカル翻訳: 並列処理の準備に失敗したため、同じGPUで1件ずつ再試行します',
       'ローカル翻訳: 翻訳できなかった行は原文のまま残します',
@@ -59,7 +55,6 @@ function runLogLocalizationTests() {
       '本地翻译：GPU 内存不足，改用 CPU 继续',
       '本地翻译：运行信息',
       '本地翻译：处理完成',
-      '本地翻译：无法并行处理，切换为逐条处理',
       '本地翻译：内存不足，将在同一 GPU 上逐条重试',
       '本地翻译：并行处理准备失败，将在同一 GPU 上逐条重试',
       '本地翻译：无法翻译的行保留原文',
@@ -69,7 +64,6 @@ function runLogLocalizationTests() {
       'Tłumaczenie lokalne: używam CPU z powodu braku pamięci GPU',
       'Tłumaczenie lokalne: informacje o wykonaniu',
       'Tłumaczenie lokalne: ukończono',
-      'Tłumaczenie lokalne: przetwarzanie równoległe niedostępne; przełączam na tryb pojedynczy',
       'Tłumaczenie lokalne: za mało pamięci; ponawiam pojedynczo na tym samym GPU',
       'Tłumaczenie lokalne: przygotowanie pracy równoległej nie powiodło się; ponawiam pojedynczo na tym samym GPU',
       'Tłumaczenie lokalne: wiersz, którego nie udało się przetłumaczyć, pozostaje w oryginale',
@@ -286,21 +280,34 @@ function runLogLocalizationTests() {
   const skipped = [
     '받아쓰기에서 빠진 말 2곳 다시 받아쓰는 중…',
     '빠진 말 다시 받아쓰기 완료: 14줄 되찾음 (2/2곳 확인)',
+    '말소리 감지에서 빠진 구간 3곳 받아쓰는 중…',
+    '말소리 감지에서 빠진 말 다시 받아쓰기 완료: 5줄 되찾음',
   ];
   const skippedLocalized = {
     en: [
       'Missed-speech check: re-transcribing 2 stretches of speech missing from the transcription…',
       'Missed-speech check completed: recovered 14 cues (2/2 stretches checked)',
+      'Missed-speech check: transcribing 3 stretches that speech detection left out…',
+      'Missed-speech check completed: recovered 5 cues',
     ],
     ja: [
       '抜けた音声の確認: 文字起こしから抜けた2か所をもう一度文字起こし中…',
       '抜けた音声の確認完了: 14行を復元 (2/2か所を確認)',
+      '抜けた音声の確認: 音声検出から漏れた3か所を文字起こし中…',
+      '抜けた音声の確認完了: 5行を復元',
     ],
     pl: [
       'Sprawdzanie brakującej mowy: ponownie transkrybuję 2 fragmentów, których brakuje w transkrypcji…',
       'Sprawdzanie brakującej mowy zakończone: odzyskano 14 wierszy (sprawdzono 2/2 fragmentów)',
+      'Sprawdzanie brakującej mowy: transkrybuję 3 fragmentów, których nie znalazło wykrywanie mowy…',
+      'Sprawdzanie brakującej mowy zakończone: odzyskano 5 wierszy',
     ],
-    zh: ['漏识别检查：正在重新识别转写中漏掉的 2 处语音…', '漏识别检查完成：找回 14 行（已检查 2/2 处）'],
+    zh: [
+      '漏识别检查：正在重新识别转写中漏掉的 2 处语音…',
+      '漏识别检查完成：找回 14 行（已检查 2/2 处）',
+      '漏识别检查：正在识别语音检测漏掉的 3 处语音…',
+      '漏识别检查完成：找回 5 行',
+    ],
     ko: skipped,
   };
   for (const [lang, expected] of Object.entries(skippedLocalized)) {
@@ -313,7 +320,7 @@ function runLogLocalizationTests() {
     );
     assert.deepStrictEqual(
       shown.map((line) => context._classifyLog(line.trim()).id),
-      ['info', 'success'],
+      ['info', 'success', 'info', 'success'],
       lang
     );
   }

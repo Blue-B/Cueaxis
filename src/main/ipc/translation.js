@@ -324,7 +324,7 @@ function registerTranslationHandlers(ipcMain, translator) {
                 });
               },
               sourceLang,
-              { policy: swap ? 'overwrite' : destination.policy }
+              { policy: swap ? 'overwrite' : destination.policy, spokenLang }
             );
             if (translator._aborted) throw new Error('ABORTED: Translation stopped by user');
             if (measured && work)

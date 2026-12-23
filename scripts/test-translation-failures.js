@@ -338,14 +338,14 @@ async function runUnchangedSubtitlesAreSavedOnceTheEngineTranslates(dir) {
   };
   const srtOf = (texts) =>
     texts.map((text, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},500\n${text}\n`).join('\n');
-  const run = async (method, answer, lang = 'en', source = transcript) => {
+  const run = async (method, answer, lang = 'en', source = transcript, chosen = 'auto', heard = null) => {
     fs.writeFileSync(input, source);
     const translator = quietTranslator({ deepl: 'key:fx', openai: 'sk-test', maxConcurrent: 1 });
     const sent = [];
     engines[method](translator, answer, sent);
-    // An extraction with "Auto" whose speech engine named no language: no spokenLang, no sourceLang.
-    const request = loadRenderer([lang]).translationRequest({}, input, method, 'auto', false, { language: null });
-    assert.strictEqual(request.spokenLang, null);
+    // By default an extraction with "Auto" whose speech engine named no language: no spokenLang, no sourceLang.
+    const request = loadRenderer([lang]).translationRequest({}, input, method, chosen, false, { language: heard });
+    assert.strictEqual(request.spokenLang, heard || (chosen === 'auto' ? null : chosen));
     const result = await makeIpc(translator)(request);
     const saved = result.outputs?.[lang] && fs.readFileSync(result.outputs[lang], 'utf8');
     for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name));
@@ -396,6 +396,9 @@ async function runUnchangedSubtitlesAreSavedOnceTheEngineTranslates(dir) {
     assert.strictEqual(mixed.saved, srtOf([...koreanLines, '번역한 줄']), method);
     assert.deepStrictEqual(Array.from(mixed.result.unchangedLangs), [], method);
   }
+  // A run of commas is one comma in a kept line too.
+  const commas = await run('deepl', () => '번역한 줄', 'ko', srtOf(['아,,,,,,,,', 'I think we should leave.']));
+  assert.strictEqual(commas.saved, srtOf(['아,', '번역한 줄']));
   // The other lines still have to be translated: an engine that echoes them fails the file.
   const echoed = await run('deepl', (text) => text, 'ko', srtOf([...koreanLines, ...english, ...english]));
   assert.match(String(echoed.result.error), /^TRANSLATION_PASSTHROUGH: 6\/6 /);
@@ -415,6 +418,33 @@ async function runUnchangedSubtitlesAreSavedOnceTheEngineTranslates(dir) {
     String((await run('deepl', (text) => text, 'ko', word)).result.error),
     /^TRANSLATION_PASSTHROUGH: 1\/1 /
   );
+
+  // French that came back untranslated, beside one Japanese line that was translated: with French known as the spoken
+  // language (chosen, or heard by the speech engine) the file fails, and Korean into English is still a mixed file.
+  const french = ['Bonjour à tous.', 'Nous devons partir.', 'Il fait froid ici.', 'Merci beaucoup à vous.'];
+  const hallucinated = srtOf([...french, ...french, 'Au revoir.', 'ご視聴ありがとうございました']);
+  const onlyJapanese = (text) => (/[ぁ-ん]/.test(text) ? 'Thanks for watching.' : text);
+  for (const [chosen, heard] of [
+    ['fr', null],
+    ['auto', 'fr'],
+  ]) {
+    const kept = await run('deepl', onlyJapanese, 'en', hallucinated, chosen, heard);
+    assert.match(String(kept.result.error), /^TRANSLATION_PASSTHROUGH: 9\/10 /, `${chosen} ${heard}`);
+    assert.strictEqual(kept.saved, undefined);
+  }
+  const spokenKorean = await run('deepl', (text) => (/[가-힣]/.test(text) ? 'Translated.' : text), 'en', both, 'ko');
+  assert.strictEqual(spokenKorean.result.success, true, 'Korean speech with English lines');
+  // Unknown language: most lines failed with an error, so the one that got through proves nothing.
+  const mostFailed = await run(
+    'deepl',
+    (text) => {
+      if (!/[ぁ-ん]/.test(text)) throw httpError(500);
+      return 'Thanks for watching.';
+    },
+    'en',
+    hallucinated
+  );
+  assert.strictEqual(mostFailed.result.success, false);
 
   // The local model refuses a line it gave back unchanged. The same files, with the real batch loop.
   const localBatch = localTranslator.translateLocalBatch;
