@@ -17,6 +17,12 @@ const CLI_NAME = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli
 const WHISPER_CLI = path.join(WHISPER_CPP_DIR, CLI_NAME);
 const CPU_DIR = path.join(WHISPER_CPP_DIR, 'cpu');
 const CPU_CLI = path.join(CPU_DIR, CLI_NAME);
+// The missed-speech check runs this tool (src/main/services/transcription.js); the Windows archives already hold it.
+const VAD_SEGMENTS_TOOL = 'whisper-vad-speech-segments';
+// WHISPER_PORTABLE_BUILD=1: build whisper.cpp for any x64 CPU with AVX2 instead of the build machine's own CPU. The
+// marker file tells such an engine from a native one left by an earlier install, which is then built again.
+const PORTABLE_BUILD = process.platform !== 'win32' && process.env.WHISPER_PORTABLE_BUILD === '1';
+const PORTABLE_MARKER = path.join(WHISPER_CPP_DIR, 'portable-build.txt');
 // whisper.cpp는 버전을 고정해 받는다. releases/latest를 따라가면 업스트림이
 // 새 빌드를 낼 때마다 검증하지 않은 엔진이 그대로 실려 나가고(v2.4.4가
 // 1.9.1 -> 1.9.2로 조용히 갈아끼운 사례), 같은 소스를 빌드해도 결과가
@@ -234,6 +240,7 @@ const isPinnedWhisperCli = (cliPath = WHISPER_CLI, libDir = WHISPER_CPP_DIR) => 
   });
   return `${probe.stdout}\n${probe.stderr}`.includes(`whisper.cpp version: ${WHISPER_CPP_VERSION.slice(1)}`);
 };
+const isWantedEngine = () => isPinnedWhisperCli() && (!PORTABLE_BUILD || fs.existsSync(PORTABLE_MARKER));
 /**
  * Fetch latest release info from GitHub API
  * @returns {Promise<Object>} Release data
@@ -614,13 +621,6 @@ async function buildWhisperFromSource(withCuda) {
 
     let cmakeArgs = withCuda ? '-DGGML_CUDA=ON' : '';
 
-    // Release packages are built on CI hardware but run on users' CPUs: disable
-    // -march=native there so the binary does not require AVX-512/AMX only recent
-    // build machines have. Local installs keep the native build for best speed.
-    if (process.env.WHISPER_PORTABLE_BUILD === '1') {
-      cmakeArgs += ' -DGGML_NATIVE=OFF';
-    }
-
     // Set RPATH so the binary can find CUDA shared libraries at runtime
     // without relying on LD_LIBRARY_PATH (fixes Electron launch issues)
     if (withCuda) {
@@ -642,6 +642,8 @@ async function buildWhisperFromSource(withCuda) {
         console.log(`  [Build] RPATH set to: ${rpathStr}`);
       }
     }
+
+    if (PORTABLE_BUILD) cmakeArgs += ' -DGGML_NATIVE=OFF';
 
     console.log(`  [Build] Running cmake (${withCuda ? 'CUDA' : 'CPU'} mode)...`);
     execSync(`cmake -B build ${cmakeArgs}`, {
@@ -685,19 +687,13 @@ async function buildWhisperFromSource(withCuda) {
     fs.copyFileSync(builtBinary, WHISPER_CLI);
     fs.chmodSync(WHISPER_CLI, 0o755);
 
-    // The missed-speech check runs whisper-vad-speech-segments with the second VAD
-    // model. The official Windows archive ships it; build it from the same tree on
-    // Linux/macOS so the packaged app keeps that check.
-    const vadToolName = 'whisper-vad-speech-segments';
-    const vadToolCandidates = [
-      path.join(buildTempDir, 'build', 'bin', vadToolName),
-      path.join(buildTempDir, 'build', 'bin', 'Release', vadToolName),
-    ];
-    const builtVadTool = vadToolCandidates.find((candidate) => fs.existsSync(candidate));
-    if (builtVadTool) {
-      const vadToolDest = path.join(WHISPER_CPP_DIR, vadToolName);
-      fs.copyFileSync(builtVadTool, vadToolDest);
-      fs.chmodSync(vadToolDest, 0o755);
+    // Optional: without it only the missed-speech check is skipped.
+    try {
+      const vadTool = path.join(WHISPER_CPP_DIR, VAD_SEGMENTS_TOOL);
+      fs.copyFileSync(path.join(path.dirname(builtBinary), VAD_SEGMENTS_TOOL), vadTool);
+      fs.chmodSync(vadTool, 0o755);
+    } catch (err) {
+      console.log(`  [WARN] ${VAD_SEGMENTS_TOOL} was not installed: ${err.message}`);
     }
 
     // Copy shared libraries (.so) needed at runtime (Linux/macOS)
@@ -740,6 +736,9 @@ async function buildWhisperFromSource(withCuda) {
         console.log(`  Copied ${soCount} shared libraries to whisper-cpp/`);
       }
     }
+
+    if (PORTABLE_BUILD) fs.writeFileSync(PORTABLE_MARKER, 'Built with WHISPER_PORTABLE_BUILD=1 (GGML_NATIVE=OFF)\n');
+    else fs.rmSync(PORTABLE_MARKER, { force: true });
 
     const builtCliRuns = hasWhisperRuntimeLibraries();
     console.log(
@@ -870,7 +869,7 @@ async function main() {
   // Skip if already installed
   // A cpu/ folder left by another engine version (its download failed during an upgrade) is installed again too.
   const installedCliRuns =
-    isPinnedWhisperCli() &&
+    isWantedEngine() &&
     (process.platform !== 'win32' || !fs.existsSync(CPU_CLI) || isPinnedWhisperCli(CPU_CLI, CPU_DIR));
   if (installedCliRuns) {
     console.log('  whisper-cpp already installed. Skipping.\n');
@@ -883,7 +882,7 @@ async function main() {
 
   if (fs.existsSync(WHISPER_CLI))
     console.log(
-      `  whisper-cpp is present but cannot start or is not ${WHISPER_CPP_VERSION}; installing it again with its runtime libraries...\n`
+      `  whisper-cpp is present but cannot start, is not ${WHISPER_CPP_VERSION} or is not the portable build asked for; installing it again with its runtime libraries...\n`
     );
   console.log('  whisper-cpp not found. Downloading...\n');
 
@@ -1146,12 +1145,12 @@ async function main() {
 
   // whisper-cpp 설치가 불완전하면 실패 마커 (런타임에서 경고 표시 가능).
   // 성공 경로에서는 이전 실패 마커를 제거한다 (LOW-5).
-  if (isPinnedWhisperCli()) {
+  if (isWantedEngine()) {
     clearInstallFailure('whisper');
   } else {
     markInstallFailure(
       'whisper',
-      `runtime libraries are missing or broken, or the engine is not ${WHISPER_CPP_VERSION}`
+      `runtime libraries are missing or broken, or the engine is not ${WHISPER_CPP_VERSION}${PORTABLE_BUILD ? ' built with WHISPER_PORTABLE_BUILD=1' : ''}`
     );
   }
 

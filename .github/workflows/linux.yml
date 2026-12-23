@@ -1,20 +1,27 @@
-name: Linux Build
+name: Linux packages
 
-# Builds the Linux x64 desktop packages (AppImage, .deb), verifies their
-# contents and boots the AppImage under Xvfb. Pull requests touching packaging or
-# app code run the same build that a release tag runs.
+# Builds the AppImage and the .deb, checks and starts them, and keeps them as
+# artifacts of the run. Nothing is attached to a GitHub Release.
 
 on:
   workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
-      - '.github/workflows/linux.yml'
+      - 'src/**'
+      - 'assets/**'
       - 'build/**'
+      - 'locales/**'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
       - 'package.json'
       - 'package-lock.json'
-      - 'scripts/**'
-      - 'src/**'
+      - 'scripts/postinstall.js'
+      - 'scripts/afterPack.js'
+      - 'scripts/build-i18n.js'
+      - 'scripts/check-linux-build.js'
+      - 'scripts/boot-linux-build.js'
+      - '.github/workflows/linux.yml'
   push:
     tags:
       - 'v*'
@@ -22,79 +29,55 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: linux-build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  package-linux-x64:
-    name: Package Linux x64
+  build:
+    name: AppImage and deb
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning] v4 cache disabled below
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-          cache: '' # as in release.yml: a tag build never restores a writable dependency cache
+          cache: '' # packages never come from a writable cache
 
-      - name: Install Linux build and runtime dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            build-essential cmake xvfb x11-utils \
-            libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
-            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
-            libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libgtk-3-0 libxss1 \
-            libxtst6 libatspi2.0-0 libsecret-1-0 xdg-utils
-
-      # postinstall builds whisper.cpp from source on Linux and downloads the pinned
-      # models/ffmpeg/llama packages. WHISPER_PORTABLE_BUILD disables -march=native
-      # so the CI-built binary runs on CPUs older than the GitHub runner.
-      - name: Install dependencies
+      - name: Install dependencies and build whisper.cpp for any x64 PC
         run: npm ci
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WHISPER_PORTABLE_BUILD: '1'
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify whisper.cpp engine
-        run: |
-          test -x whisper-cpp/whisper-cli
-          test ! -e whisper-cpp/install-failed.txt
-          test -f whisper-cpp/ggml-silero-v5.1.2.bin
-          LD_LIBRARY_PATH="$PWD/whisper-cpp" ./whisper-cpp/whisper-cli --help >/dev/null
-
-      - name: Build Linux packages
+      - name: Build the packages
         run: npm run build-linux -- --publish never
 
-      - name: Verify package contents
-        run: node scripts/verify-linux-package.js
-
-      - name: Smoke test AppImage under Xvfb
+      # Also shows that Ubuntu 24.04 can resolve the deb's dependencies.
+      - name: Install the deb and the tools of the boot check
         run: |
-          xvfb-run --auto-servernum -s "-screen 0 1280x800x24" \
-            bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb x11-utils
+          sudo apt-get install -y -qq ./dist2/Cueaxis-*-linux-amd64.deb
+
+      - name: Check the packages
+        run: node scripts/check-linux-build.js
+
+      - name: Start the installed deb and the AppImage
+        run: |
+          node scripts/boot-linux-build.js /opt/Cueaxis/cueaxis
+          node scripts/boot-linux-build.js dist2/Cueaxis-*-linux-x86_64.AppImage
 
       - name: Write checksums
-        run: |
-          cd dist2
-          sha256sum Cueaxis-*-linux-*.AppImage Cueaxis-*-linux-*.deb > SHA256SUMS-linux-x64.txt
-          cat SHA256SUMS-linux-x64.txt
+        working-directory: dist2
+        run: sha256sum Cueaxis-*.AppImage Cueaxis-*.deb | tee SHA256SUMS
 
-      - name: Upload Linux packages
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: cueaxis-linux-x64
+          name: linux-packages
           path: |
-            dist2/Cueaxis-*-linux-*.AppImage
-            dist2/Cueaxis-*-linux-*.deb
-            dist2/SHA256SUMS-linux-x64.txt
+            dist2/Cueaxis-*.AppImage
+            dist2/Cueaxis-*.deb
+            dist2/SHA256SUMS
           if-no-files-found: error
+          compression-level: 0 # already compressed
           retention-days: 14

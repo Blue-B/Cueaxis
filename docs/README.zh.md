@@ -126,16 +126,20 @@ npm start
 ### Linux 构建
 
 ```bash
-npm ci
-npm run build-linux -- --publish never   # 产物输出到 dist2/：AppImage、.deb
+sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
+npm run build-linux -- --publish never   # 在 dist2/ 中生成 AppImage 和 .deb
+node scripts/check-linux-build.js        # 列出安装包的所有问题
+node scripts/boot-linux-build.js         # 在虚拟显示器中启动应用
 ```
 
-Linux x64 安装包已内置 whisper.cpp（由 `npm ci` 构建）、FFmpeg 以及 node-llama-cpp 的 CPU + Vulkan 后端，打包后不依赖系统 FFmpeg。CI 构建不包含 CUDA Toolkit，whisper.cpp 使用 CPU 后端。如需本地 CUDA 构建，请在 `npm ci` 前安装 CUDA Toolkit 后再运行 `npm run build-linux`，目标机器也需要 CUDA 运行时。在构建机打包给其他 CPU 使用时，请在 `npm ci` 前设置 `WHISPER_PORTABLE_BUILD=1`，让 whisper.cpp 不带 `-march=native` 编译。
-
-可用 `node scripts/verify-linux-package.js` 校验产物，用 `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage` 在无头环境启动 AppImage。
-
-- **AppImage**：需要 FUSE 2（Ubuntu 24.04 请安装 `libfuse2t64`），或使用 `APPIMAGE_EXTRACT_AND_RUN=1` 启动。系统中还需安装 `libgomp1`（.deb 会将其作为依赖自动安装）。
-- **.deb**：已声明 GTK、GBM、ALSA 和 libsecret 依赖，可用 `sudo apt install ./Cueaxis-<版本>-linux-amd64.deb` 安装。
+- **内容**: Electron、whisper.cpp 及其语音片段检测工具、两个 Silero VAD 模型、FFmpeg，以及本地翻译用的 CPU 和 Vulkan 后端。语音识别模型和翻译模型按需下载。
+- **whisper.cpp 只用 CPU 运行**，除非执行 `npm ci` 时已安装 NVIDIA CUDA Toolkit。这样构建的版本在运行它的电脑上也需要 CUDA 库。
+- **`WHISPER_PORTABLE_BUILD=1`** 让 whisper.cpp 适用于所有支持 AVX2 的 x64 CPU。不设置时，引擎会针对构建电脑的 CPU 优化，在其他电脑上可能崩溃。安装包需要与构建系统相同或更新的 glibc，因此请在要支持的最旧系统上构建 (Ubuntu 24.04 为 glibc 2.38)。
+- 需要 **npm 10**: npm 11 及以后的版本会在安装过程中删除 node-llama-cpp 的 Linux 包。`npx npm@10 ci` 可使用 npm 10，而不改动已安装的 npm。
+- **启动检查**: `boot-linux-build.js` 也可以接收 AppImage 的路径。它使用临时用户数据，不需要 FUSE。
+- **AppImage**: 请先用 `chmod +x` 添加执行权限。需要 FUSE 2 (Ubuntu 24.04 为 `libfuse2t64`，更早版本为 `libfuse2`) 或 `APPIMAGE_EXTRACT_AND_RUN=1`，并且系统中要有 `libgomp1`。
+- **.deb**: 用 `sudo apt install ./dist2/Cueaxis-<版本>-linux-amd64.deb` 安装，依赖项会一并装好。
 
 ### Windows 构建
 

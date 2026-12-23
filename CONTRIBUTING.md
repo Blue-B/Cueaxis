@@ -120,9 +120,19 @@ npm run check          # generated translations, lint, mocked/service regression
 npm run format:check   # non-mutating formatting check
 npm run check:full     # lint, service regressions and Electron boot/IPC smoke
 npm run build-win -- --publish never
-npm run build-linux -- --publish never
-node scripts/verify-linux-package.js
 ```
+
+Linux packages (AppImage and .deb), built on Linux with npm 10:
+
+```bash
+WHISPER_PORTABLE_BUILD=1 npx npm@10 ci   # whisper.cpp for any x64 CPU with AVX2, not only this one
+npm run build-linux -- --publish never
+node scripts/check-linux-build.js        # content of the unpacked app, the AppImage and the .deb
+node scripts/boot-linux-build.js         # starts dist2/linux-unpacked; also takes the path of an AppImage
+```
+
+The boot check needs `xvfb` and `x11-utils`. See "Linux build" in [README.md](README.md) for the requirements of the
+packages. `.github/workflows/linux.yml` runs the same steps and keeps the packages as artifacts of the run for 14 days.
 
 `check:full` does not include `i18n:check`; run both. Set `E2E_REQUIRED=1` so a
 missing Playwright installation fails instead of skipping. Linux headless runs
@@ -148,7 +158,6 @@ ZIP, including its native backends. A build or a boot-only test is not enough.
 | I18N switch              | Target-language label and modal texts update correctly    |
 | Translation engines      | MyMemory (no key), DeepL/OpenAI (with keys), local Hy-MT3 |
 | Build                    | `npm run build-win` completes                             |
-| Linux package            | `npm run build-linux`, `verify-linux-package.js`, smoke   |
 
 ## Pull Request checklist
 

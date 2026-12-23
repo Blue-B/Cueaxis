@@ -126,16 +126,20 @@ CUDA 高速化が必要な場合は `npm ci` の前に NVIDIA CUDA Toolkit を�
 ### Linux ビルド
 
 ```bash
-npm ci
-npm run build-linux -- --publish never   # 成果物は dist2/ に生成されます: AppImage、.deb
+sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
+npm run build-linux -- --publish never   # dist2/ に AppImage と .deb を作成
+node scripts/check-linux-build.js        # パッケージの問題をすべて表示
+node scripts/boot-linux-build.js         # 仮想ディスプレイでアプリの起動を確認
 ```
 
-Linux x64 パッケージには whisper.cpp(`npm ci` がビルド)、FFmpeg、node-llama-cpp の CPU と Vulkan バックエンドが含まれるため、インストール後にシステムの FFmpeg は不要です。CUDA Toolkit なしでビルドすると whisper.cpp は CPU で動作します。CUDA でビルドするには `npm ci` の前に CUDA Toolkit をインストールして `npm run build-linux` を実行してください。この場合、実行する PC に CUDA ランタイムが必要です。ほかの CPU 向けのパッケージを作るときは、`npm ci` の前に `WHISPER_PORTABLE_BUILD=1` を指定して、whisper.cpp を `-march=native` なしでコンパイルしてください。
-
-パッケージは `node scripts/verify-linux-package.js` で検証でき、AppImage は `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage` で画面なしで起動を確認できます。
-
-- **AppImage**: FUSE 2 が必要です(Ubuntu 24.04 では `libfuse2t64` をインストール)。ない場合は `APPIMAGE_EXTRACT_AND_RUN=1` で起動してください。システムに `libgomp1` もインストールされている必要があります(.deb は依存関係として自動でインストールします)。
-- **.deb**: GTK、GBM、ALSA、libsecret への依存が宣言されています。`sudo apt install ./Cueaxis-<バージョン>-linux-amd64.deb` でインストールしてください。
+- **内容**: Electron、whisper.cpp と音声区間検出ツール、2 つの Silero VAD モデル、FFmpeg、ローカル翻訳用の CPU・Vulkan バックエンドが入っています。音声認識モデルと翻訳モデルは必要なときにダウンロードします。
+- **whisper.cpp は CPU のみで動作します。** `npm ci` の時点で NVIDIA CUDA Toolkit があれば CUDA でビルドされ、その場合は実行する PC にも CUDA ライブラリが必要です。
+- **`WHISPER_PORTABLE_BUILD=1`** は whisper.cpp を AVX2 対応のすべての x64 CPU 向けにビルドします。指定しないとビルドした PC の CPU に最適化され、別の PC ではクラッシュすることがあります。パッケージにはビルドしたシステムと同じかそれより新しい glibc が必要なので、対応したい最も古いシステムでビルドしてください (Ubuntu 24.04 は glibc 2.38)。
+- **npm 10** が必要です。npm 11 以降はインストール中に node-llama-cpp の Linux パッケージを削除します。`npx npm@10 ci` なら、今の npm を変えずに npm 10 を使えます。
+- **起動確認**: `boot-linux-build.js` には AppImage のパスも渡せます。一時的なユーザーデータを使い、FUSE は不要です。
+- **AppImage**: 最初に `chmod +x` で実行権限を付けてください。FUSE 2 (Ubuntu 24.04 は `libfuse2t64`、それより前は `libfuse2`) または `APPIMAGE_EXTRACT_AND_RUN=1` と、システムの `libgomp1` が必要です。
+- **.deb**: `sudo apt install ./dist2/Cueaxis-<バージョン>-linux-amd64.deb` で依存パッケージと一緒にインストールします。
 
 ### Windows ビルド
 

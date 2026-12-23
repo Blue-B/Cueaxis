@@ -1981,6 +1981,67 @@ function runPostinstallEngineVersionTests() {
   console.log('[Postinstall] another engine version is replaced; the pinned one and a source build are kept (ok)');
 }
 
+// A build from source is tuned for this PC unless WHISPER_PORTABLE_BUILD=1, which also replaces a native engine left by
+// an earlier install. It installs the speech-segment tool, and goes on without it.
+async function runPostinstallSourceBuildTests() {
+  const source = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
+  const overrides = `
+function ensureLlamaBinaries() { return []; }
+async function verifyFfmpegStatic() {}
+async function fetchPinnedWhisperRelease() { return { tag_name: WHISPER_CPP_RELEASE_TAG, assets: [] }; }
+function hasCudaToolkit() { return false; }
+async function downloadVadModel() {}
+module.exports.main = main;
+`;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-postinstall-build-'));
+  const engineDir = path.join(root, 'whisper-cpp');
+  const tool = path.join(engineDir, 'whisper-vad-speech-segments');
+  const { WHISPER_CPP_VERSION } = require('./postinstall');
+  // Runs postinstall and returns the cmake configure commands it used.
+  const install = async (env, builtFiles) => {
+    const configured = [];
+    const childProcess = {
+      spawnSync: () => ({ status: 0, stdout: `whisper.cpp version: ${WHISPER_CPP_VERSION.slice(1)}-dev`, stderr: '' }),
+      execSync(command, { cwd }) {
+        if (command.startsWith('git clone')) fs.mkdirSync(path.join(root, 'whisper-build-temp'));
+        else if (command.startsWith('cmake -B')) configured.push(command);
+        else {
+          fs.mkdirSync(path.join(cwd, 'build', 'bin'), { recursive: true });
+          for (const name of builtFiles) fs.writeFileSync(path.join(cwd, 'build', 'bin', name), 'built');
+        }
+      },
+    };
+    const module = { exports: {} };
+    vm.runInNewContext(`${source}\n${overrides}`, {
+      require: (name) => (name === 'child_process' ? childProcess : require(name)),
+      module,
+      __dirname: path.join(root, 'scripts'),
+      process: { platform: 'linux', env, arch: process.arch, pid: process.pid },
+      console: { log() {}, warn() {}, error() {} },
+    });
+    await module.exports.main();
+    assert.ok(!fs.existsSync(path.join(engineDir, 'install-failed.txt')), 'the install did not fail');
+    return configured;
+  };
+  try {
+    fs.mkdirSync(path.join(root, 'scripts'));
+    const native = await install({}, ['whisper-cli']);
+    assert.strictEqual(native.length, 1);
+    assert.doesNotMatch(native[0], /GGML_NATIVE/, 'native build by default');
+    assert.ok(!fs.existsSync(tool), 'the tool was not built: installed without it');
+
+    const portable = { WHISPER_PORTABLE_BUILD: '1' };
+    const rebuilt = await install(portable, ['whisper-cli', 'whisper-vad-speech-segments']);
+    assert.strictEqual(rebuilt.length, 1, 'the native engine is built again');
+    assert.match(rebuilt[0], /-DGGML_NATIVE=OFF/);
+    assert.ok(fs.existsSync(tool), 'the tool is installed');
+    assert.deepStrictEqual(await install(portable, []), [], 'a portable engine is kept');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  console.log('[Postinstall] native and portable source builds, optional speech-segment tool (ok)');
+}
+
 // A minimal zip writer (deflate, no data descriptors), shaped like the 7za release zip the file list is built from.
 function writeTestZip(dir, zipPath) {
   const zlib = require('zlib');
@@ -2135,6 +2196,7 @@ async function run() {
   await runCloseQuestionTests();
   await runPostinstallVadTests();
   runPostinstallEngineVersionTests();
+  await runPostinstallSourceBuildTests();
   await runPartialUpdateTests();
   await runUpdateWorkerTests();
   await runReportWorkerTests();

@@ -5,6 +5,7 @@
     "node": ">=22.12.0"
   },
   "main": "src/main/index.js",
+  "homepage": "https://github.com/Blue-B/Cueaxis",
   "desktopName": "cueaxis.desktop",
   "scripts": {
     "start": "node ./scripts/start.js",
@@ -32,7 +33,6 @@
   },
   "keywords": [],
   "author": "Blue-B",
-  "homepage": "https://github.com/Blue-B/Cueaxis",
   "license": "GPL-3.0",
   "description": "Cueaxis: 내 PC에서 돌아가는 AI 자막 추출, 번역 도구 (예전 이름 WhisperSubTranslate)",
   "build": {
@@ -65,7 +65,9 @@
       "!node_modules/@node-llama-cpp/linux-x64-cuda*/**",
       "!node_modules/7zip-bin/{linux,mac}/**",
       "!node_modules/7zip-bin/win/{arm64,ia32}/**",
-      "!node_modules/7zip-bin/!(${os})/**"
+      "!node_modules/7zip-bin/!(${os})/**",
+      "!node_modules/@reflink/reflink-!(${os}*)/**",
+      "!node_modules/@reflink/reflink-*-musl/**"
     ],
     "extraResources": [
       {
@@ -124,6 +126,12 @@
         "deb"
       ],
       "icon": "build/icon.png",
+      "artifactName": "Cueaxis-${version}-linux-${arch}.${ext}",
+      "executableName": "cueaxis",
+      "syncDesktopName": true,
+      "category": "AudioVideo",
+      "synopsis": "Subtitle extraction and translation on your own PC",
+      "maintainer": "Blue-B <https://github.com/Blue-B/Cueaxis>",
       "extraResources": [
         {
           "from": "whisper-cpp",
@@ -131,20 +139,33 @@
           "filter": [
             "whisper-cli",
             "whisper-vad-speech-segments",
+            "ggml-silero-*.bin",
             "cpu/**",
             "*.so*",
-            "!libparakeet.so*",
-            "ggml-silero-*.bin"
+            "!libparakeet.so*"
           ]
         }
+      ]
+    },
+    "deb": {
+      "packageCategory": "video",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2t64 | libasound2",
+        "libgomp1"
       ],
-      "executableName": "cueaxis",
-      "category": "AudioVideo",
-      "artifactName": "Cueaxis-${version}-linux-${arch}.${ext}",
-      "maintainer": "Blue-B",
-      "syncDesktopName": true,
-      "synopsis": "Local AI subtitle extraction and translation",
-      "description": "Extract subtitles from video locally with whisper.cpp and translate them with online or on-device models."
+      "recommends": [
+        "libvulkan1"
+      ]
     },
     "mac": {
       "target": [
@@ -169,22 +190,6 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Cueaxis"
-    },
-    "deb": {
-      "depends": [
-        "libgtk-3-0",
-        "libnotify4",
-        "libnss3",
-        "libxss1",
-        "libxtst6",
-        "xdg-utils",
-        "libatspi2.0-0",
-        "libuuid1",
-        "libsecret-1-0",
-        "libgbm1",
-        "libasound2 | libasound2t64",
-        "libgomp1"
-      ]
     }
   },
   "devDependencies": {

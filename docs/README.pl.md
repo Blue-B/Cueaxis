@@ -126,16 +126,20 @@ Aby przyspieszyć przez CUDA, zainstaluj NVIDIA CUDA Toolkit przed `npm ci`. Rę
 ### Budowanie (Linux)
 
 ```bash
-npm ci
-npm run build-linux -- --publish never   # wynik w dist2/: AppImage, .deb
+sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
+npm run build-linux -- --publish never   # AppImage i .deb w dist2/
+node scripts/check-linux-build.js        # wypisuje wszystkie problemy w pakietach
+node scripts/boot-linux-build.js         # uruchamia aplikację na wirtualnym ekranie
 ```
 
-Pakiety Linux x64 zawierają whisper.cpp (budowany przez `npm ci`), FFmpeg oraz backendy CPU i Vulkan node-llama-cpp, więc po instalacji systemowy FFmpeg nie jest potrzebny. Bez CUDA Toolkit whisper.cpp działa na CPU. Aby zbudować wersję z CUDA, zainstaluj CUDA Toolkit przed `npm ci` i uruchom `npm run build-linux`; komputer docelowy potrzebuje wtedy środowiska uruchomieniowego CUDA. Gdy pakiet ma działać na innych procesorach, ustaw `WHISPER_PORTABLE_BUILD=1` przed `npm ci`, aby whisper.cpp został skompilowany bez `-march=native`.
-
-Pakiety sprawdzisz poleceniem `node scripts/verify-linux-package.js`, a AppImage uruchomisz bez ekranu poleceniem `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage`.
-
-- **AppImage**: wymaga FUSE 2 (w Ubuntu 24.04 zainstaluj `libfuse2t64`) albo uruchomienia z `APPIMAGE_EXTRACT_AND_RUN=1`. Wymaga też zainstalowanego w systemie `libgomp1` (.deb instaluje go jako zależność).
-- **.deb**: deklaruje zależności GTK, GBM, ALSA i libsecret; zainstaluj poleceniem `sudo apt install ./Cueaxis-<wersja>-linux-amd64.deb`.
+- **Zawartość**: Electron, whisper.cpp z narzędziem do wykrywania mowy i oboma modelami Silero VAD, FFmpeg oraz backendy CPU i Vulkan do lokalnego tłumaczenia. Modele mowy i tłumaczenia są pobierane w razie potrzeby.
+- **whisper.cpp działa tylko na CPU**, chyba że podczas `npm ci` był zainstalowany NVIDIA CUDA Toolkit. Taka wersja wymaga bibliotek CUDA także na komputerze, na którym działa.
+- **`WHISPER_PORTABLE_BUILD=1`** buduje whisper.cpp dla każdego procesora x64 z AVX2. Bez tego silnik jest dostrojony do procesora komputera, na którym powstał, i na innym może się zawiesić lub zamknąć. Pakiety wymagają glibc w wersji z systemu budowania lub nowszej, więc buduj na najstarszym systemie, który chcesz obsługiwać (Ubuntu 24.04 to glibc 2.38).
+- Potrzebny jest **npm 10**: npm 11 i nowsze usuwają podczas instalacji pakiety node-llama-cpp dla Linuxa. `npx npm@10 ci` używa go bez zmiany zainstalowanego npm.
+- **Test uruchomienia**: `boot-linux-build.js` przyjmuje też ścieżkę do AppImage. Używa tymczasowych danych użytkownika i nie potrzebuje FUSE.
+- **AppImage**: najpierw nadaj prawo wykonywania przez `chmod +x`. Wymaga FUSE 2 (`libfuse2t64` w Ubuntu 24.04, wcześniej `libfuse2`) albo `APPIMAGE_EXTRACT_AND_RUN=1` oraz `libgomp1` w systemie.
+- **.deb**: `sudo apt install ./dist2/Cueaxis-<wersja>-linux-amd64.deb` instaluje pakiet wraz z zależnościami.
 
 ### Budowanie (Windows)
 

@@ -35,19 +35,21 @@ async function sha256(file) {
 
 const APP_ENTRIES = new Set(['assets', 'build', 'locales', 'node_modules', 'package.json', 'src']);
 
-function assertOnlyAppFiles(asarFile) {
+function readAsarHeader(asarFile) {
   const fd = fs.openSync(asarFile, 'r');
-  let header;
   try {
     const sizes = Buffer.alloc(16);
     fs.readSync(fd, sizes, 0, 16, 0);
     const json = Buffer.alloc(sizes.readUInt32LE(12));
     fs.readSync(fd, json, 0, json.length, 16);
-    header = JSON.parse(json.toString('utf8'));
+    return JSON.parse(json.toString('utf8'));
   } finally {
     fs.closeSync(fd);
   }
-  const extra = Object.keys(header.files).filter((name) => !APP_ENTRIES.has(name));
+}
+
+function assertOnlyAppFiles(asarFile) {
+  const extra = Object.keys(readAsarHeader(asarFile).files).filter((name) => !APP_ENTRIES.has(name));
   if (extra.length) throw new Error(`app.asar holds files that are not part of the app: ${extra.join(', ')}`);
 }
 
@@ -101,3 +103,4 @@ module.exports = async function afterPack(context) {
     '  [afterPack] CUDA backends share resources/whisper-cpp cuBLAS via PATH; runtime GPU selection is not implied.'
   );
 };
+module.exports.readAsarHeader = readAsarHeader;

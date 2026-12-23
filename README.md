@@ -128,19 +128,23 @@ For CUDA acceleration, install the NVIDIA CUDA Toolkit before `npm ci`. Manual w
 
 - **Linux keyring**: API keys are stored via Electron safeStorage (libsecret). Without a keyring daemon (headless SSH session, minimal desktop/WM), saving falls back to legacy AES with a hardcoded key: the app logs an explicit security warning and marks the save as `insecure`. That storage is **not secure** - install `gnome-keyring` (or run in a desktop session with a keyring) to enable secure storage.
 
-### Build (Linux)
+### Linux build
 
 ```bash
-npm ci
-npm run build-linux -- --publish never   # dist2/: AppImage, .deb
+sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
+npm run build-linux -- --publish never   # AppImage and .deb in dist2/
+node scripts/check-linux-build.js        # lists every problem in the packages
+node scripts/boot-linux-build.js         # starts the unpacked app in a virtual display
 ```
 
-The Linux x64 packages bundle whisper.cpp (built by `npm ci`), FFmpeg and the node-llama-cpp CPU + Vulkan backends, so a packaged install does not need system FFmpeg. CI packages are built without the CUDA Toolkit and keep whisper.cpp on CPU. For a local CUDA build, install the CUDA Toolkit before `npm ci` and run `npm run build-linux`; the target machine then needs the CUDA runtime. When packaging on a build machine for other CPUs, set `WHISPER_PORTABLE_BUILD=1` before `npm ci` so whisper.cpp is compiled without `-march=native`.
-
-Verify the packages with `node scripts/verify-linux-package.js`, and boot the AppImage headlessly with `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage`.
-
-- **AppImage**: requires FUSE 2 (on Ubuntu 24.04 install `libfuse2t64`), or start it with `APPIMAGE_EXTRACT_AND_RUN=1`. It also needs `libgomp1` installed on the system (the .deb installs it as a dependency).
-- **.deb**: declares its GTK, GBM, ALSA and libsecret dependencies; install it with `sudo apt install ./Cueaxis-<version>-linux-amd64.deb`.
+- **Contents**: Electron, whisper.cpp with its voice activity tool and both Silero VAD models, FFmpeg, and the CPU and Vulkan backends for local translation. Speech and translation models download on demand.
+- **whisper.cpp runs on the CPU only**, unless the NVIDIA CUDA Toolkit was present at `npm ci`. Such a build also needs the CUDA libraries on the PC that runs it.
+- **`WHISPER_PORTABLE_BUILD=1`** builds whisper.cpp for any x64 CPU with AVX2. Without it the engine is tuned for the CPU of the build PC and may crash on another one. The packages need the glibc version of the build system or newer, so build on the oldest system you want to support (Ubuntu 24.04 gives glibc 2.38).
+- **npm 10** is needed: npm 11 and later remove the Linux packages of node-llama-cpp during the install. `npx npm@10 ci` uses it without changing your npm.
+- **Boot check**: `boot-linux-build.js` also takes the path of an AppImage. It uses throwaway user data and needs no FUSE.
+- **AppImage**: run `chmod +x` on it once. It needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04, `libfuse2` before) or `APPIMAGE_EXTRACT_AND_RUN=1`, and `libgomp1` from the system.
+- **.deb**: `sudo apt install ./dist2/Cueaxis-<version>-linux-amd64.deb` installs it with its dependencies.
 
 ### Build (Windows)
 

@@ -6,14 +6,13 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const electronBinary = require('electron');
 // Without a setuid chrome-sandbox (or with none), Electron on Linux crashes at start unless the sandbox is turned off.
-const sandboxMode = () => {
-  try {
-    return fs.statSync(path.join(path.dirname(electronBinary), 'chrome-sandbox')).mode;
-  } catch (_error) {
-    return 0;
-  }
-};
-const sandboxUnavailable = process.platform === 'linux' && !(sandboxMode() & 0o4000);
+let sandboxHelperMode = 0;
+try {
+  sandboxHelperMode = fs.statSync(path.join(path.dirname(electronBinary), 'chrome-sandbox')).mode;
+} catch (_missingOrUnreadable) {
+  // stays 0
+}
+const sandboxUnavailable = process.platform === 'linux' && !(sandboxHelperMode & 0o4000);
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const launchArgs = [...(sandboxUnavailable ? ['--no-sandbox'] : []), '--expose-gc', '.', ...process.argv.slice(2)];

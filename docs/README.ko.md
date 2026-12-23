@@ -131,16 +131,20 @@ CUDA 가속이 필요하면 `npm ci` 전에 NVIDIA CUDA Toolkit을 설치하세�
 ### Linux 빌드
 
 ```bash
-npm ci
-npm run build-linux -- --publish never   # 결과물은 dist2/에 생성됩니다: AppImage, .deb
+sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
+npm run build-linux -- --publish never   # dist2/에 AppImage와 .deb 생성
+node scripts/check-linux-build.js        # 패키지의 문제를 모두 표시
+node scripts/boot-linux-build.js         # 가상 디스플레이에서 앱 실행 확인
 ```
 
-Linux x64 패키지에는 whisper.cpp(`npm ci`가 빌드), FFmpeg, node-llama-cpp의 CPU와 Vulkan 백엔드가 들어 있어 설치한 뒤 시스템 FFmpeg가 필요 없습니다. CUDA Toolkit 없이 빌드하면 whisper.cpp는 CPU로 동작합니다. CUDA로 빌드하려면 `npm ci` 전에 CUDA Toolkit을 설치하고 `npm run build-linux`를 실행하세요. 이 경우 실행하는 PC에 CUDA 런타임이 있어야 합니다. 다른 CPU에서 쓸 패키지를 만들 때는 `npm ci` 전에 `WHISPER_PORTABLE_BUILD=1`을 지정해 whisper.cpp를 `-march=native` 없이 컴파일하세요.
-
-패키지는 `node scripts/verify-linux-package.js`로 검사하고, AppImage는 `xvfb-run --auto-servernum -s "-screen 0 1280x800x24" bash scripts/smoke-linux-app.sh dist2/Cueaxis-*-linux-*.AppImage`로 화면 없이 실행해 볼 수 있습니다.
-
-- **AppImage**: FUSE 2가 필요합니다(Ubuntu 24.04에서는 `libfuse2t64` 설치). 없으면 `APPIMAGE_EXTRACT_AND_RUN=1`로 실행하세요. 시스템에 `libgomp1`도 설치되어 있어야 합니다(.deb는 의존성으로 함께 설치합니다).
-- **.deb**: GTK, GBM, ALSA, libsecret 의존성이 선언되어 있습니다. `sudo apt install ./Cueaxis-<버전>-linux-amd64.deb`로 설치하세요.
+- **구성**: Electron, whisper.cpp와 음성 구간 검출 도구, Silero VAD 모델 2개, FFmpeg, 로컬 번역용 CPU·Vulkan 백엔드가 들어 있습니다. 음성 인식 모델과 번역 모델은 필요할 때 받습니다.
+- **whisper.cpp는 CPU로만 동작합니다.** `npm ci` 때 NVIDIA CUDA Toolkit이 있었다면 CUDA로 빌드되며, 이때는 실행하는 PC에도 CUDA 라이브러리가 필요합니다.
+- **`WHISPER_PORTABLE_BUILD=1`**은 whisper.cpp를 AVX2를 지원하는 모든 x64 CPU용으로 빌드합니다. 없으면 빌드한 PC의 CPU에 맞춰져 다른 PC에서 비정상 종료될 수 있습니다. 패키지는 빌드한 시스템과 같거나 더 새로운 glibc가 필요하므로, 지원할 시스템 중 가장 오래된 곳에서 빌드하세요(Ubuntu 24.04는 glibc 2.38).
+- **npm 10**이 필요합니다. npm 11부터는 설치 중에 node-llama-cpp의 Linux 패키지를 지웁니다. `npx npm@10 ci`는 설치된 npm을 바꾸지 않고 npm 10을 씁니다.
+- **실행 확인**: `boot-linux-build.js`에 AppImage 경로를 넘길 수도 있습니다. 임시 사용자 데이터를 쓰며 FUSE가 필요 없습니다.
+- **AppImage**: 먼저 `chmod +x`로 실행 권한을 주세요. FUSE 2(Ubuntu 24.04는 `libfuse2t64`, 이전 버전은 `libfuse2`) 또는 `APPIMAGE_EXTRACT_AND_RUN=1`이 필요하고, 시스템에 `libgomp1`이 있어야 합니다.
+- **.deb**: `sudo apt install ./dist2/Cueaxis-<버전>-linux-amd64.deb`로 의존성과 함께 설치합니다.
 
 ### Windows 빌드
 
