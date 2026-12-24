@@ -112,14 +112,14 @@ npm start
 
 - Node.js 22.12.0 이상 (`package.json`의 `engines` 참고). 저장소의 잠금 파일을 사용합니다
 - 의존성 설치 시 whisper.cpp도 준비합니다 (Windows는 CUDA와 Vulkan 빌드). 디스크 공간을 수 GB 이상 확보하세요
-- FFmpeg는 npm으로 설치합니다. 음성 인식 모델은 필요할 때 받습니다.
+- 설치할 때 버전을 고정한 LGPL 빌드 FFmpeg를 받습니다(Windows x64, Linux x64). 음성 인식 모델은 필요할 때 받습니다.
 
 애플리케이션 코드는 `src/main/`(Electron 메인 프로세스와 서비스), `src/preload/`(렌더러 브리지), `src/renderer/`(UI), `src/shared/`(공용 IPC 채널)로 구성됩니다.
 
 ### Linux
 
 ```bash
-sudo apt install cmake build-essential git ffmpeg   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils ffmpeg   # Ubuntu/Debian
 npm ci
 npm start
 ```
@@ -131,7 +131,7 @@ CUDA 가속이 필요하면 `npm ci` 전에 NVIDIA CUDA Toolkit을 설치하세�
 ### Linux 빌드
 
 ```bash
-sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils xvfb x11-utils   # Ubuntu/Debian
 WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
 npm run build-linux -- --publish never   # dist2/에 AppImage와 .deb 생성
 node scripts/check-linux-build.js        # 패키지의 문제를 모두 표시

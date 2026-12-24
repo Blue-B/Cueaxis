@@ -12,6 +12,7 @@ Cueaxis itself.
 | Component                                                     | Version / artifact                                                                                                                                                                                                                                         | License                                                                                                           | Source                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | whisper.cpp                                                   | downloaded CLI + runtime DLLs (`whisper-cli.exe`, `whisper-vad-speech-segments.exe`, `whisper.dll`, `ggml*.dll`, CUDA build ~700MB)                                                                                                                        | MIT                                                                                                               | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp)                                                                                                                                                                                                                                                                                                       |
+| FFmpeg                                                        | `ffmpeg.exe` / `ffmpeg` n8.1.3-1018-g945159fc5b, static LGPL build of 2026-11-30                                                                                                                                                                           | LGPL-3.0-or-later (`resources/ffmpeg/LICENSE.txt`)                                                                | [FFmpeg/FFmpeg](https://github.com/FFmpeg/FFmpeg/tree/945159fc5b), [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45)                                                                                                                                                                                            |
 | Silero VAD models                                             | `ggml-silero-v5.1.2.bin`, `ggml-silero-v6.2.0.bin` (~0.9MB each)                                                                                                                                                                                           | MIT (model weights)                                                                                               | [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad)                                                                                                                                                                                                                                                                                                   |
 | Faster-Whisper-XXL (Sync engine)                              | `faster-whisper-xxl.exe` archive (~1.4GB, cuBLAS/cuDNN bundled)                                                                                                                                                                                            | MIT (engine license.txt); Reverb diarization models carry a non-commercial limitation and are not used by the app | [Purfview/whisper-standalone-win](https://github.com/Purfview/whisper-standalone-win)                                                                                                                                                                                                                                                                                 |
 | Whisper GGML models                                           | `ggml-*.bin` (tiny…large-v3, downloaded on demand into `_models/`)                                                                                                                                                                                         | MIT                                                                                                               | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp)                                                                                                                                                                                                                                                                                                       |
@@ -41,15 +42,30 @@ Japanese and Chinese text uses the system fonts (Yu Gothic UI, Microsoft YaHei U
 | 7zip-bin       | 5.2.0   | MIT                                                      |
 | axios          | 1.21.0  | MIT                                                      |
 | deepl-node     | 1.29.0  | MIT                                                      |
-| ffmpeg-static  | 5.3.0   | GPL-3.0-or-later (bundles FFmpeg build)                  |
 | node-llama-cpp | 3.22.4  | MIT (LLM inference backend)                              |
 | electron       | 43.8.7  | MIT (runtime; Chromium/Node.js under their own licenses) |
 
 ## Notes
 
-- **FFmpeg**: distributed by `ffmpeg-static` under GPL-3.0-or-later. The app
-  uses FFmpeg for audio conversion only (no re-broadcasting of FFmpeg
-  functionality), invoked as a separate process.
+- **FFmpeg**: the app ships an unmodified `ffmpeg` program and starts it as a
+  separate process, for audio conversion and for exporting videos with
+  subtitles. FFmpeg is Copyright (c) 2000-2026 the FFmpeg developers and is
+  licensed under the GNU Lesser General Public License, version 3 or later; the
+  licence text is beside the program in `resources/ffmpeg/LICENSE.txt`, and the
+  GNU General Public License v3 it refers to is in `resources/LICENSE`. The
+  build is configured without `--enable-gpl` and `--enable-nonfree` and
+  contains neither libx264 nor libx265 (`ffmpeg -L` and `ffmpeg -buildconf`
+  show this).
+  - Build: `autobuild-2026-11-30-12-45`, files
+    `ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-8.1.zip` and
+    `ffmpeg-n8.1.3-1018-g945159fc5b-linux64-lgpl-8.1.tar.xz`, from
+    <https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45>.
+  - Source of FFmpeg: commit `945159fc5b` of
+    <https://github.com/FFmpeg/FFmpeg> (branch `release/8.1`).
+  - Build scripts, with the source address and commit of every library linked
+    into the program (libass, libopus, libvpx, zimg, OpenH264, Kvazaar and
+    others, each under its own licence):
+    <https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-11-30-12-45/scripts.d>.
 - **Hy-MT3**: Apache-2.0; Tencent's LICENSE.txt adds no restrictions beyond
   it. The 7B Q4 and Q6 files are Xylolabs' GGUF conversion and quantisation of
   Tencent Hy-MT3-7B, under the same licence (its NOTICE names Tencent as the

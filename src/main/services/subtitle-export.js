@@ -23,18 +23,38 @@ const FORMATS = {
   file: { srt: { ext: 'srt' }, vtt: { ext: 'vtt' }, ass: { ext: 'ass' } },
 };
 
-const NVENC = (codec) => ['-c:v', codec, '-preset', 'p5', '-rc', 'vbr', '-b:v', '0'];
-// Tried in order: a PC without a usable NVIDIA encoder fails before the first frame and goes on with the next one.
+const NVENC = (codec) => ['-c:v', codec, '-preset', 'p5', '-rc', 'vbr', '-b:v', '0', '-pix_fmt', 'yuv420p'];
+const AMF = (codec) => ['-c:v', codec, '-quality', 'quality', '-rc', 'cqp', '-pix_fmt', 'nv12'];
+const QSV = (codec) => ['-c:v', codec, '-preset', 'medium', '-pix_fmt', 'nv12'];
+const MEDIA_FOUNDATION = (codec) => ['-c:v', codec, '-rate_control', 'quality', '-quality', '60', '-pix_fmt', 'nv12'];
+// Tried in order (NVIDIA, AMD, Intel, then Windows' own or software): an encoder this PC cannot use fails before the
+// first frame and the next one is tried. libopenh264 with rc_mode off encodes at a constant quality.
 const ENCODERS = {
   h264: [
     [...NVENC('h264_nvenc'), '-cq', '21'],
-    ['-c:v', 'libx264', '-preset', 'fast', '-crf', '20'],
+    [...AMF('h264_amf'), '-qp_i', '26', '-qp_p', '26'],
+    [...QSV('h264_qsv'), '-global_quality', '21'],
+    MEDIA_FOUNDATION('h264_mf'),
+    ['-c:v', 'libopenh264', '-rc_mode', 'off', '-profile:v', 'high', '-pix_fmt', 'yuv420p'],
   ],
   h265: [
     [...NVENC('hevc_nvenc'), '-cq', '24', '-tag:v', 'hvc1'],
-    ['-c:v', 'libx265', '-preset', 'fast', '-crf', '23', '-tag:v', 'hvc1'],
+    [...AMF('hevc_amf'), '-qp_i', '28', '-qp_p', '28', '-tag:v', 'hvc1'],
+    [...QSV('hevc_qsv'), '-global_quality', '24', '-tag:v', 'hvc1'],
+    // libkvazaar crashes in the Windows build. It takes only sizes that are a multiple of 8.
+    process.platform === 'win32'
+      ? [...MEDIA_FOUNDATION('hevc_mf'), '-hw_encoding', '1', '-tag:v', 'hvc1']
+      : [
+          ...['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=veryfast,qp=22', '-pix_fmt', 'yuv420p'],
+          ...['-tag:v', 'hvc1'],
+        ],
   ],
-  vp9: [['-c:v', 'libvpx-vp9', '-crf', '31', '-b:v', '0', '-row-mt', '1', '-cpu-used', '4']],
+  vp9: [
+    [
+      ...['-c:v', 'libvpx-vp9', '-crf', '31', '-b:v', '0', '-row-mt', '1', '-cpu-used', '4'],
+      ...['-pix_fmt', 'yuv420p'],
+    ],
+  ],
 };
 
 // Subtitle tracks need the three-letter code: MP4 knows no other.
@@ -157,6 +177,7 @@ function parseProbe(text) {
     height,
     fps: Number(/, (\d+(?:\.\d+)?) fps/.exec(video || '')?.[1]) || 0,
     hdr: /smpte2084|arib-std-b67/.test(video || ''),
+    colorTagged: /\b(?:bt\d|smpte\d|fcc)/.test(video || ''),
     audio: / Audio: (\w+)/.exec(lines.find((line) => / Audio: /.test(line)) || '')?.[1] || '',
   };
 }
@@ -204,10 +225,19 @@ function exportArguments({ kind, format, input, output, media, language }) {
       : media.audio === 'aac'
         ? ['-c:a', 'copy']
         : ['-c:a', 'aac', '-b:a', '192k'];
+  // h264_amf marks a video without colour information as BT.709, which shifts the colours of old SD videos.
+  const unmark = ['-bsf:v', 'h264_metadata=matrix_coefficients=2'];
   return ENCODERS[spec.video].map((video) => [
-    ...[...start, '-map', '0:V:0', '-map', '0:a?', '-vf', filter, ...video, '-pix_fmt', 'yuv420p'],
+    ...[...start, '-map', '0:V:0', '-map', '0:a?', '-vf', filter, ...video],
+    ...(video.includes('h264_amf') && !media.colorTagged ? unmark : []),
     ...[...audio, ...fast, output],
   ]);
+}
+
+// Why ffmpeg ended, from its messages. "no-h265": the H.265 encoder could not be opened or did not take a frame.
+function failureCode(log) {
+  if (/No space left/i.test(log)) return 'disk-full';
+  return /\[enc:(?:hevc_\w+|libkvazaar)[^\n]*\] Error/.test(log) ? 'no-h265' : 'failed';
 }
 
 const failure = (code, detail = '') => Object.assign(new Error(detail || code), { code });
@@ -229,9 +259,9 @@ function runFfmpeg(ffmpeg, args, cwd, duration, onProgress) {
     child.stderr.on('data', (data) => (log = (log + data).slice(-4000)));
     child.on('error', (error) => reject(failure('failed', error.message)));
     child.on('close', (code) => {
-      if (running.cancelled) reject(failure('cancelled'));
+      if (running?.cancelled) reject(failure('cancelled'));
       else if (code === 0) resolve();
-      else reject(Object.assign(failure(/No space left/i.test(log) ? 'disk-full' : 'failed', log), { started }));
+      else reject(Object.assign(failure(failureCode(log), log), { started }));
     });
   });
 }
@@ -263,7 +293,8 @@ async function exportVideo({ ffmpeg, kind, format, input, output, cues, style, l
         await runFfmpeg(ffmpeg, args, work, media.duration, onProgress);
         break;
       } catch (error) {
-        if (error.code !== 'failed' || error.started || index === attempts.length - 1) throw error;
+        const next = ['failed', 'no-h265'].includes(error.code) && !error.started && index < attempts.length - 1;
+        if (!next) throw error;
       }
     }
     fs.renameSync(partial, output);
@@ -287,6 +318,7 @@ module.exports = {
   cleanCues,
   exportArguments,
   exportVideo,
+  failureCode,
   parseProbe,
   probeMedia,
   toAss,

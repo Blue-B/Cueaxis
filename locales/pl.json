@@ -747,6 +747,7 @@
   "edExportFailed": "Eksport się nie udał. Spróbuj innego formatu.",
   "edTrackFailed": "W tym formacie nie da się dodać napisów do tego filmu. Spróbuj MKV.",
   "edDiskFull": "Brak miejsca na dysku.",
+  "edNoH265": "Ten komputer nie ma kodera H.265, który obsłuży ten film. Wybierz H.264.",
   "edSameFile": "Wybierz inną nazwę niż oryginalny film.",
   "navStudio": "Studio",
   "stSub": "Popraw napisy obok filmu i wyeksportuj je razem z nim",

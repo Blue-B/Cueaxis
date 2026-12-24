@@ -628,18 +628,6 @@ function cutWavClips(wavPath, ranges, clipPaths) {
   });
 }
 
-// ffmpeg-static: npm 패키지에서 자동으로 플랫폼별 ffmpeg 바이너리 제공
-let ffmpegStaticPath = null;
-try {
-  ffmpegStaticPath = require('ffmpeg-static');
-  if (ffmpegStaticPath && ffmpegStaticPath.includes('app.asar')) {
-    ffmpegStaticPath = ffmpegStaticPath.replace('app.asar', 'app.asar.unpacked');
-  }
-  console.log('[FFmpeg] Using ffmpeg-static:', ffmpegStaticPath);
-} catch (_error) {
-  console.log('[FFmpeg] ffmpeg-static not available, will use system PATH or local binary');
-}
-
 // Runtime state owned by the transcription service
 let mainWindow;
 let currentProcess = null;
@@ -1086,11 +1074,12 @@ function getMediaDuration(inputPath) {
   });
 }
 
-// 동봉 ffmpeg(배포판) > ffmpeg-static > 시스템 PATH
+// The ffmpeg in the app's ffmpeg folder. A packaged app starts no other one; from source, a system without a pinned
+// build (scripts/postinstall.js) uses the one on PATH.
 function getFfmpegPath() {
   const basePath = app.isPackaged ? process.resourcesPath : SOURCE_ROOT;
-  const localFfmpeg = path.join(basePath, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-  return fs.existsSync(localFfmpeg) ? localFfmpeg : ffmpegStaticPath || 'ffmpeg';
+  const bundled = path.join(basePath, 'ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+  return app.isPackaged || fs.existsSync(bundled) ? bundled : 'ffmpeg';
 }
 
 // 오디오를 여러 세그먼트로 분할
@@ -1634,26 +1623,6 @@ function convertToWav(inputPath) {
     console.log(`[Audio] Converting to WAV: ${path.basename(inputPath)}`);
     sendToRenderer('output-update', `Converting audio to WAV format...\n`);
 
-    // ffmpeg 경로 설정 (우선순위: ffmpeg-static > 로컬 파일 > 시스템 PATH)
-    const basePath = app.isPackaged ? process.resourcesPath : SOURCE_ROOT;
-    let ffmpegPath = 'ffmpeg'; // 기본: 시스템 PATH에서 찾기
-
-    // 1. ffmpeg-static npm 패키지 사용 (가장 우선)
-    if (ffmpegStaticPath && fs.existsSync(ffmpegStaticPath)) {
-      ffmpegPath = ffmpegStaticPath;
-      console.log('[Audio] Using ffmpeg-static');
-    }
-    // 2. 프로젝트 내 ffmpeg 확인 (배포판용)
-    else {
-      const localFfmpeg = path.join(basePath, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-      if (fs.existsSync(localFfmpeg)) {
-        ffmpegPath = localFfmpeg;
-        console.log('[Audio] Using local ffmpeg');
-      } else {
-        console.log('[Audio] Using system PATH ffmpeg');
-      }
-    }
-
     // staged 입력 정리 헬퍼 (성공/실패/중지 경로 모두에서 호출)
     const cleanupStagedInput = () => {
       if (stagedInputPath && fs.existsSync(stagedInputPath)) {
@@ -1680,7 +1649,7 @@ function convertToWav(inputPath) {
       wavPath,
     ];
 
-    const ffmpegProcess = spawn(ffmpegPath, ffmpegArgs, {
+    const ffmpegProcess = spawn(getFfmpegPath(), ffmpegArgs, {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -1755,11 +1724,9 @@ function convertToWav(inputPath) {
         reject(
           new Error(
             '[ERROR] ffmpeg not found!\n' +
-              'Please install ffmpeg and add it to your PATH.\n' +
-              (process.platform === 'win32'
-                ? 'Or place ffmpeg.exe in the project folder.\n\n'
-                : 'Install: sudo apt install ffmpeg (Ubuntu/Debian) or brew install ffmpeg (macOS)\n\n') +
-              'Download: https://ffmpeg.org/download.html'
+              (app.isPackaged
+                ? 'A file of the app is missing. Please download the app again.'
+                : 'Run npm ci, or install ffmpeg and add it to your PATH.')
           )
         );
       } else {

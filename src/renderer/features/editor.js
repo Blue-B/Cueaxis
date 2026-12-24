@@ -913,7 +913,10 @@ async function _edExport() {
       ...{ tone: 'success', label: d.openFolderBtn, onClick: () => window.electronAPI.openFileLocation(res.path) },
     });
   } else if (res?.error !== 'cancelled') {
-    const reasons = { 'disk-full': d.edDiskFull, 'same-file': d.edSameFile, 'no-video': d.edNeedsVideo };
+    const reasons = {
+      ...{ 'disk-full': d.edDiskFull, 'same-file': d.edSameFile, 'no-video': d.edNeedsVideo },
+      'no-h265': d.edNoH265,
+    };
     showToast(reasons[res?.error] || (kind === 'track' ? d.edTrackFailed : d.edExportFailed), { tone: 'error' });
   }
 }

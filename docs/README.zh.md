@@ -107,14 +107,14 @@ npm start
 
 - Node.js 22.12.0 或更高版本 (参见 `package.json` 中的 `engines`)，使用仓库中的锁文件
 - 安装依赖时也会准备 whisper.cpp (Windows 为 CUDA 和 Vulkan 版本)，请预留数 GB 以上的磁盘空间
-- FFmpeg 随 npm 依赖安装，语音识别模型按需下载。
+- 安装时会下载固定版本的 LGPL 构建 FFmpeg（Windows x64、Linux x64）。语音识别模型按需下载。
 
 应用代码位于 `src/main/` (Electron 主进程和服务)、`src/preload/` (渲染器桥接)、`src/renderer/` (UI)和 `src/shared/` (共享 IPC 通道)。
 
 ### Linux
 
 ```bash
-sudo apt install cmake build-essential git ffmpeg   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils ffmpeg   # Ubuntu/Debian
 npm ci
 npm start
 ```
@@ -126,7 +126,7 @@ npm start
 ### Linux 构建
 
 ```bash
-sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils xvfb x11-utils   # Ubuntu/Debian
 WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
 npm run build-linux -- --publish never   # 在 dist2/ 中生成 AppImage 和 .deb
 node scripts/check-linux-build.js        # 列出安装包的所有问题

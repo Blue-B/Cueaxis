@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { createE2eUserData } = require('./e2e-user-data');
+const { FFMPEG_PATH: ffmpeg } = require('./postinstall');
 const { probeMedia } = require('../src/main/services/subtitle-export');
 
 let playwright;
@@ -24,7 +25,6 @@ try {
 }
 
 const ROOT = path.resolve(__dirname, '..');
-const ffmpeg = require('ffmpeg-static');
 const shots = process.argv[2];
 const ok = (message) => console.log('  ✓', message);
 
@@ -44,7 +44,7 @@ async function run() {
   fs.writeFileSync(srt, `﻿${SRT}`);
   const made = spawnSync(ffmpeg, [
     ...['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25:d=10', '-f', 'lavfi', '-i', 'sine=d=10'],
-    ...['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', video],
+    ...['-c:v', 'libopenh264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', video],
   ]);
   assert.strictEqual(made.status, 0, String(made.stderr));
   const entry = { ts: 1, name: path.basename(video), path: srt, sourcePath: video, outputPaths: [srt], status: 'done' };

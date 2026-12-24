@@ -17,8 +17,9 @@ const {
   updateInstallFailureMarker,
   verifyPinnedDownload,
   verifyWhisperAsset,
-  verifyFfmpegStatic,
-  FFMPEG_STATIC_MANIFEST,
+  verifyFfmpeg,
+  FFMPEG_MANIFEST,
+  FFMPEG_PATH,
   WHISPER_ASSET_MANIFEST,
 } = require('./postinstall');
 const {
@@ -843,19 +844,19 @@ async function runPostinstallDigestGuards() {
     assert.strictEqual(fs.existsSync(file), false, 'digest mismatch must delete the downloaded archive');
 
     // 동봉 ffmpeg는 배포 대상 플랫폼마다 고정 해시가 있어야 하고, 다른 바이트는 지워져야 한다.
-    for (const key of ['win32-x64', 'linux-x64', 'darwin-x64', 'darwin-arm64']) {
-      assert.match(FFMPEG_STATIC_MANIFEST[key]?.sha256 || '', /^[0-9a-f]{64}$/, `ffmpeg pin missing for ${key}`);
+    for (const key of ['win32-x64', 'linux-x64']) {
+      const build = FFMPEG_MANIFEST[key];
+      assert.match(build.sha256, /^[0-9a-f]{64}$/, `ffmpeg pin missing for ${key}`);
+      assert.match(build.archiveSha256, /^[0-9a-f]{64}$/, `ffmpeg archive pin missing for ${key}`);
+      assert.match(build.archive, /-lgpl-/, 'only an LGPL build of ffmpeg ships');
     }
     const planted = path.join(dir, 'ffmpeg.exe');
     fs.writeFileSync(planted, content);
-    await assert.rejects(verifyFfmpegStatic('win32', 'x64', dir), /size mismatch/);
+    await assert.rejects(verifyFfmpeg('win32', 'x64', dir), /size mismatch/);
     assert.strictEqual(fs.existsSync(planted), false, 'unpinned ffmpeg bytes must be deleted');
-    await assert.rejects(verifyFfmpegStatic('win32', 'x64', dir), /missing/, 'missing ffmpeg must fail');
-    await assert.rejects(verifyFfmpegStatic('freebsd', 'x64', dir), /no pinned/, 'unpinned platform must fail');
-    const installedFfmpeg = path.join(__dirname, '..', 'node_modules', 'ffmpeg-static');
-    if (fs.existsSync(path.join(installedFfmpeg, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'))) {
-      await verifyFfmpegStatic(process.platform, process.arch);
-    }
+    await assert.rejects(verifyFfmpeg('win32', 'x64', dir), /missing/, 'missing ffmpeg must fail');
+    await assert.rejects(verifyFfmpeg('freebsd', 'x64', dir), /no pinned/, 'unpinned platform must fail');
+    if (fs.existsSync(FFMPEG_PATH)) await verifyFfmpeg();
     console.log('[PostinstallDigest] pinned size/sha256 gates reject and delete bad downloads (ok)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -923,6 +924,35 @@ function runVulkanBundleManifest() {
   const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'ipc', 'settings.js'), 'utf8');
   assert.ok(settings.includes(`whisper: '${WHISPER_CPP_VERSION}'`), 'diagnostics name the pinned whisper.cpp version');
   console.log('[VulkanBundle] pinned archive hash and local override seam are wired (ok)');
+}
+
+// Exports use only encoders of the shipped LGPL ffmpeg, and a PC without an H.265 encoder is told so.
+function runExportEncoders() {
+  const { exportArguments, failureCode, parseProbe } = require('../src/main/services/subtitle-export');
+  const encoders = (format, media = {}) =>
+    exportArguments({ kind: 'burn', format, input: 'in.mkv', output: 'out.mp4', media }).map((args) => args.join(' '));
+  for (const format of ['mp4-h264', 'mp4-h265', 'mkv-h264', 'webm'])
+    for (const args of encoders(format)) assert.doesNotMatch(args, /libx26[45]/, format);
+  assert.match(encoders('mp4-h264')[0], /h264_nvenc/);
+  assert.match(encoders('mp4-h264').at(-1), /libopenh264/, 'H.264 always ends with a software encoder');
+  assert.match(encoders('mp4-h265').at(-1), process.platform === 'win32' ? /hevc_mf/ : /libkvazaar/);
+
+  const line = (colors) => `  Stream #0:0: Video: h264 (High), yuv420p(${colors}progressive), 640x480, 25 fps`;
+  const amf = (colors) => encoders('mp4-h264', parseProbe(line(colors))).find((args) => args.includes('h264_amf'));
+  assert.match(amf(''), /matrix_coefficients=2/, 'no colour information: none is made up');
+  assert.doesNotMatch(amf('tv, bt470bg/unknown/unknown, '), /matrix_coefficients/, 'colour information is kept');
+
+  const enc = (name, text) => `[vost#0:0/${name} @ 0x1] [enc:${name} @ 0x2] ${text}\n`;
+  assert.strictEqual(
+    failureCode(enc('hevc_mf', 'Error while opening encoder - maybe incorrect parameters')),
+    'no-h265'
+  );
+  assert.strictEqual(failureCode(enc('libkvazaar', 'Error while opening encoder')), 'no-h265');
+  assert.strictEqual(failureCode(enc('hevc_mf', 'Error submitting video frame to the encoder')), 'no-h265');
+  assert.strictEqual(failureCode(enc('hevc_mf', 'Could not open encoder before EOF')), 'failed', 'an unreadable video');
+  assert.strictEqual(failureCode(enc('libopenh264', 'Error while opening encoder')), 'failed');
+  assert.strictEqual(failureCode(`${enc('hevc_mf', 'Error x')}No space left on device`), 'disk-full');
+  console.log('[ExportEncoders] LGPL encoders only; a missing H.265 encoder is named (ok)');
 }
 
 // The audio length comes from what ffmpeg prints about its input (no separate ffprobe ships).
@@ -1531,7 +1561,14 @@ function runPackageNoticesConfig() {
     assert.ok(fs.existsSync(path.join(root, notice)), `${notice} must exist at the repo root`);
     assert.ok(shipped.includes(notice), `electron-builder build.extraResources must ship ${notice} into resources/`);
   }
-  console.log('[PackageNotices] LICENSE and THIRD_PARTY_NOTICES.md ship into resources/ (ok)');
+  for (const [system, program] of [
+    ['win', 'ffmpeg.exe'],
+    ['linux', 'ffmpeg'],
+  ]) {
+    const ffmpeg = pkg.build[system].extraResources.find((entry) => entry.from === 'ffmpeg');
+    assert.deepStrictEqual(ffmpeg, { from: 'ffmpeg', to: 'ffmpeg', filter: [program, 'LICENSE.txt'] });
+  }
+  console.log('[PackageNotices] LICENSE, THIRD_PARTY_NOTICES.md and the ffmpeg licence ship into resources/ (ok)');
 }
 
 function runWindowsWhisperPackageLayout() {
@@ -2829,17 +2866,9 @@ async function runLongGapCheck() {
     header.writeUInt32LE(dataBytes, 40);
     fs.writeFileSync(wav, Buffer.concat([header, Buffer.alloc(dataBytes)]));
     // The clip cutting below runs the real ffmpeg: CI installs with --ignore-scripts, so it is checked where
-    // ffmpeg-static is installed (every developer machine) and skipped where it is not.
-    const ffmpegReady = fs.existsSync(
-      path.join(
-        __dirname,
-        '..',
-        'node_modules',
-        'ffmpeg-static',
-        process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-      )
-    );
-    if (!ffmpegReady) console.log('[LongGapCheck] ffmpeg-static not installed: clip cutting not checked here');
+    // postinstall put it (every developer machine) and skipped where it is not.
+    const ffmpegReady = fs.existsSync(FFMPEG_PATH);
+    if (!ffmpegReady) console.log('[LongGapCheck] ffmpeg not installed: clip cutting not checked here');
     else {
       const cue = {
         index: 3,
@@ -3367,17 +3396,9 @@ async function runSkippedSpeechCheck() {
     header.write('data', 36);
     header.writeUInt32LE(dataBytes, 40);
     fs.writeFileSync(wav, Buffer.concat([header, Buffer.alloc(dataBytes)]));
-    // The cutting below runs the real ffmpeg; skipped where ffmpeg-static is not installed (CI, --ignore-scripts).
-    const ffmpegReady = fs.existsSync(
-      path.join(
-        __dirname,
-        '..',
-        'node_modules',
-        'ffmpeg-static',
-        process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-      )
-    );
-    if (!ffmpegReady) console.log('[SkippedSpeechCheck] ffmpeg-static not installed: clip cutting not checked here');
+    // The cutting below runs the real ffmpeg; skipped where postinstall did not put it (CI, --ignore-scripts).
+    const ffmpegReady = fs.existsSync(FFMPEG_PATH);
+    if (!ffmpegReady) console.log('[SkippedSpeechCheck] ffmpeg not installed: clip cutting not checked here');
     else {
       const gap = { start: 5000, end: 12000, speech: 4000 };
       const clipSrt = [
@@ -5130,7 +5151,7 @@ async function runSiblingWav() {
     app: { isPackaged: false },
     process,
     SOURCE_ROOT: root,
-    ffmpegStaticPath: null,
+    getFfmpegPath: () => 'ffmpeg',
     childProcessIds: new Set(),
     errLogger: { logError() {} },
     sendToRenderer() {},
@@ -7096,6 +7117,7 @@ async function run() {
   runVulkanBundleManifest();
   runLlamaBinariesReportRemoved();
   runMediaDurationFromFfmpeg();
+  runExportEncoders();
   await runVerifiedDownloader();
   runSyncPreflightOrdering();
   await runPostinstallRedirectDrain();

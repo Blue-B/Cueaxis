@@ -1890,7 +1890,7 @@ async function runPostinstallVadTests() {
   const source = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
   const overrides = `
 function ensureLlamaBinaries() { return []; }
-async function verifyFfmpegStatic() {}
+async function ensureFfmpeg() {}
 async function fetchPinnedWhisperRelease() { return { tag_name: WHISPER_CPP_RELEASE_TAG, assets: [] }; }
 function hasCudaToolkit() { return false; }
 async function buildWhisperFromSource() { steps.push('build'); return built; }
@@ -1987,7 +1987,7 @@ async function runPostinstallSourceBuildTests() {
   const source = fs.readFileSync(path.join(__dirname, 'postinstall.js'), 'utf8');
   const overrides = `
 function ensureLlamaBinaries() { return []; }
-async function verifyFfmpegStatic() {}
+async function ensureFfmpeg() {}
 async function fetchPinnedWhisperRelease() { return { tag_name: WHISPER_CPP_RELEASE_TAG, assets: [] }; }
 function hasCudaToolkit() { return false; }
 async function downloadVadModel() {}

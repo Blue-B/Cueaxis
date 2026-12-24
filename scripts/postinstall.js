@@ -74,40 +74,27 @@ const WHISPER_ASSET_MANIFEST = Object.freeze({
   }),
 });
 
-// ffmpeg-static은 실행 파일을 npm tarball 밖의 GitHub 릴리스 자산(b6.1.1)에서 받는다.
-// lockfile integrity는 그 바이트를 보호하지 않으므로, 앱이 동봉·실행하는 바이너리를
-// 플랫폼별 크기와 SHA-256으로 고정한다. ffmpeg-static 버전을 올리면 함께 갱신한다.
-// 값 출처: https://api.github.com/repos/eugeneware/ffmpeg-static/releases/tags/b6.1.1
-// 의 압축 해제 자산 digest(ffmpeg-<platform>-<arch>), .gz를 받아 풀어 같은 값임을 확인했다.
-const FFMPEG_STATIC_BINARY_DIR = path.join(__dirname, '..', 'node_modules', 'ffmpeg-static');
-const FFMPEG_STATIC_MANIFEST = Object.freeze({
+// The FFmpeg the app ships: LGPL builds (no x264, no x265) of the FFmpeg 8.1 branch. Pin only the last build of a month:
+// the project deletes daily builds after two weeks and keeps month-end ones for two years. Branch 9.1 is built with newer
+// NVENC headers, which need a newer NVIDIA driver.
+const FFMPEG_DIR = path.join(__dirname, '..', 'ffmpeg');
+const FFMPEG_PATH = path.join(FFMPEG_DIR, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+const FFMPEG_RELEASE_URL =
+  'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45';
+const FFMPEG_MANIFEST = Object.freeze({
   'win32-x64': Object.freeze({
-    size: 82797568,
-    sha256: '04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00',
+    archive: 'ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-8.1.zip',
+    archiveSize: 171076505,
+    archiveSha256: 'a38f0e8a61686838186ac51e7b81afe3e23a5950b5e9346b38114689da8e02bc',
+    size: 134102528,
+    sha256: '41053d0001dd78ea4858dfe90e8458bdefda1eab0a7a57797b8079b30b5cbdbf',
   }),
   'linux-x64': Object.freeze({
-    size: 79826272,
-    sha256: 'e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99',
-  }),
-  'linux-arm64': Object.freeze({
-    size: 51134160,
-    sha256: '6bb182d0d75d23028db82e9e4f723ca69b853d055698486e6984ddb2c06fb8ce',
-  }),
-  'linux-arm': Object.freeze({
-    size: 31793580,
-    sha256: '0afba4a11110e6e402053e0fc14c33a7eb207d7a588688ae87dba471a0f06c71',
-  }),
-  'linux-ia32': Object.freeze({
-    size: 52155436,
-    sha256: 'c6472eb993612db72ca50893a34137ba11173e60a1a4c028d4660a3f755d2490',
-  }),
-  'darwin-x64': Object.freeze({
-    size: 78862176,
-    sha256: 'ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894',
-  }),
-  'darwin-arm64': Object.freeze({
-    size: 45568216,
-    sha256: 'a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584',
+    archive: 'ffmpeg-n8.1.3-1018-g945159fc5b-linux64-lgpl-8.1.tar.xz',
+    archiveSize: 56481012,
+    archiveSha256: '254dbd9798cfd2248168239121a3385f06c6d41919051ebe11a5317c2ac2af5e',
+    size: 142358800,
+    sha256: '8cb743b0dcd5f1d970b7a30d38dd266102675fd6ec4b979ef3df055bb2faa7ee',
   }),
 });
 
@@ -178,21 +165,42 @@ async function verifyWhisperAsset(asset, filePath) {
 }
 
 /**
- * Verify the ffmpeg binary that ffmpeg-static's install script placed in its
- * package folder (the file electron-builder ships). A mismatch deletes it, so
- * an unverified ffmpeg is never packaged or spawned. Platform/arch follow
- * ffmpeg-static's own npm_config_* overrides so cross-installs check the same file.
+ * Verify the ffmpeg binary that electron-builder ships. A mismatch deletes it, so an unverified ffmpeg is never
+ * packaged or spawned.
  */
-async function verifyFfmpegStatic(
-  platform = process.env.npm_config_platform || process.platform,
-  arch = process.env.npm_config_arch || process.arch,
-  binaryDir = FFMPEG_STATIC_BINARY_DIR
-) {
-  const key = `${platform}-${arch}`;
-  const expected = FFMPEG_STATIC_MANIFEST[key];
-  if (!expected) throw new Error(`ffmpeg-static: no pinned size/SHA-256 for ${key}`);
-  const binaryPath = path.join(binaryDir, platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-  await verifyPinnedDownload(`ffmpeg-static ${key}`, binaryPath, expected);
+async function verifyFfmpeg(platform = process.platform, arch = process.arch, dir = FFMPEG_DIR) {
+  const expected = FFMPEG_MANIFEST[`${platform}-${arch}`];
+  if (!expected) throw new Error(`ffmpeg: no pinned build for ${platform}-${arch}`);
+  await verifyPinnedDownload('ffmpeg', path.join(dir, platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'), expected);
+  if (!fs.existsSync(path.join(dir, 'LICENSE.txt'))) throw new Error('ffmpeg: LICENSE.txt is missing');
+}
+
+// Puts the pinned ffmpeg and its licence text into ffmpeg/, unless they are there already.
+async function ensureFfmpeg() {
+  const build = FFMPEG_MANIFEST[`${process.platform}-${process.arch}`];
+  const installed = await verifyFfmpeg().then(
+    () => true,
+    () => false
+  );
+  if (installed) return;
+  const work = path.join(__dirname, '..', `ffmpeg-temp-${process.pid}`);
+  try {
+    if (!build) throw new Error(`no pinned build for ${process.platform}-${process.arch}; install ffmpeg yourself`);
+    const archive = path.join(work, build.archive);
+    const extracted = path.join(work, 'extracted');
+    fs.mkdirSync(extracted, { recursive: true });
+    console.log(`  [ffmpeg] Downloading ${build.archive}...`);
+    await downloadFile(`${FFMPEG_RELEASE_URL}/${build.archive}`, archive);
+    await verifyPinnedDownload(build.archive, archive, { size: build.archiveSize, sha256: build.archiveSha256 });
+    extractZip(archive, extracted);
+    fs.mkdirSync(FFMPEG_DIR, { recursive: true });
+    for (const name of [path.basename(FFMPEG_PATH), 'LICENSE.txt'])
+      fs.copyFileSync(findFileRecursive(extracted, name), path.join(FFMPEG_DIR, name));
+    fs.chmodSync(FFMPEG_PATH, 0o755);
+    await verifyFfmpeg();
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 function findFileRecursive(dir, filename) {
@@ -504,12 +512,12 @@ async function ensureVulkanBundle() {
   }
 }
 
-// The extraction command for an archive: tar for .tar.gz/.tgz, Windows' own tar.exe (bsdtar, reads zip) on Windows,
-// unzip elsewhere. Not Expand-Archive: on GitHub's Windows runners Windows PowerShell can load PowerShell 7's Archive
+// The extraction command for an archive: tar for .tar.gz/.tgz/.tar.xz, Windows' own tar.exe (bsdtar, reads zip) on
+// Windows, unzip elsewhere. Not Expand-Archive: on GitHub's Windows runners Windows PowerShell can load PowerShell 7's Archive
 // module, which fails to extract yet exits 0 (the v2.6.0 release build broke that way).
 function extractionCommand(archivePath, destDir) {
-  if (/\.(tar\.gz|tgz)$/.test(archivePath))
-    return { note: 'Extracting tar.gz...', tool: 'tar', args: ['-xzf', archivePath, '-C', destDir], options: {} };
+  if (/\.(tar\.[gx]z|tgz)$/.test(archivePath))
+    return { note: 'Extracting...', tool: 'tar', args: ['-xf', archivePath, '-C', destDir], options: {} };
   if (process.platform === 'win32') {
     // tar.exe reads its arguments in the system code page: only names relative to a working folder (passed on as
     // Unicode), so a checkout under a non-ASCII folder still extracts.
@@ -857,11 +865,11 @@ async function main() {
   }
 
   try {
-    await verifyFfmpegStatic();
+    await ensureFfmpeg();
     clearInstallFailure('ffmpeg');
-    console.log('  [ffmpeg] ffmpeg-static binary matches its pinned SHA-256.');
+    console.log('  [ffmpeg] ffmpeg matches its pinned SHA-256.');
   } catch (error) {
-    markInstallFailure('ffmpeg', `${error.message} (reinstall with: npm rebuild ffmpeg-static)`);
+    markInstallFailure('ffmpeg', error.message);
   }
 
   console.log('\n[postinstall] Checking whisper-cpp...\n');
@@ -1246,8 +1254,10 @@ module.exports = {
   sha256File,
   verifyPinnedDownload,
   verifyWhisperAsset,
-  verifyFfmpegStatic,
-  FFMPEG_STATIC_MANIFEST,
+  verifyFfmpeg,
+  ensureFfmpeg,
+  FFMPEG_MANIFEST,
+  FFMPEG_PATH,
   WHISPER_ASSET_MANIFEST,
   updateInstallFailureMarker,
 };

@@ -107,14 +107,14 @@ npm start
 
 - Node.js >= 22.12.0 (zobacz `engines` w `package.json`); używaj pliku blokady z repozytorium
 - Instalacja zależności przygotowuje też whisper.cpp (wersje CUDA i Vulkan w Windows); zapewnij kilka GB wolnego miejsca
-- FFmpeg jest instalowany przez npm. Modele rozpoznawania mowy są pobierane w razie potrzeby.
+- Instalacja pobiera ustaloną wersję FFmpeg w kompilacji LGPL (Windows x64, Linux x64). Modele rozpoznawania mowy są pobierane w razie potrzeby.
 
 Kod aplikacji znajduje się w `src/main/` (główny proces Electron i usługi), `src/preload/` (most do renderera), `src/renderer/` (interfejs) oraz `src/shared/` (współdzielone kanały IPC).
 
 ### Linux
 
 ```bash
-sudo apt install cmake build-essential git ffmpeg   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils ffmpeg   # Ubuntu/Debian
 npm ci
 npm start
 ```
@@ -126,7 +126,7 @@ Aby przyspieszyć przez CUDA, zainstaluj NVIDIA CUDA Toolkit przed `npm ci`. Rę
 ### Budowanie (Linux)
 
 ```bash
-sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils xvfb x11-utils   # Ubuntu/Debian
 WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
 npm run build-linux -- --publish never   # AppImage i .deb w dist2/
 node scripts/check-linux-build.js        # wypisuje wszystkie problemy w pakietach

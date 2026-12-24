@@ -107,14 +107,14 @@ npm start
 
 - Node.js 22.12.0 以上 (`package.json` の `engines` を参照)。リポジトリのロックファイルを使用します
 - 依存関係のインストール時に whisper.cpp も用意されます (Windows は CUDA と Vulkan ビルド)。数 GB 以上の空き容量を確保してください
-- FFmpeg は npm でインストールされます。音声認識モデルは必要なときにダウンロードします。
+- インストール時に、バージョンを固定した LGPL ビルドの FFmpeg をダウンロードします（Windows x64、Linux x64）。音声認識モデルは必要なときにダウンロードします。
 
 アプリケーションコードは `src/main/` (Electron のメインプロセスとサービス)、`src/preload/` (レンダラーブリッジ)、`src/renderer/` (UI)、`src/shared/` (共有 IPC チャンネル)で構成されています。
 
 ### Linux
 
 ```bash
-sudo apt install cmake build-essential git ffmpeg   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils ffmpeg   # Ubuntu/Debian
 npm ci
 npm start
 ```
@@ -126,7 +126,7 @@ CUDA 高速化が必要な場合は `npm ci` の前に NVIDIA CUDA Toolkit を�
 ### Linux ビルド
 
 ```bash
-sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils xvfb x11-utils   # Ubuntu/Debian
 WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
 npm run build-linux -- --publish never   # dist2/ に AppImage と .deb を作成
 node scripts/check-linux-build.js        # パッケージの問題をすべて表示

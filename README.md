@@ -112,14 +112,14 @@ npm start
 
 - Node.js >= 22.12.0 (see `engines` in `package.json`); use the committed lockfile
 - Dependency installation also provisions whisper.cpp (CUDA and Vulkan builds on Windows); allow several GB of disk space
-- FFmpeg is included via npm. Speech models download on demand.
+- The install downloads a pinned LGPL build of FFmpeg (Windows x64, Linux x64). Speech models download on demand.
 
 Application code is organized under `src/main/` (Electron main process and services), `src/preload/` (renderer bridge), `src/renderer/` (UI), and `src/shared/` (shared IPC channels).
 
 ### Linux
 
 ```bash
-sudo apt install cmake build-essential git ffmpeg   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils ffmpeg   # Ubuntu/Debian
 npm ci
 npm start
 ```
@@ -131,7 +131,7 @@ For CUDA acceleration, install the NVIDIA CUDA Toolkit before `npm ci`. Manual w
 ### Linux build
 
 ```bash
-sudo apt install cmake build-essential git xvfb x11-utils   # Ubuntu/Debian
+sudo apt install cmake build-essential git xz-utils xvfb x11-utils   # Ubuntu/Debian
 WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
 npm run build-linux -- --publish never   # AppImage and .deb in dist2/
 node scripts/check-linux-build.js        # lists every problem in the packages

@@ -15,7 +15,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const { build, version, homepage } = require('../package.json');
 const { readAsarHeader } = require('./afterPack');
-const { FFMPEG_STATIC_MANIFEST, WHISPER_CPP_VERSION, sha256File } = require('./postinstall');
+const { FFMPEG_MANIFEST, WHISPER_CPP_VERSION, sha256File } = require('./postinstall');
 
 const MODULES = 'resources/app.asar.unpacked/node_modules';
 const VAD_MODELS = ['ggml-silero-v5.1.2.bin', 'ggml-silero-v6.2.0.bin'];
@@ -24,13 +24,14 @@ const PROGRAMS = [
   'cueaxis',
   'resources/whisper-cpp/whisper-cli',
   'resources/whisper-cpp/whisper-vad-speech-segments',
-  `${MODULES}/ffmpeg-static/ffmpeg`,
+  'resources/ffmpeg/ffmpeg',
 ];
 const REQUIRED_FILES = [
   ...PROGRAMS,
   'resources/app.asar',
   'resources/LICENSE',
   'resources/THIRD_PARTY_NOTICES.md',
+  'resources/ffmpeg/LICENSE.txt',
   'resources/nya.wav',
   ...VAD_MODELS.map((name) => `resources/whisper-cpp/${name}`),
   ...LLAMA_PACKAGES.map((name) => `${MODULES}/@node-llama-cpp/${name}/bins/${name}/llama-addon.node`),
@@ -145,11 +146,8 @@ async function checkApp(dir, report) {
   const packed = missing.includes('resources/app.asar') ? [] : listAsarFiles(readAsarHeader(asar));
   checkPlatformPackages([...files, ...packed], report);
 
-  const ffmpeg = `${MODULES}/ffmpeg-static/ffmpeg`;
-  if (
-    !missing.includes(ffmpeg) &&
-    (await sha256File(path.join(dir, ffmpeg))) !== FFMPEG_STATIC_MANIFEST['linux-x64'].sha256
-  )
+  const ffmpeg = 'resources/ffmpeg/ffmpeg';
+  if (!missing.includes(ffmpeg) && (await sha256File(path.join(dir, ffmpeg))) !== FFMPEG_MANIFEST['linux-x64'].sha256)
     report('ffmpeg is not the pinned build');
   if (!missing.some((file) => file.startsWith('resources/whisper-cpp/') || file.endsWith('.wav')))
     checkEngineRuns(dir, report);

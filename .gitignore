@@ -2,6 +2,8 @@ node_modules/
 translation-errors.log
 errors.log
 whisper-cpp/
+/ffmpeg/
+/ffmpeg-temp-*/
 log-preview.png
 dist2/
 artifacts/

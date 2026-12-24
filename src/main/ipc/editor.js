@@ -110,7 +110,8 @@ async function exportSubtitles(window, ffmpeg, request) {
   } catch (error) {
     if (error.code !== 'cancelled') errLogger.logError('editor:export', `${kind} ${format}`, error);
     const code = error.code === 'ENOSPC' ? 'disk-full' : error.code;
-    return { success: false, error: ['cancelled', 'no-video', 'disk-full', 'busy'].includes(code) ? code : 'failed' };
+    const known = ['cancelled', 'no-video', 'disk-full', 'busy', 'no-h265'];
+    return { success: false, error: known.includes(code) ? code : 'failed' };
   }
 }
 

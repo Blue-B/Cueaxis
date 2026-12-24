@@ -747,6 +747,7 @@
   "edExportFailed": "Could not export. Try another file format.",
   "edTrackFailed": "Subtitles cannot be added to this video in this format. Try MKV.",
   "edDiskFull": "The disk is full.",
+  "edNoH265": "This PC has no H.265 encoder that can handle this video. Choose H.264.",
   "edSameFile": "Choose a name other than the original video.",
   "navStudio": "Studio",
   "stSub": "Edit subtitles beside the video and export them into it",
