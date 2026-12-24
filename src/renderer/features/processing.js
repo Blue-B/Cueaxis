@@ -265,6 +265,8 @@ function announceBatchEnd() {
   };
   if (stoppedCount > 0 || (_stoppedAt && Date.now() - _stoppedAt < 10000)) {
     showToast(d.allStopped || 'Processing stopped.');
+  } else if (!rows.length) {
+    return; // the list was cleared just before this notice: "0 done" is not a finished batch
   } else if (errorCount > 0 && completedCount === 0) {
     stopProgressAnimation(); // the header shows the failed file, never "Complete!"
     showToast(allFailedMessage(), { tone: 'error' });
