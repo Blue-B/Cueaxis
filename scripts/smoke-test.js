@@ -7125,6 +7125,7 @@ async function run() {
   await require('./test-release-safety')();
   await require('./test-update-swap')();
   await require('./test-translation-failures')();
+  await require('./test-deepl-document')();
   require('./test-srt-encodings')();
   windowLifecycleTests.runWindowLifecycleTests();
   await require('./test-ipc-window')();
