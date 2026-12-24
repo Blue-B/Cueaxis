@@ -913,6 +913,15 @@
                 ><select class="select" id="edFileSelect" data-i18n-aria-label="edFile"></select
                 ><svg class="icon select-chev" aria-hidden="true"><use href="#i-chevron-down" /></svg
               ></span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                id="edFolderBtn"
+                data-i18n-title="openFolderBtn"
+                data-i18n-aria-label="openFolderBtn"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-folder-open" /></svg>
+              </button>
               <span class="ed-dirty" id="edDirty" role="status"></span>
               <span class="ed-gap"></span>
               <button
@@ -964,6 +973,7 @@
                   </button>
                   <span class="mono ed-clock" id="edClock"></span>
                   <span class="ed-gap"></span>
+                  <button type="button" class="btn btn-ghost btn-sm" id="edKeysBtn" data-i18n="edKeys"></button>
                   <button
                     type="button"
                     class="btn btn-ghost btn-sm"
@@ -987,6 +997,7 @@
                   <div class="ed-track" id="edTrack">
                     <div id="edTicks"></div>
                     <div id="edBlocks"></div>
+                    <div class="ed-block ed-adding" id="edAdding" hidden></div>
                     <div class="ed-playhead" id="edPlayhead"></div>
                   </div>
                 </div>
@@ -1051,6 +1062,36 @@
                       data-i18n-title="edMergeTitle"
                     ></button>
                     <button type="button" class="btn btn-ghost btn-sm" id="edDeleteBtn" data-i18n="histDelete"></button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      id="edSyncBtn"
+                      aria-controls="edSync"
+                      aria-expanded="false"
+                      data-i18n="edSync"
+                    ></button>
+                  </div>
+                  <div class="ed-sync" id="edSync" hidden>
+                    <span class="select-wrap"
+                      ><select class="select" id="edSyncScope" data-i18n-aria-label="edSync">
+                        <option value="all" data-i18n="edSyncAll"></option>
+                        <option value="rest" data-i18n="edSyncRest"></option></select
+                      ><svg class="icon select-chev" aria-hidden="true"><use href="#i-chevron-down" /></svg
+                    ></span>
+                    <div class="ed-sync-steps">
+                      <button type="button" class="btn btn-secondary btn-sm mono" data-by="-0.5">−0.5</button>
+                      <button type="button" class="btn btn-secondary btn-sm mono" data-by="-0.1">−0.1</button>
+                      <button type="button" class="btn btn-secondary btn-sm mono" data-by="0.1">+0.1</button>
+                      <button type="button" class="btn btn-secondary btn-sm mono" data-by="0.5">+0.5</button>
+                    </div>
+                    <p class="helper" data-i18n="edSyncHint"></p>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm btn-block"
+                      id="edAlignBtn"
+                      data-i18n="edAlign"
+                      data-i18n-title="edAlignTitle"
+                    ></button>
                   </div>
                   <ul class="ed-list" id="edCueList"></ul>
                   <p class="helper" id="edListEmpty" hidden></p>
@@ -2240,6 +2281,14 @@
             <button type="button" class="btn btn-primary" id="reportSend"></button>
             <button type="button" class="btn btn-ghost" id="reportClose"></button>
           </div>
+        </div>
+      </div>
+
+      <div class="sheet sheet-sm" id="keysSheet" role="dialog" aria-modal="true" aria-labelledby="keysTitle" hidden>
+        <h2 class="sheet-title sheet-title-sm" id="keysTitle" data-i18n="edKeys"></h2>
+        <dl class="keys-list" id="keysList"></dl>
+        <div class="sheet-buttons sheet-buttons-end">
+          <button type="button" class="btn btn-secondary" id="keysClose" data-i18n="reportClose"></button>
         </div>
       </div>
 

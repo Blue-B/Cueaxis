@@ -45,6 +45,20 @@ function studioFiles(paths) {
   return { srtPaths, mediaPath };
 }
 
+// Which of these subtitle and media files are still there, in the same order.
+async function existingFiles(paths) {
+  const given = (Array.isArray(paths) ? paths : []).filter(isMediaPath);
+  const found = await Promise.all(
+    given.map((filePath) =>
+      fs.promises.stat(filePath).then(
+        (stat) => stat.isFile(),
+        () => false
+      )
+    )
+  );
+  return given.filter((_filePath, i) => found[i]);
+}
+
 // Replaces the subtitle file that was opened, keeping its byte-order mark and line ends.
 function saveSubtitles(filePath, cues) {
   if (!isSrtPath(filePath)) return { success: false, error: 'invalid path' };
@@ -110,6 +124,7 @@ function registerEditorHandlers(ipcMain, getMainWindow, getFfmpegPath) {
     return { success: true, font, url: pathToFileURL(filePath).href, ...media };
   });
   ipcMain.handle(C.STUDIO_FILES, (_event, paths) => studioFiles(paths));
+  ipcMain.handle(C.EXISTING_FILES, (_event, paths) => existingFiles(paths));
   ipcMain.handle(C.SUBTITLE_EXPORT, (_event, request) => exportSubtitles(getMainWindow(), getFfmpegPath(), request));
   ipcMain.handle(C.SUBTITLE_EXPORT_CANCEL, () => exporter.cancelExport());
 }

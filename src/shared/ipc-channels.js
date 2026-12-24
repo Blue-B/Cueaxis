@@ -23,6 +23,7 @@ module.exports = Object.freeze({
   SUBTITLE_EXPORT_PROGRESS: 'subtitle-export-progress',
   MEDIA_PROBE: 'media-probe',
   STUDIO_FILES: 'studio-files',
+  EXISTING_FILES: 'existing-files',
   OPEN_MODELS_FOLDER: 'open-models-folder',
   GET_MODELS_STORAGE: 'get-models-storage',
   SECURE_CLEAR_HISTORY: 'secure-clear-history',

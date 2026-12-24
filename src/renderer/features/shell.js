@@ -192,7 +192,8 @@ function initNavigation() {
     else if (event.key === '2') setView('history');
     else if (event.key === '3') setView('editor');
     else if (event.key === '4') setView('models');
-    else if (event.key === ',') showSettingsView();
+    // In an open subtitle document , moves the subtitles (editor.js); Ctrl+, still opens settings.
+    else if (event.key === ',' && !(currentView() === 'editor' && _ed)) showSettingsView();
   });
 
   document.addEventListener('keydown', (event) => {

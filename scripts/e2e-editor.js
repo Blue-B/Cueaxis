@@ -118,6 +118,99 @@ async function run() {
   assert.match(await w.locator('.ed-time').first().inputValue(), /07[.,]500$/);
   ok('a dragged block moves its times');
 
+  // Sync: keys as in PotPlayer, the panel's scope, and a line put where the video is. Each is one undo step.
+  const starts = () => w.evaluate(() => _ed.cues.map((cue) => Math.round(cue.start * 1000)));
+  const undoAll = async (n) => {
+    for (let i = 0; i < n; i++) await w.keyboard.press('Control+z');
+  };
+  const before = await starts();
+  await w.keyboard.press(',');
+  assert.strictEqual(await w.evaluate(() => currentView()), 'editor'); // not the settings
+  assert.deepStrictEqual(
+    await starts(),
+    before.map((ms) => ms + 500)
+  );
+  await w.keyboard.press('.');
+  await w.keyboard.press('Shift+.');
+  assert.deepStrictEqual(
+    await starts(),
+    before.map((ms) => ms - 100)
+  );
+  for (let i = 0; i < 4; i++) await w.keyboard.press('.');
+  assert.strictEqual((await starts())[0], 0); // never before the start, and the distances stay
+  assert.strictEqual((await starts())[1], before[1] - before[0]);
+  await undoAll(5); // two of the presses changed nothing: 900 - 500 - 400
+  assert.deepStrictEqual(await starts(), before);
+  await w.click('#edSyncBtn');
+  await w.selectOption('#edSyncScope', 'rest');
+  await w.locator('.ed-cue').nth(1).click();
+  await w.click('#edSync [data-by="0.1"]');
+  assert.deepStrictEqual(await starts(), [before[0], before[1] + 100, before[2] + 100]);
+  await w.evaluate(() => _edSeek(5));
+  await shot('sync');
+  await w.keyboard.press('s');
+  assert.deepStrictEqual(await starts(), [before[0], 5000, 5000 + before[2] - before[1]]);
+  await undoAll(2);
+  await w.selectOption('#edSyncScope', 'all');
+  await w.click('#edSyncBtn');
+  assert.deepStrictEqual(await starts(), before);
+  ok('sync by keys, by the panel from one line on, and to the moment on screen');
+
+  // Moving, the edges of a line, and a line added while the video plays.
+  await w.evaluate(() => _edSeek(0));
+  await w.keyboard.press('ArrowDown');
+  await w.keyboard.press('ArrowDown');
+  assert.strictEqual(await w.evaluate(() => _ed.cues.indexOf(_ed.selected)), 1);
+  await w.keyboard.press('ArrowUp');
+  assert.strictEqual(await w.evaluate(() => _ed.time), 1);
+  await w.keyboard.press('ArrowRight');
+  await w.keyboard.press('f');
+  assert.strictEqual(await w.evaluate(() => Math.round(_ed.time * 1000)), 2040); // 25 frames per second
+  await w.keyboard.press('[');
+  await w.keyboard.press('Shift+ArrowLeft');
+  await w.evaluate(() => _edSeek(3));
+  await w.keyboard.press(']');
+  assert.deepStrictEqual(await w.evaluate(() => [_ed.cues[0].start, _ed.cues[0].end]), [2.04, 3]);
+  await w.keyboard.press('Enter');
+  await w.keyboard.type(' a,s');
+  await w.keyboard.press('Control+Space');
+  await w.waitForFunction(() => !document.getElementById('edVideo').paused);
+  await w.keyboard.press('Control+Space');
+  await w.keyboard.press('Escape');
+  assert.match(await w.evaluate(() => _ed.cues[0].text), / a,s$/);
+  await undoAll(3);
+  assert.deepStrictEqual(await starts(), before);
+  await w.evaluate(() => _edSeek(3.5)); // between the first two lines
+  await w.keyboard.press('Space');
+  await w.waitForFunction(() => document.getElementById('edVideo').currentTime > 3.55);
+  // As a Korean keyboard sends the A key.
+  const press = () =>
+    w.evaluate(() =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ㅁ', code: 'KeyA', bubbles: true }))
+    );
+  await press();
+  await w.waitForFunction(() => _ed.time > _ed.addFrom + 0.4);
+  await shot('adding');
+  await press();
+  const added = await w.evaluate(() => ({
+    cue: _ed.selected,
+    now: _ed.time,
+    paused: document.getElementById('edVideo').paused,
+    typing: document.activeElement.className,
+    count: _ed.cues.length,
+  }));
+  assert.ok(added.paused && added.typing === 'ed-cue-edit' && added.count === 4, JSON.stringify(added));
+  assert.ok(added.cue.end === added.now && added.cue.end - added.cue.start >= 0.4, JSON.stringify(added));
+  await w.keyboard.press('Escape');
+  await undoAll(1);
+  await w.keyboard.press('?');
+  await w.waitForFunction(() => _isSheetOpen());
+  await shot('keys');
+  assert.strictEqual(await w.locator('#keysList dt').evaluateAll((all) => all.every((dt) => dt.textContent)), true);
+  await w.click('#keysClose');
+  assert.deepStrictEqual(await starts(), before);
+  ok('keys move, set the edges and add a line while playing; the shortcut list opens');
+
   // Leaving keeps the edits; Back asks first.
   await w.click('.nav-item[data-view="history"]');
   await w.click('[data-hist-edit]');
@@ -268,6 +361,41 @@ async function run() {
   await w.click('#edBackBtn');
   await w.waitForFunction(() => !_ed && !document.getElementById('edStart').hidden);
   ok('Studio opens a finished file that History does not have');
+
+  // Moved files: the row says so, and the new place is remembered. A second language comes along.
+  const moved = path.join(folder, 'moved');
+  fs.mkdirSync(moved);
+  const oldPlace = path.join(folder, 'old');
+  const oldFiles = ['walk.mp4', 'walk_ko.srt', 'walk_en.srt'].map((name) => path.join(oldPlace, name));
+  const newFiles = ['walk.mp4', 'walk_ko.srt', 'walk_en.srt'].map((name) => path.join(moved, name));
+  fs.copyFileSync(video, newFiles[0]);
+  fs.writeFileSync(newFiles[1], SRT);
+  fs.writeFileSync(newFiles[2], SRT);
+  await w.evaluate(([media, ...srts]) => {
+    saveHistoryList([
+      { ts: 5, name: 'walk.mp4', path: media, sourcePath: media, outputPaths: srts, status: 'success' },
+    ]);
+    renderEditor();
+  }, oldFiles);
+  await w.locator('.st-work.is-missing').waitFor();
+  assert.strictEqual(await w.locator('.st-work.is-missing').count(), 1);
+  await shot('studio-missing');
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  }, newFiles[1]);
+  await w.click('.st-work.is-missing .history-item-btn');
+  await opened(newFiles[1], newFiles[0]);
+  await w.click('#edBackBtn');
+  await w.waitForFunction(() => !_ed);
+  const [found] = await w.evaluate(() => loadHistory());
+  assert.deepStrictEqual(
+    [found.sourcePath, found.path, found.outputPaths],
+    [newFiles[0], newFiles[0], newFiles.slice(1)]
+  );
+  await w.waitForTimeout(200);
+  assert.strictEqual(await w.locator('.st-work.is-missing').count(), 0);
+  await w.evaluate(() => saveHistoryList([]));
+  ok('a moved file is marked, found again and remembered');
 
   await drop([srt]);
   await opened(srt, video);

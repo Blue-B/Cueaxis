@@ -5796,9 +5796,26 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   font-weight: 600;
 }
 .history-item.st-work {
-  grid-template-columns: minmax(0, 1fr) auto;
-  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.st-work-open {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 0;
   text-align: left;
+}
+.st-work-open > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-work.is-missing .history-item-name {
+  color: var(--text-3);
+}
+.st-work.is-missing .st-work-open .history-item-meta {
+  color: var(--warning-text);
 }
 .history-item.st-work:hover {
   background: var(--bg-hover);
@@ -5941,6 +5958,12 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   border-color: var(--accent);
   background: var(--accent-tint);
 }
+.ed-adding {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  pointer-events: none;
+}
 .ed-playhead {
   position: absolute;
   top: 0;
@@ -5995,6 +6018,44 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   flex-wrap: wrap;
   gap: 2px;
 }
+.ed-tools .is-adding,
+#edSyncBtn[aria-expanded='true'] {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.ed-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--separator);
+  border-radius: var(--r-md);
+}
+.ed-sync .select {
+  width: 100%;
+}
+.ed-sync-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.ed-sync-steps .btn {
+  padding: 0;
+}
+.keys-list {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 7px 16px;
+  margin: 14px 0 18px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+.keys-list dd {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 0;
+}
 .ed-list {
   flex: 1;
   min-height: 0;
@@ -6008,7 +6069,7 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   content-visibility: auto;
   contain-intrinsic-size: auto 52px;
 }
-.ed-cue button {
+.ed-cue > button {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -6017,7 +6078,7 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   border-radius: inherit;
   text-align: left;
 }
-.ed-cue button:hover {
+.ed-cue > button:hover {
   background: var(--bg-hover);
 }
 .ed-cue-time {
@@ -6039,6 +6100,15 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
+}
+.ed-cue-here {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.ed-cue-here .btn {
+  flex: 1;
+  padding: 0 4px;
 }
 .ed-time,
 .ed-cue-edit {

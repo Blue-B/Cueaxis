@@ -155,6 +155,7 @@ function parseProbe(text) {
     hasVideo: !!size,
     width,
     height,
+    fps: Number(/, (\d+(?:\.\d+)?) fps/.exec(video || '')?.[1]) || 0,
     hdr: /smpte2084|arib-std-b67/.test(video || ''),
     audio: / Audio: (\w+)/.exec(lines.find((line) => / Audio: /.test(line)) || '')?.[1] || '',
   };

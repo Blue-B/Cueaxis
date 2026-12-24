@@ -22,6 +22,26 @@ const ED_FORMATS = {
 };
 const ED_MIN_CUE = 0.1; // seconds
 const ED_UNDO_MAX = 200;
+// Shown in the shortcut sheet; _edKeys does them. , and . move the subtitles as in PotPlayer.
+const ED_KEYS = [
+  ['edKeyPlay', 'Space'],
+  ['edKeyPlayTyping', 'Ctrl Space'],
+  ['edKeyMove', '←', '→'],
+  ['edKeyMoveFar', 'Shift ←', 'Shift →'],
+  ['edKeyFrame', 'D', 'F'],
+  ['edKeyLine', '↑', '↓'],
+  ['edKeyAdd', 'A'],
+  ['edKeyType', 'Enter'],
+  ['edKeyTypeEnd', 'Esc'],
+  ['edKeyEdges', '[', ']'],
+  ['edKeyAlign', 'S'],
+  ['edKeySync', ',', '.'],
+  ['edKeySyncFine', 'Shift ,', 'Shift .'],
+  ['histDelete', 'Delete'],
+  ['edKeyUndo', 'Ctrl Z', 'Ctrl Y'],
+  ['edSave', 'Ctrl S'],
+  ['edKeys', '?'],
+];
 
 let _ed = null; // the open document, or null
 let _edWaiting = ''; // the start page's video that still has no subtitle file
@@ -68,7 +88,7 @@ async function openEditor(srtPaths, mediaPath, srt = srtPaths[0], back = 'worksp
   _ed = {
     ...{ srt, srtPaths, mediaPath: mediaPath || '', language: _edLanguage(srt) },
     ...{ cues, selected: cues[0] || null, undo: [], redo: [], dirty: false, typing: null },
-    ...{ time: 0, media: null, playable: false, back },
+    ...{ time: 0, media: null, playable: false, back, addFrom: null }, // addFrom: start of a line being added while playing
   };
   _edEl('edSearch').value = '';
   setView('editor'); // draws it
@@ -122,6 +142,7 @@ function _edWork() {
 function _edRenderStart() {
   const d = _edText();
   const name = (filePath) => filePath.split(/[\\/]/).pop();
+  const folder = (filePath) => filePath.slice(0, -name(filePath).length - 1);
   _edEl('stTitle').textContent = _edWaiting ? d.stNeedsSrt : d.stDrop;
   _edEl('stHint').textContent = _edWaiting ? name(_edWaiting) : d.stDropHint;
   _edEl('stForget').hidden = !_edWaiting;
@@ -129,23 +150,76 @@ function _edRenderStart() {
   _edEl('stWork').hidden = !work.length;
   _edEl('stWorkList').replaceChildren(
     ...work.map(({ name: file, media, srts, ts }) => {
-      const row = document.createElement('button');
-      row.type = 'button';
+      const row = document.createElement('div');
       row.className = 'history-item st-work';
-      row.title = srts.join('\n');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'st-work-open';
+      open.title = srts.join('\n');
       const title = document.createElement('span');
       title.className = 'history-item-name';
       title.textContent = name(file);
+      const place = document.createElement('span');
+      place.className = 'history-item-meta';
+      place.textContent = folder(srts[0]);
+      open.append(title, place);
       const meta = document.createElement('span');
       meta.className = 'history-item-meta';
       meta.textContent = [srts.length > 1 ? d.stFiles(srts.length) : '', ts ? timeAgo(ts) : '']
         .filter(Boolean)
         .join(' · ');
-      row.append(title, meta);
-      row.addEventListener('click', () => openEditor(srts, isSrtFile(media) ? '' : media, undefined, 'editor'));
+      const reveal = document.createElement('button');
+      reveal.type = 'button';
+      reveal.className = 'history-item-btn';
+      reveal.textContent = d.histFolder;
+      row.append(open, meta, reveal);
+      const video = isSrtFile(media) ? '' : media;
+      let there = srts;
+      open.addEventListener('click', () =>
+        there.length ? openEditor(there, video, undefined, 'editor') : _edFindAgain(srts, video)
+      );
+      reveal.addEventListener('click', () =>
+        there.length ? window.electronAPI.openFileLocation(there[0]) : _edFindAgain(srts, video)
+      );
+      // The files may have been moved or deleted since.
+      window.electronAPI
+        .existingFiles(srts)
+        .then((existing) => {
+          there = existing;
+          if (existing.length) return;
+          row.classList.add('is-missing');
+          place.textContent = d.stMissing;
+          reveal.textContent = d.stFindAgain;
+        })
+        .catch(() => {});
       return row;
     })
   );
+}
+
+// The user shows where a moved subtitle file is now. Its other languages and its video are looked for in that folder,
+// and History remembers the new places.
+async function _edFindAgain(srts, video) {
+  const picked = await window.electronAPI.showOpenDialog({
+    properties: ['openFile'],
+    filters: [{ name: 'SRT', extensions: ['srt'] }],
+  });
+  if (picked.canceled || !picked.filePaths.length) return;
+  const [srt] = picked.filePaths;
+  const beside = (file) => srt.replace(/[^\\/]+$/, () => file.split(/[\\/]/).pop());
+  const others = srts.map(beside).filter((file) => file !== srt);
+  const existing = await window.electronAPI.existingFiles([srt, ...others, ...(video ? [video, beside(video)] : [])]);
+  const srtPaths = existing.filter(isSrtFile);
+  const found = await window.electronAPI.studioFiles([srt]);
+  const mediaPath = existing.find((file) => !isSrtFile(file)) || found.mediaPath;
+  if (await openEditor(srtPaths, mediaPath, srt, 'editor'))
+    _edUpdateHistory(srts[0], { outputPaths: srtPaths, path: mediaPath || srt, sourcePath: mediaPath || video || srt });
+}
+
+function _edUpdateHistory(srt, changes) {
+  const list = loadHistory();
+  if (list.some((entry) => _historySubtitles(entry).includes(srt)))
+    saveHistoryList(list.map((entry) => (_historySubtitles(entry).includes(srt) ? { ...entry, ...changes } : entry)));
 }
 
 // True when nothing would be lost: no unsaved edits, or the user lets them go.
@@ -189,7 +263,10 @@ async function _edLoadMedia() {
   if (info?.success) {
     doc.media = info;
     video.src = info.url;
-  } else doc.mediaPath = '';
+  } else {
+    doc.lostMedia = Boolean(doc.mediaPath); // it was there once: say that it is gone
+    doc.mediaPath = '';
+  }
   _edLayoutStage();
   renderEditor();
 }
@@ -201,8 +278,10 @@ async function _edPickMedia() {
     filters: [{ name: d.fileFilterMedia, extensions: SUPPORTED_EXTENSIONS.map((ext) => ext.slice(1)) }],
   });
   if (picked.canceled || !picked.filePaths.length || !_ed) return;
-  _ed.mediaPath = picked.filePaths[0];
+  const doc = _ed;
+  doc.mediaPath = picked.filePaths[0];
   await _edLoadMedia();
+  if (doc.mediaPath) _edUpdateHistory(doc.srt, { sourcePath: doc.mediaPath });
 }
 
 // ---- Editing --------------------------------------------------------------------------------------------------
@@ -275,10 +354,21 @@ function _edMerge() {
   renderEditor();
 }
 
+// While playing, the first press marks where the line starts and the second where it ends. Paused, one press adds two seconds.
 function _edAdd() {
-  const start = _ed.time;
+  const video = _edEl('edVideo');
+  const from = _ed.addFrom;
+  if (from === null && _ed.playable && !video.paused) {
+    _ed.addFrom = _ed.time;
+    return _edRenderAdding();
+  }
+  _ed.addFrom = null;
+  video.pause();
+  const marked = from !== null && _ed.time >= from + ED_MIN_CUE;
+  const start = marked ? from : _ed.time;
   const next = _ed.cues.find((cue) => cue.start > start);
-  const cue = { start, end: Math.max(start + ED_MIN_CUE, Math.min(start + 2, next ? next.start : Infinity)), text: '' };
+  const end = marked ? _ed.time : Math.max(start + ED_MIN_CUE, Math.min(start + 2, next ? next.start : Infinity));
+  const cue = { start, end, text: '' };
   _edCommit(
     [..._ed.cues, cue].sort((a, b) => a.start - b.start),
     cue
@@ -294,6 +384,62 @@ function _edDelete() {
   const cues = _ed.cues.toSpliced(index, 1);
   _edCommit(cues, cues[Math.min(index, cues.length - 1)] || null);
   renderEditor();
+}
+
+// Moves every line, or the selected line and all after it. None goes before the start of the video.
+function _edShift(by) {
+  const from = _edEl('edSyncScope').value === 'rest' ? Math.max(0, _ed.cues.indexOf(_ed.selected)) : 0;
+  if (!_ed.cues.length) return;
+  const ms = Math.round(Math.max(by, -_ed.cues[from].start) * 1000);
+  if (!ms) return;
+  const later = (seconds) => (Math.round(seconds * 1000) + ms) / 1000;
+  let { selected } = _ed;
+  const cues = _ed.cues.map((cue, i) => {
+    if (i < from) return cue;
+    const moved = { ...cue, start: later(cue.start), end: later(cue.end) };
+    if (cue === selected) selected = moved;
+    return moved;
+  });
+  _edCommit(
+    cues.sort((a, b) => a.start - b.start),
+    selected
+  );
+  renderEditor();
+}
+
+const _edAlign = () => _ed.selected && _edShift(_ed.time - _ed.selected.start);
+
+// The selected line starts or ends at the playhead. Once the video has played on past it, the line on screen is meant.
+function _edEdgeHere(key) {
+  const { time, selected } = _ed;
+  const near = selected && time > selected.start - 5 && time < selected.end + 5;
+  const cue = near ? selected : _ed.cues.find((item) => time >= item.start && time < item.end);
+  if (!cue) return;
+  _ed.selected = cue;
+  if (key === 'end' && time < cue.start + ED_MIN_CUE) return showToast(_edText().edBadEnd, { tone: 'error' });
+  if (key === 'start' && time > cue.end - ED_MIN_CUE) {
+    _edReplace(cue, { start: time, end: time + cue.end - cue.start });
+    return renderEditor();
+  }
+  _edSetTime(key, time);
+}
+
+// The line before or after the playhead (of two that start together, the next in the list).
+function _edGoLine(step) {
+  const { cues, selected, time } = _ed;
+  const at = selected && Math.abs(selected.start - time) < 0.002 ? cues.indexOf(selected) : -1;
+  const cue =
+    at >= 0
+      ? cues[at + step]
+      : step > 0
+        ? cues.find((item) => item.start > time)
+        : cues.findLast((item) => item.start < time);
+  if (cue) _edSelect(cue);
+}
+
+function _edFrameStep(step) {
+  _edEl('edVideo').pause();
+  _edSeek(_ed.time + step / (_ed.media?.fps || 25));
 }
 
 async function _edSave() {
@@ -370,6 +516,8 @@ function _edRenderList() {
   _edEl('edSplitBtn').disabled = at < 0;
   _edEl('edDeleteBtn').disabled = at < 0;
   _edEl('edMergeBtn').disabled = at < 0 || at === _ed.cues.length - 1;
+  _edEl('edAlignBtn').disabled = at < 0;
+  _edRenderAdding();
   list.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -419,8 +567,34 @@ function _edRow(cue, d) {
   area.addEventListener('blur', () => {
     if (_ed) _ed.typing = null;
   });
-  li.append(times, area);
+  const here = document.createElement('div');
+  here.className = 'ed-cue-here';
+  for (const [key, label] of [
+    ['start', d.edStartHere],
+    ['end', d.edEndHere],
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary btn-sm';
+    button.textContent = label;
+    button.title = `${label} (${key === 'start' ? '[' : ']'})`;
+    button.addEventListener('click', () => _edEdgeHere(key));
+    here.append(button);
+  }
+  li.append(times, area, here);
   return li;
+}
+
+function _edRenderAdding() {
+  const d = _edText();
+  const adding = _ed.addFrom !== null;
+  _edEl('edAddBtn').textContent = adding ? d.edAddStop : d.edAdd;
+  _edEl('edAddBtn').classList.toggle('is-adding', adding);
+  const block = _edEl('edAdding');
+  block.hidden = !adding;
+  const pps = _edZooms[_edZoom];
+  block.style.left = `${_ed.addFrom * pps}px`;
+  block.style.width = `${Math.max(3, (_ed.time - _ed.addFrom) * pps)}px`;
 }
 
 function _edParseTime(text) {
@@ -547,8 +721,18 @@ function _edRenderTime(follow = false) {
   const scroller = _edEl('edTimeline');
   if (follow && (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - 24))
     scroller.scrollLeft = Math.max(0, x - 40);
-  for (const row of _edEl('edCueList').children)
-    row.classList.toggle('is-now', _ed.time >= row._cue.start && _ed.time < row._cue.end);
+  if (_ed.addFrom !== null) _edRenderAdding();
+  const list = _edEl('edCueList');
+  // The list goes along with the video, except while the user types in it.
+  const along = follow && !_edEl('edVideo').paused && !list.contains(document.activeElement);
+  let next = null;
+  for (const row of list.children) {
+    const now = _ed.time >= row._cue.start && _ed.time < row._cue.end;
+    if (now === row.classList.contains('is-now')) continue;
+    row.classList.toggle('is-now', now);
+    if (now) next = row;
+  }
+  if (along) next?.scrollIntoView({ block: 'nearest' });
 }
 
 function _edRenderStage() {
@@ -558,7 +742,13 @@ function _edRenderStage() {
   _edEl('edPlayBtn').disabled = !_ed.playable;
   _edEl('edVideo').hidden = !_ed.playable;
   note.hidden = _ed.playable && _ed.media?.hasVideo;
-  _edEl('edStageText').textContent = missing ? d.edNoVideo : _ed.playable ? d.edSoundOnly : d.edNoPreview;
+  _edEl('edStageText').textContent = missing
+    ? _ed.lostMedia
+      ? d.edVideoMissing
+      : d.edNoVideo
+    : _ed.playable
+      ? d.edSoundOnly
+      : d.edNoPreview;
   _edEl('edPickVideo').hidden = !missing;
 }
 
@@ -743,21 +933,74 @@ function _edShowTab(tab) {
 
 // ---- Wiring ---------------------------------------------------------------------------------------------------
 
+function _edShowKeys() {
+  const d = _edText();
+  const sheet = _edEl('keysSheet');
+  const render = () => {
+    _edEl('keysList').replaceChildren(
+      ...ED_KEYS.flatMap(([label, ...keys]) => {
+        const term = document.createElement('dt');
+        term.textContent = d[label];
+        const list = document.createElement('dd');
+        list.append(
+          ...keys.map((text) => {
+            const kbd = document.createElement('kbd');
+            kbd.className = 'kbd';
+            kbd.textContent = /Mac/i.test(navigator.platform) ? text.replace('Ctrl', '⌘') : text;
+            return kbd;
+          })
+        );
+        return [term, list];
+      })
+    );
+    _edEl('keysClose').focus();
+  };
+  _showSheet(sheet, () => {}, { render });
+}
+
 function _edKeys(event) {
-  if (!_ed || currentView() !== 'editor' || _isSheetOpen()) return;
+  if (!_ed || currentView() !== 'editor' || _isSheetOpen() || event.isComposing) return;
   const mod = event.ctrlKey || event.metaKey;
-  const key = event.key.toLowerCase();
+  // With a Korean, Russian or similar layout on, the letter comes from the key's place.
+  const letter = /^[ -~]$/.test(event.key) ? null : /^Key([A-Z])$/.exec(event.code)?.[1];
+  const key = (letter || event.key).toLowerCase();
   const typing = event.target.matches?.('input:not([type="range"]):not([type="radio"]), textarea, select');
   let action = null;
   if (mod && key === 's') action = _edSave;
   else if (event.target.id === 'edSearch') return;
   else if (mod && key === 'z') action = () => (event.shiftKey ? _edStep('redo', 'undo') : _edStep('undo', 'redo'));
   else if (mod && key === 'y') action = () => _edStep('redo', 'undo');
+  else if (mod && key === ' ') action = _edTogglePlay;
+  else if (typing && key === 'escape') action = () => event.target.blur();
   else if (typing || mod || event.altKey) return;
-  else if (key === ' ' && !event.target.closest?.('button, input')) action = _edTogglePlay;
-  else if (key === 'arrowleft' && event.target.type !== 'range') action = () => _edSeek(_ed.time - 1);
-  else if (key === 'arrowright' && event.target.type !== 'range') action = () => _edSeek(_ed.time + 1);
-  else if (key === 'delete') action = _edDelete;
+  // Sliders, radio buttons and focused buttons keep their own keys.
+  else if (event.target.closest?.('input') && /^( |arrow.*)$/.test(key)) return;
+  else if (event.target.closest?.('button') && /^( |enter)$/.test(key)) return;
+  else
+    action = {
+      ' ': _edTogglePlay,
+      arrowleft: () => _edSeek(_ed.time - (event.shiftKey ? 5 : 1)),
+      arrowright: () => _edSeek(_ed.time + (event.shiftKey ? 5 : 1)),
+      arrowup: () => _edGoLine(-1),
+      arrowdown: () => _edGoLine(1),
+      d: () => _edFrameStep(-1),
+      f: () => _edFrameStep(1),
+      a: _edAdd,
+      s: _edAlign,
+      '[': () => _edEdgeHere('start'),
+      ']': () => _edEdgeHere('end'),
+      ',': () => _edShift(event.shiftKey ? 0.1 : 0.5),
+      '.': () => _edShift(event.shiftKey ? -0.1 : -0.5),
+      '<': () => _edShift(0.1),
+      '>': () => _edShift(-0.1),
+      '?': _edShowKeys,
+      enter: () => _edEl('edCueList').querySelector('textarea')?.focus(),
+      escape: () => {
+        _ed.addFrom = null;
+        _edRenderAdding();
+      },
+      delete: _edDelete,
+    }[key];
   if (!action) return;
   event.preventDefault();
   action();
@@ -799,6 +1042,21 @@ function initEditor() {
   click('edMergeBtn', _edMerge);
   click('edAddBtn', _edAdd);
   click('edDeleteBtn', _edDelete);
+  click('edAlignBtn', _edAlign);
+  click('edKeysBtn', _edShowKeys);
+  click('edFolderBtn', () => window.electronAPI.openFileLocation(_ed.srt));
+  click('edSyncBtn', () => {
+    const panel = _edEl('edSync');
+    panel.hidden = !panel.hidden;
+    _edEl('edSyncBtn').setAttribute('aria-expanded', String(!panel.hidden));
+  });
+  _edEl('edSync').addEventListener('click', (event) => {
+    const by = Number(event.target.dataset.by);
+    if (_ed && by) _edShift(by);
+  });
+  _edEl('keysClose').addEventListener('click', () => _closeSheet(true));
+  // A button clicked with the mouse gives the focus back, so Space plays instead of pressing it again.
+  _edEl('edOpen').addEventListener('click', (event) => event.detail && event.target.closest('button')?.blur());
   click('edPlayBtn', _edTogglePlay);
   click('edPickVideo', _edPickMedia);
   click('edZoomIn', () => _edSetZoom(1));
@@ -811,7 +1069,7 @@ function initEditor() {
   });
   _edEl('edCueList').addEventListener('click', (event) => {
     const row = event.target.closest('.ed-cue');
-    if (row && event.target.closest('button')) _edSelect(row._cue);
+    if (row && row._cue !== _ed.selected && event.target.closest('button')) _edSelect(row._cue);
   });
   _edEl('edSearch').addEventListener('input', () => _ed && _edRenderList());
   _edEl('edFileSelect').addEventListener('change', async (event) => {

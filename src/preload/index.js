@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   subtitleSave: (filePath, cues) => ipcRenderer.invoke('subtitle-save', filePath, cues),
   mediaProbe: (filePath) => ipcRenderer.invoke('media-probe', filePath),
   studioFiles: (paths) => ipcRenderer.invoke('studio-files', paths),
+  existingFiles: (paths) => ipcRenderer.invoke('existing-files', paths),
   subtitleExport: (request) => ipcRenderer.invoke('subtitle-export', request),
   subtitleExportCancel: () => ipcRenderer.invoke('subtitle-export-cancel'),
   onSubtitleExportProgress: (callback) => {
