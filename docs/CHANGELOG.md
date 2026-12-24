@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
+All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here.
 
 ## [2.6.6] - 2026-12-25
 
