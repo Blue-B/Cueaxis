@@ -30,6 +30,8 @@ Twórz napisy SRT z filmów i nagrań na swoim komputerze. Do rozpoznawania mowy
 - W Windows x64 w sekcji **Ustawienia → Transkrypcja** możesz włączyć oznaczanie zmiany mówcy znakiem `-` bez podawania imion. Ta eksperymentalna funkcja przy pierwszym użyciu pobiera ok. 290 MB.
 - Naturalny podział napisów; koreański, japoński i chiński bez końcowej kropki (wielokropki, `?` i `!` pozostają).
 - Automatyczne pobieranie modeli, kolejka, postęp na żywo i lokalna historia.
+- **Studio:** popraw napisy obok filmu, zsynchronizuj je i wyeksportuj: wypalone w obrazie, jako ścieżkę do włączania i wyłączania albo jako SRT, VTT lub ASS.
+- Przy ustawieniu **Auto** film w dwóch językach jest zapisywany w obu, a potem tłumaczony (Whisper na karcie graficznej, Cohere).
 - Listę napisów można w trakcie zadania przeszukiwać, kopiować i zwijać; eksperymentalnie widać też przybliżony pozostały czas.
 - Gdy karta NVIDIA ma dość wolnej pamięci, tłumaczenie lokalne samo przetwarza kilka grup napisów naraz; nie trzeba nic ustawiać.
 - Modele naprawy synchronizacji, automatyczne aktualizacje i opcjonalne anonimowe statystyki.
@@ -38,7 +40,7 @@ Twórz napisy SRT z filmów i nagrań na swoim komputerze. Do rozpoznawania mowy
 
 ### Użytkownicy
 
-**[Pobierz najnowszy ZIP dla Windows x64 (ok. 0,22 GB)](https://github.com/Blue-B/Cueaxis/releases/latest)**
+**[Pobierz najnowszy ZIP dla Windows x64 (ok. 0,24 GB)](https://github.com/Blue-B/Cueaxis/releases/latest)**
 
 W sekcji Assets wybierz `Cueaxis-v<wersja>-win-x64.zip`, a nie archiwum z kodem źródłowym. Rozpakuj całość do nowego folderu i uruchom z niego `Cueaxis.exe`. Nie musisz instalować Pythona ani CUDA Toolkit. Na komputerach z kartą NVIDIA aplikacja jednorazowo pobiera w tle pakiet przyspieszenia GPU i sprawdza pliki. W systemie Linux uruchom program ze źródeł według instrukcji poniżej albo [zbuduj AppImage lub .deb](#budowanie-linux).
 
@@ -64,7 +66,7 @@ Nie musisz pobierać wszystkich modeli. Do napisów w oryginale wystarczy jeden 
 
 | Aplikacja i dodatki             | Rozmiar |
 | ------------------------------- | ------: |
-| Windows x64 ZIP (2.6.5)         | 0.22 GB |
+| Windows x64 ZIP (2.6.6)         | 0.24 GB |
 | Pakiet GPU NVIDIA (jednorazowo) | 1.02 GB |
 | Zmiany mówcy (Windows x64)      |  290 MB |
 
