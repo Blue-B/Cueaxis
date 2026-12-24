@@ -254,7 +254,8 @@ function exportArguments({ kind, format, input, output, media, language }) {
     ];
   }
   // The subtitle file is named without a folder: ffmpeg runs in its folder, so no path needs filter escaping.
-  const filter = `${media.hdr ? HDR_TO_SDR : ''}scale=trunc(iw/2)*2:trunc(ih/2)*2,ass=cues.ass`;
+  const filter = (step) =>
+    `${media.hdr ? HDR_TO_SDR : ''}scale=trunc(iw/${step})*${step}:trunc(ih/${step})*${step},ass=cues.ass`;
   const audio =
     spec.ext === 'webm'
       ? ['-c:a', 'libopus', '-b:a', '160k']
@@ -264,7 +265,7 @@ function exportArguments({ kind, format, input, output, media, language }) {
   // h264_amf marks a video without colour information as BT.709, which shifts the colours of old SD videos.
   const unmark = ['-bsf:v', 'h264_metadata=matrix_coefficients=2'];
   return ENCODERS[spec.video].map((video) => [
-    ...[...start, '-map', '0:V:0', '-map', '0:a?', '-vf', filter, ...video],
+    ...[...start, '-map', '0:V:0', '-map', '0:a?', '-vf', filter(video.includes('libkvazaar') ? 8 : 2), ...video],
     ...(video.includes('h264_amf') && !media.colorTagged ? unmark : []),
     ...[...audio, ...fast, output],
   ]);
@@ -310,6 +311,7 @@ function removeQuietly(target) {
   }
 }
 
+// Returns the path of the video: another name when the chosen file cannot be replaced (open in a player on Windows).
 async function exportVideo({ ffmpeg, kind, format, input, output, cues, style, language, onProgress = () => {} }) {
   if (running) throw failure('busy');
   running = { child: null, cancelled: false };
@@ -333,7 +335,17 @@ async function exportVideo({ ffmpeg, kind, format, input, output, cues, style, l
         if (!next) throw error;
       }
     }
-    fs.renameSync(partial, output);
+    try {
+      fs.renameSync(partial, output);
+      return output;
+    } catch (error) {
+      const { dir, name, ext } = path.parse(output);
+      let free = output;
+      for (let i = 1; fs.existsSync(free); i++) free = path.join(dir, `${name} (${i})${ext}`);
+      if (free === output) throw error;
+      fs.renameSync(partial, free);
+      return free;
+    }
   } finally {
     running = null;
     removeQuietly(partial);

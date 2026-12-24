@@ -6,7 +6,22 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 
 ### Added
 
+- **Studio:** subtitles can be edited beside their video. It opens from a finished job, from History, or with any video and .srt dropped on the new Studio page. Lines can be changed, added, split, merged and deleted, with undo, a search, and a timeline that shows the sound. “Folder” shows where a file is, and a file that was moved can be found again.
+- **Getting subtitles in sync:** move all lines, or those from the selected one on (`,` and `.` as in PotPlayer); put the selected line at the moment on screen; hold `T` while a line is spoken to give it that time and go on to the next; or fit subtitles that drift by setting two lines. While the video plays, `A` at the start and the end of a line adds it. A line can be repeated and the video slowed down. `?` lists all shortcuts.
+- **Export:** subtitles burned into the video (MP4 with H.264 or H.265, MKV, WebM) with a chosen size, colour, outline or box and position; as a track that players can switch on and off (MKV, MP4); or as SRT, VTT or ASS.
+- **Delete several History entries at once:** tick them, Shift for a range. The files stay.
 - **Whisper on “Auto” keeps both languages of a mixed video:** Whisper writes a file in the language it hears first and left out much of the speech in another one. On a graphics card, a few short pieces of the file are now checked for their language. When one is in another language, the whole file is checked, and the stretches in that language and next to it are written again, each in its own language. In 14 test clips that switch between two languages, 14 of 154 sentences were missing instead of 54, and the clips took about 50 % longer. Five clips in one language kept the same subtitles and took about 2 s longer each. A chosen language is used as before, and on the CPU there is no such check because it would take several times as long.
+
+### Changed
+
+- **Long files:** when one part of a long file fails, only that part is tried again instead of the whole file.
+- **NVIDIA acceleration pack:** a broken download goes on by itself where it stopped.
+- **FFmpeg:** the app ships an LGPL build of FFmpeg 8.1 instead of the GPL build of ffmpeg-static. The Windows download is about 25 MB larger. Its licence text and those of the npm packages are in the package.
+
+### Fixed
+
+- **“All files completed” for an empty list:** clearing the list right after a batch could still announce the batch, with 0 files done.
+- **Subtitles on the processing view:** .srt files without hours in their times, or without blank lines between the subtitles, are read completely.
 
 ## [2.6.5] - 2026-12-23
 

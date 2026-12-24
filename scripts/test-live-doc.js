@@ -94,6 +94,46 @@ async function run() {
       [3600, 'Late'],
     ])
   );
+  // Files other programs write: nothing may get lost, the editor saves what is read here.
+  const read = (text) => {
+    const list = parseSrtCues(text);
+    return JSON.stringify([list.map((c) => [c.start, c.end, c.text]), list.unread]);
+  };
+  const two = JSON.stringify([
+    [
+      [1, 2.5, 'A'],
+      [3, 4, 'B'],
+    ],
+    false,
+  ]);
+  assert.strictEqual(
+    read('1\n00:01,000 --> 00:02,500\nA\n\n2\n00:03.0 --> 00:04\nB'),
+    two,
+    'no hours, short fractions'
+  );
+  assert.strictEqual(read('1\n00:00:01,000 --> 00:00:02,500\nA\n2\n00:00:03,000 --> 00:00:04,000\nB\n'), two, 'packed');
+  assert.strictEqual(
+    read('00:00:01,000 --> 00:00:02,500\nA\n \n00:00:03,000 --> 00:00:04,000\nB\n'),
+    two,
+    'no numbers'
+  );
+  assert.strictEqual(
+    read('1\n\n00:00:01,000 --> 00:00:02,500\n\nA\n\n2\n\n00:00:03,000 --> 00:00:04,000\n\nB\n\n'),
+    two
+  );
+  assert.strictEqual(
+    read('1\n00:00:01,000 --> 00:00:02,000\nA\n\nstill A\n1999\n\n7\n00:00:03,000 --> 00:00:04,000\nA --> B\n'),
+    JSON.stringify([
+      [
+        [1, 2, 'A\nstill A\n1999'],
+        [3, 4, 'A --> B'],
+      ],
+      false,
+    ])
+  );
+  assert.match(read('1\n00:00:01,000 --> 00:00:02,000 X1:10 Y1:20\nA'), /true\]$/);
+  assert.match(read('A title\n\n1\n00:00:01,000 --> 00:00:02,000\nA'), /true\]$/);
+  assert.strictEqual(read('1\n00:00:01,000 --> 00:00:02,000\n\n'), '[[],false]');
   assert.strictEqual(formatCueTime(3725.9), '01:02:05');
   // While a file is translated the marker is on the line whose text was sent, in every target language and with the
   // speaker dashes the translator removes before sending.

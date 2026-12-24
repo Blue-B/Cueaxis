@@ -35,30 +35,42 @@ function parseTranscriptLine(line) {
   return { start: _secondsOf(m[1], m[2], m[3], m[4]), end: _secondsOf(m[5], m[6], m[7], m[8]), text, tr: '' };
 }
 
+// Read line by line: a line with times starts a cue, and every line up to the next one is its text. So files without
+// hours, without blank lines between the cues, or with blank lines inside a text lose nothing. cues.unread: the file has
+// something a save by the editor would leave out (text before the first cue, position values after the times).
+const _SRT_TIMES_RE =
+  /^\s*(?:\d+\s+)?(?:(\d+):)?(\d+):(\d{1,2})(?:[,.](\d+))?\s*-->\s*(?:(\d+):)?(\d+):(\d{1,2})(?:[,.](\d+))?(.*)$/;
 function parseSrtCues(text) {
   const cues = [];
-  const blocks = String(text || '')
+  let body = [];
+  let count = 0;
+  let unread = false;
+  const lines = String(text || '')
     .replace(/^﻿/, '')
-    .replace(/\r\n?/g, '\n')
-    .split(/\n{2,}/);
-  const timing = /(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})/;
-  for (const block of blocks) {
-    const lines = block.split('\n').filter((l) => l.length);
-    const at = lines.findIndex((l) => timing.test(l));
-    if (at < 0) continue;
-    const m = timing.exec(lines[at]);
-    const body = lines
-      .slice(at + 1)
-      .join('\n')
-      .trim();
-    if (!body) continue;
-    cues.push({
-      start: _secondsOf(m[1], m[2], m[3], m[4]),
-      end: _secondsOf(m[5], m[6], m[7], m[8]),
-      text: body,
-      tr: '',
-    });
-  }
+    .split(/\r\n?|\n/);
+  const finish = () => {
+    if (!count) unread ||= body.length > 0;
+    else if (body.length) cues[cues.length - 1].text = body.join('\n').trim();
+    else cues.pop(); // times without a text
+    body = [];
+  };
+  lines.forEach((line, i) => {
+    const m = _SRT_TIMES_RE.exec(line);
+    if (!m) {
+      if (line.trim()) body.push(line);
+      return;
+    }
+    // The number of the cue: right above its times, or the expected one with blank lines between.
+    const last = body.at(-1)?.trim();
+    if (/^\d+$/.test(last) && (lines[i - 1].trim() || Number(last) === count + 1)) body.pop();
+    finish();
+    count++;
+    unread ||= Boolean(m[9].trim());
+    const seconds = (h, min, sec, part) => _secondsOf(h, min, sec, Number(`0.${part || 0}`) * 1000);
+    cues.push({ start: seconds(m[1], m[2], m[3], m[4]), end: seconds(m[5], m[6], m[7], m[8]), text: '', tr: '' });
+  });
+  finish();
+  cues.unread = unread;
   return cues;
 }
 

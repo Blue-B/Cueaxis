@@ -86,10 +86,12 @@ async function openEditor(srtPaths, mediaPath, srt = srtPaths[0], back = 'worksp
     showToast(d.toastOpenFailed, { tone: 'error' });
     return false;
   }
-  const cues = parseSrtCues(res.text).map(({ start, end, text }) => ({ start, end, text }));
+  const read = parseSrtCues(res.text);
+  const cues = read.map(({ start, end, text }) => ({ start, end, text }));
   _edWaiting = '';
   _ed = {
     ...{ srt, srtPaths, mediaPath: mediaPath || '', language: _edLanguage(srt) },
+    ...{ text: res.text, unread: read.unread }, // the file as it was read; unread: a save would leave something out
     ...{ cues, selected: cues[0] || null, undo: [], redo: [], dirty: false, typing: null },
     ...{ time: 0, media: null, playable: false, back, addFrom: null }, // addFrom: start of a line being added while playing
     // timing: when T went down; timed: the lines it has set; mark: the first of the two lines to fit to; peaks: the sound
@@ -217,14 +219,24 @@ async function _edFindAgain(srts, video) {
   const srtPaths = existing.filter(isSrtFile);
   const found = await window.electronAPI.studioFiles([srt]);
   const mediaPath = existing.find((file) => !isSrtFile(file)) || found.mediaPath;
-  if (await openEditor(srtPaths, mediaPath, srt, 'editor'))
-    _edUpdateHistory(srts[0], { outputPaths: srtPaths, path: mediaPath || srt, sourcePath: mediaPath || video || srt });
+  if (!(await openEditor(srtPaths, mediaPath, srt, 'editor'))) return;
+  if (!srts.some((file) => beside(file) === srt)) return; // another name: opened, but History keeps its own
+  // Each entry keeps its own list of files; only those that are in the new folder get a new place.
+  const moved = (file) => (file && existing.includes(beside(file)) ? beside(file) : file);
+  srts.forEach((old) =>
+    _edUpdateHistory(old, (entry) => ({
+      ...{ path: moved(entry.path), sourcePath: moved(entry.sourcePath) },
+      outputPaths: (entry.outputPaths || []).map(moved),
+    }))
+  );
 }
 
 function _edUpdateHistory(srt, changes) {
   const list = loadHistory();
   if (list.some((entry) => _historySubtitles(entry).includes(srt)))
-    saveHistoryList(list.map((entry) => (_historySubtitles(entry).includes(srt) ? { ...entry, ...changes } : entry)));
+    saveHistoryList(
+      list.map((entry) => (_historySubtitles(entry).includes(srt) ? { ...entry, ...changes(entry) } : entry))
+    );
 }
 
 // True when nothing would be lost: no unsaved edits, or the user lets them go.
@@ -235,8 +247,7 @@ async function editorMayClose() {
     ...{ title: d.edUnsavedTitle, body: d.edUnsavedBody },
     ...{ okLabel: d.edDiscard, cancelLabel: d.edKeepEditing },
   });
-  if (discard) _ed.dirty = false;
-  return discard;
+  return discard; // still marked as unsaved: leaving can fail (a file that does not open, an update that has to wait)
 }
 
 // Called whenever another page is shown. The document stays open, so only its sound has to stop.
@@ -257,13 +268,14 @@ async function _edClose() {
 
 async function _edLoadMedia() {
   const doc = _ed;
+  const { mediaPath } = doc;
   const video = _edEl('edVideo');
   video.removeAttribute('src');
   video.load();
   doc.playable = false;
   doc.media = null;
-  const info = await window.electronAPI.mediaProbe(doc.mediaPath).catch(() => null);
-  if (_ed !== doc) return;
+  const info = await window.electronAPI.mediaProbe(mediaPath).catch(() => null);
+  if (_ed !== doc || doc.mediaPath !== mediaPath) return;
   doc.font = info?.font || 'sans-serif';
   if (info?.success) {
     doc.media = info;
@@ -296,7 +308,7 @@ async function _edPickMedia() {
   const doc = _ed;
   doc.mediaPath = picked.filePaths[0];
   await _edLoadMedia();
-  if (doc.mediaPath) _edUpdateHistory(doc.srt, { sourcePath: doc.mediaPath });
+  if (doc.mediaPath) _edUpdateHistory(doc.srt, () => ({ sourcePath: doc.mediaPath }));
 }
 
 // ---- Editing --------------------------------------------------------------------------------------------------
@@ -468,7 +480,11 @@ function _edFit() {
     return showToast(d.edFitBad, { tone: 'error' });
   }
   const fitted = (seconds) => Math.max(0, Math.round((mark.to + (seconds - from) * rate) * 1000) / 1000);
-  const cues = _ed.cues.map((item) => ({ ...item, start: fitted(item.start), end: fitted(item.end) }));
+  // Lines that would come before the video keep a short time at its start.
+  const cues = _ed.cues.map((item) => {
+    const start = fitted(item.start);
+    return { ...item, start, end: Math.max(start + ED_MIN_CUE, fitted(item.end)) };
+  });
   _edCommit(cues, cues[_ed.cues.indexOf(cue)]);
   renderEditor();
 }
@@ -525,16 +541,30 @@ function _edFrameStep(step) {
 
 async function _edSave() {
   const doc = _ed;
+  const field = document.activeElement;
+  if (field?.matches('.ed-time')) field.dispatchEvent(new Event('change')); // a time still being typed counts
   if (!doc?.dirty) return;
-  const saved = doc.cues;
-  const res = await window.electronAPI.subtitleSave(doc.srt, saved).catch(() => null);
   const d = _edText();
+  const ask = (body, okLabel) => askConfirm({ title: d.edSaveTitle, body, okLabel });
+  if (doc.unread && !(await ask(d.edSaveUnread, d.edSave))) return;
+  const saved = doc.cues;
+  const save = (opened) => window.electronAPI.subtitleSave(doc.srt, saved, opened).catch(() => null);
+  let res = await save(doc.text);
+  if (res?.error === 'changed') {
+    if (!(await ask(d.edSaveChanged, d.edOverwrite))) return;
+    res = await save();
+  }
   if (!res?.success) return showToast(d.edSaveFailed, { tone: 'error' });
-  if (doc.cues === saved) doc.dirty = false;
-  doc.typing = null;
-  _edRenderHead();
-  showToast(d.edSaved, { tone: 'success' });
+  _edSavedAs(doc, res.text, saved);
+  const empty = saved.filter((cue) => !cue.text.trim()).length;
+  showToast(empty ? d.edSavedEmpty(empty) : d.edSaved, { tone: 'success' });
   _edRefreshRunView(doc.srt);
+}
+
+function _edSavedAs(doc, text, saved) {
+  Object.assign(doc, { text, unread: false, typing: null });
+  if (doc.cues === saved) doc.dirty = false;
+  if (_ed === doc) _edRenderHead();
 }
 
 // The processing view keeps its own copy of the lines: show the saved ones there too.
@@ -588,18 +618,26 @@ function _edRenderList() {
   const query = _edEl('edSearch').value.trim().toLowerCase();
   const rows = query ? _ed.cues.filter((cue) => cue.text.toLowerCase().includes(query)) : _ed.cues;
   const scroll = list.scrollTop;
+  // The field being typed in is drawn again too: without the focus the next letters would run shortcuts.
+  const fields = () => [...list.querySelectorAll('.is-selected :is(textarea, .ed-time)')];
+  const typed = document.activeElement;
+  const at = fields().indexOf(typed);
+  const caret = at >= 0 ? [typed.selectionStart, typed.selectionEnd] : [];
   list.replaceChildren(...rows.map((cue) => _edRow(cue, d)));
   list.scrollTop = scroll;
   _edEl('edListEmpty').hidden = rows.length > 0;
   _edEl('edListEmpty').textContent = query ? d.histNoResult : d.edNoLines;
   _edEl('edCount').textContent = d.edLines(_ed.cues.length);
-  const at = _ed.cues.indexOf(_ed.selected);
-  _edEl('edSplitBtn').disabled = at < 0;
-  _edEl('edDeleteBtn').disabled = at < 0;
-  _edEl('edMergeBtn').disabled = at < 0 || at === _ed.cues.length - 1;
-  _edEl('edAlignBtn').disabled = at < 0;
-  _edEl('edTimeBtn').disabled = at < 0 || !_ed.playable;
-  _edEl('edFitBtn').disabled = at < 0;
+  const field = fields()[at];
+  field?.focus({ preventScroll: true });
+  field?.setSelectionRange(...caret);
+  const row = _ed.cues.indexOf(_ed.selected);
+  _edEl('edSplitBtn').disabled = row < 0;
+  _edEl('edDeleteBtn').disabled = row < 0;
+  _edEl('edMergeBtn').disabled = row < 0 || row === _ed.cues.length - 1;
+  _edEl('edAlignBtn').disabled = row < 0;
+  _edEl('edTimeBtn').disabled = row < 0 || !_ed.playable;
+  _edEl('edFitBtn').disabled = row < 0;
   _edEl('edFitBtn').textContent = _ed.mark && _ed.cues.includes(_ed.mark.cue) ? d.edFitSecond : d.edFitFirst;
   _edEl('edLoopBtn').setAttribute('aria-pressed', String(_ed.loop));
   _edRenderAdding();
@@ -696,7 +734,20 @@ function _edSetTime(key, seconds) {
   // A time that is no number, or an end before the start, puts the old one back.
   const valid = key === 'start' ? seconds <= cue.end - ED_MIN_CUE : seconds >= cue.start + ED_MIN_CUE;
   if (valid && seconds >= 0 && formatStamp(seconds) !== formatStamp(cue[key])) _edReplace(cue, { [key]: seconds });
-  renderEditor();
+  // The row stays when the order does: a click or Tab that ends the typing still reaches its target.
+  const { selected } = _ed;
+  const rows = [..._edEl('edCueList').children];
+  const row = rows.find((item) => item._cue === cue);
+  if (row) row._cue = selected;
+  const shown = new Set(rows.map((item) => item._cue));
+  const order = _ed.cues.filter((item) => shown.has(item));
+  if (!row || order.some((item, i) => rows[i]._cue !== item)) return renderEditor();
+  row
+    .querySelectorAll('.ed-time')
+    .forEach((input, i) => (input.value = formatStamp(i ? selected.end : selected.start)));
+  _edRenderHead();
+  _edRenderTimeline();
+  _edRenderTime();
 }
 
 function _edSelect(cue, seek = true) {
@@ -1033,6 +1084,7 @@ async function _edExport() {
   if (_ed) _edRenderExport();
   const d = _edText();
   if (res?.success) {
+    if (res.text) _edSavedAs(doc, res.text, request.cues); // exported over the open file itself
     const name = res.path.split(/[\\/]/).pop();
     showToast(`${d.edExported}: ${name}`, {
       ...{ tone: 'success', label: d.openFolderBtn, onClick: () => window.electronAPI.openFileLocation(res.path) },
@@ -1185,6 +1237,9 @@ function initEditor() {
     _edTimeStart();
   });
   _edEl('edTimeBtn').addEventListener('pointerup', _edTimeEnd);
+  const pressed = (event) => event.key === ' ' || event.key === 'Enter';
+  _edEl('edTimeBtn').addEventListener('keydown', (event) => pressed(event) && !event.repeat && _edTimeStart());
+  _edEl('edTimeBtn').addEventListener('keyup', (event) => pressed(event) && _edTimeEnd());
   document.addEventListener('keyup', (event) => {
     if (event.code === 'KeyT' || event.key.toLowerCase() === 't') _edTimeEnd();
   });

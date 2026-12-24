@@ -276,7 +276,37 @@ async function run() {
   await w.keyboard.press('Escape');
   await w.waitForFunction(() => !_isSheetOpen());
   assert.strictEqual(await w.evaluate(() => currentView()), 'editor');
+  // Undo while typing keeps the caret in the text, and a time being typed is saved too.
+  await w.locator('.ed-cue').nth(2).click();
+  await w.locator('.ed-cue textarea').click();
+  await w.keyboard.type('x');
+  await w.keyboard.press('Control+z');
+  await w.keyboard.type('sa');
+  assert.match(await w.locator('.ed-cue textarea').inputValue(), /sa/);
+  await w.keyboard.press('Control+z');
+  await w.locator('.ed-time').nth(0).fill('00:07.600');
+  await w.keyboard.press('Tab');
+  assert.strictEqual(await w.evaluate(() => document.activeElement.value), '00:09.500');
+  await w.keyboard.press('Control+z');
+  await w.locator('.ed-time').nth(0).fill('00:07.400');
+  await w.locator('.ed-cue').nth(0).click(); // the click that ends the typing also selects the line
+  assert.strictEqual(await w.evaluate(() => _ed.cues.indexOf(_ed.selected)), 0);
+  assert.strictEqual(await w.evaluate(() => _ed.cues[2].start), 7.4);
+  await w.locator('.ed-cue').nth(2).click();
+  await w.locator('.ed-time').nth(0).fill('00:07.500');
+  // The file was changed by another program meanwhile: the first answer keeps that, the second replaces it.
+  const outside = SRT.replace('마지막 줄', '다른 곳에서 고침');
+  fs.writeFileSync(srt, `\ufeff${outside}`);
   await w.keyboard.press('Control+s');
+  await w.waitForFunction(() => _isSheetOpen());
+  await shot('changed');
+  await w.keyboard.press('Escape');
+  await w.waitForFunction(() => !_isSheetOpen());
+  assert.match(fs.readFileSync(srt, 'utf8'), /다른 곳에서 고침/);
+  assert.strictEqual(await w.evaluate(() => _ed.dirty), true);
+  await w.keyboard.press('Control+s');
+  await w.waitForFunction(() => _isSheetOpen());
+  await w.click('#confirmOk');
   await w.waitForFunction(() => document.getElementById('edSaveBtn').disabled);
   const saved = fs.readFileSync(srt, 'utf8');
   assert.ok(saved.startsWith('﻿1\r\n00:00:01,000 --> 00:00:03,500\r\n'), JSON.stringify(saved.slice(0, 60)));

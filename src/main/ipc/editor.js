@@ -59,15 +59,20 @@ async function existingFiles(paths) {
   return given.filter((_filePath, i) => found[i]);
 }
 
-// Replaces the subtitle file that was opened, keeping its byte-order mark and line ends.
-function saveSubtitles(filePath, cues) {
+// Replaces the subtitle file that was opened, keeping its byte-order mark and line ends. opened: its text as the editor
+// knows it; a file that holds something else by now is not replaced ('changed'). Without it, it is. A file that is gone
+// is written again. Returns the new text.
+function saveSubtitles(filePath, cues, opened) {
   if (!isSrtPath(filePath)) return { success: false, error: 'invalid path' };
   try {
-    const before = decodeSrtText(fs.readFileSync(filePath));
+    const known = typeof opened === 'string';
+    const before = known && !fs.existsSync(filePath) ? opened : decodeSrtText(fs.readFileSync(filePath));
+    if (known && before !== opened) return { success: false, error: 'changed' };
     let text = exporter.toSrt(exporter.cleanCues(cues));
     if (before.includes('\r\n')) text = text.replace(/\n/g, '\r\n');
-    writeFileAtomic(filePath, (before.startsWith('\ufeff') ? '\ufeff' : '') + text, 'overwrite', { subtitle: true });
-    return { success: true };
+    text = (before.startsWith('\ufeff') ? '\ufeff' : '') + text;
+    writeFileAtomic(filePath, text, 'overwrite', { subtitle: true });
+    return { success: true, text };
   } catch (error) {
     errLogger.logError('editor:save', error.message, error);
     return { success: false, error: error.message };
@@ -84,16 +89,20 @@ async function exportSubtitles(window, ffmpeg, request) {
     if (!cues.length) return { success: false, error: 'no-cues' };
     const source = kind === 'file' ? srtPath : mediaPath;
     const name = `${path.basename(source, path.extname(source))}${kind === 'file' ? '' : '.subtitled'}.${spec.ext}`;
-    const picked = await dialog.showSaveDialog(window, {
-      defaultPath: path.join(path.dirname(source), name),
-      filters: [{ name: spec.ext.toUpperCase(), extensions: [spec.ext] }],
-    });
-    if (picked.canceled || !picked.filePath) return { success: false, error: 'cancelled' };
-    const output =
-      path.extname(picked.filePath).toLowerCase() === `.${spec.ext}`
-        ? picked.filePath
-        : `${picked.filePath}.${spec.ext}`;
+    let output = path.join(path.dirname(source), name);
+    for (let asked = false; !asked; ) {
+      const picked = await dialog.showSaveDialog(window, {
+        defaultPath: output,
+        filters: [{ name: spec.ext.toUpperCase(), extensions: [spec.ext] }],
+      });
+      if (picked.canceled || !picked.filePath) return { success: false, error: 'cancelled' };
+      const complete = path.extname(picked.filePath).toLowerCase() === `.${spec.ext}`;
+      output = complete ? picked.filePath : `${picked.filePath}.${spec.ext}`;
+      // The dialog asked about replacing the name it saw. With the extension added here it is asked again.
+      asked = complete || !fs.existsSync(output);
+    }
     if (kind === 'file') {
+      if (format === 'srt' && samePath(output, srtPath)) return { path: output, ...saveSubtitles(srtPath, cues) };
       const text = { srt: exporter.toSrt, vtt: exporter.toVtt, ass: (list) => exporter.toAss(list, style, request) };
       writeFileAtomic(output, text[format](cues), 'overwrite', { subtitle: true });
     } else {
@@ -102,7 +111,7 @@ async function exportSubtitles(window, ffmpeg, request) {
         if (window && !window.isDestroyed()) window.webContents.send(C.SUBTITLE_EXPORT_PROGRESS, percent);
       };
       send(0);
-      await exporter.exportVideo({
+      output = await exporter.exportVideo({
         ...{ ffmpeg, kind, format, input: mediaPath, output, cues, style, language, onProgress: send },
       });
     }
@@ -116,7 +125,7 @@ async function exportSubtitles(window, ffmpeg, request) {
 }
 
 function registerEditorHandlers(ipcMain, getMainWindow, getFfmpegPath) {
-  ipcMain.handle(C.SUBTITLE_SAVE, (_event, filePath, cues) => saveSubtitles(filePath, cues));
+  ipcMain.handle(C.SUBTITLE_SAVE, (_event, filePath, cues, opened) => saveSubtitles(filePath, cues, opened));
   // The preview plays the file itself; its size, length and the subtitle font come from here.
   ipcMain.handle(C.MEDIA_PROBE, async (_event, filePath) => {
     const font = exporter.SUBTITLE_FONT;
