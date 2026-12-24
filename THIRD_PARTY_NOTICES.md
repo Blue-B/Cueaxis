@@ -37,13 +37,13 @@ Japanese and Chinese text uses the system fonts (Yu Gothic UI, Microsoft YaHei U
 
 ## npm dependencies (bundled into the app)
 
-| Package        | Version | License                                                  |
-| -------------- | ------- | -------------------------------------------------------- |
-| 7zip-bin       | 5.2.0   | MIT                                                      |
-| axios          | 1.21.0  | MIT                                                      |
-| deepl-node     | 1.29.0  | MIT                                                      |
-| node-llama-cpp | 3.22.4  | MIT (LLM inference backend)                              |
-| electron       | 43.8.7  | MIT (runtime; Chromium/Node.js under their own licenses) |
+| Package        | Version | License                                                     |
+| -------------- | ------- | ----------------------------------------------------------- |
+| 7zip-bin       | 5.2.0   | MIT; the 7-Zip program in it: LGPL-2.1-or-later (see Notes) |
+| axios          | 1.21.0  | MIT                                                         |
+| deepl-node     | 1.29.0  | MIT                                                         |
+| node-llama-cpp | 3.22.4  | MIT (LLM inference backend)                                 |
+| electron       | 43.8.7  | MIT (runtime; Chromium/Node.js under their own licenses)    |
 
 ## Notes
 
@@ -66,6 +66,12 @@ Japanese and Chinese text uses the system fonts (Yu Gothic UI, Microsoft YaHei U
     into the program (libass, libopus, libvpx, zimg, OpenH264, Kvazaar and
     others, each under its own licence):
     <https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-11-30-12-45/scripts.d>.
+- **7-Zip**: the Windows app ships an unmodified `7za.exe` (7-Zip 21.07, from
+  the npm package 7zip-bin) and starts it as a separate process to unpack
+  downloads. 7-Zip is Copyright (c) 1999-2021 Igor Pavlov and is licensed under
+  the GNU Lesser General Public License, version 2.1 or later; the text of
+  version 3 is in `resources/ffmpeg/LICENSE.txt`. Source:
+  <https://www.7-zip.org/> (`7z2107-src.7z`).
 - **Hy-MT3**: Apache-2.0; Tencent's LICENSE.txt adds no restrictions beyond
   it. The 7B Q4 and Q6 files are Xylolabs' GGUF conversion and quantisation of
   Tencent Hy-MT3-7B, under the same licence (its NOTICE names Tencent as the
