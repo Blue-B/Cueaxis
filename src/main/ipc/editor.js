@@ -124,6 +124,9 @@ function registerEditorHandlers(ipcMain, getMainWindow, getFfmpegPath) {
     const media = await exporter.probeMedia(getFfmpegPath(), filePath);
     return { success: true, font, url: pathToFileURL(filePath).href, ...media };
   });
+  ipcMain.handle(C.MEDIA_WAVEFORM, (_event, filePath) =>
+    isMediaPath(filePath) ? exporter.readWaveform(getFfmpegPath(), filePath) : null
+  );
   ipcMain.handle(C.STUDIO_FILES, (_event, paths) => studioFiles(paths));
   ipcMain.handle(C.EXISTING_FILES, (_event, paths) => existingFiles(paths));
   ipcMain.handle(C.SUBTITLE_EXPORT, (_event, request) => exportSubtitles(getMainWindow(), getFfmpegPath(), request));

@@ -5926,6 +5926,19 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   background: var(--bg-window);
   border-top: 1px solid var(--separator);
 }
+.ed-timeline.has-wave {
+  height: 126px;
+}
+.has-wave .ed-track {
+  height: 110px;
+}
+.ed-wave {
+  position: absolute;
+  top: 74px;
+  height: 32px;
+  color: var(--text-3);
+  pointer-events: none;
+}
 .ed-track {
   position: relative;
   height: 76px;
@@ -6019,6 +6032,8 @@ html[data-text-size='xlarge'] .nav-settings .kbd {
   gap: 2px;
 }
 .ed-tools .is-adding,
+.ed-sync .is-adding,
+#edLoopBtn[aria-pressed='true'],
 #edSyncBtn[aria-expanded='true'] {
   background: var(--accent-tint);
   color: var(--accent-text);

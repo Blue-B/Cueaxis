@@ -972,6 +972,22 @@
                     <svg class="icon" aria-hidden="true"><use id="edPlayIcon" href="#i-play" /></svg>
                   </button>
                   <span class="mono ed-clock" id="edClock"></span>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm mono"
+                    id="edSpeedBtn"
+                    data-i18n-title="edSpeedTitle"
+                  >
+                    1.0x
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    id="edLoopBtn"
+                    aria-pressed="false"
+                    data-i18n="edLoop"
+                    data-i18n-title="edLoopTitle"
+                  ></button>
                   <span class="ed-gap"></span>
                   <button type="button" class="btn btn-ghost btn-sm" id="edKeysBtn" data-i18n="edKeys"></button>
                   <button
@@ -998,6 +1014,7 @@
                     <div id="edTicks"></div>
                     <div id="edBlocks"></div>
                     <div class="ed-block ed-adding" id="edAdding" hidden></div>
+                    <canvas class="ed-wave" id="edWave" hidden></canvas>
                     <div class="ed-playhead" id="edPlayhead"></div>
                   </div>
                 </div>
@@ -1091,6 +1108,19 @@
                       id="edAlignBtn"
                       data-i18n="edAlign"
                       data-i18n-title="edAlignTitle"
+                    ></button>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm btn-block"
+                      id="edTimeBtn"
+                      data-i18n="edTime"
+                      data-i18n-title="edTimeTitle"
+                    ></button>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm btn-block"
+                      id="edFitBtn"
+                      data-i18n-title="edFitTitle"
                     ></button>
                   </div>
                   <ul class="ed-list" id="edCueList"></ul>

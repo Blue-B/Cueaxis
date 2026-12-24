@@ -35,6 +35,9 @@ const ED_KEYS = [
   ['edKeyTypeEnd', 'Esc'],
   ['edKeyEdges', '[', ']'],
   ['edKeyAlign', 'S'],
+  ['edTime', 'T'],
+  ['edLoopTitle', 'R'],
+  ['edKeySpeed', 'X', 'C', 'Z'],
   ['edKeySync', ',', '.'],
   ['edKeySyncFine', 'Shift ,', 'Shift .'],
   ['histDelete', 'Delete'],
@@ -89,6 +92,8 @@ async function openEditor(srtPaths, mediaPath, srt = srtPaths[0], back = 'worksp
     ...{ srt, srtPaths, mediaPath: mediaPath || '', language: _edLanguage(srt) },
     ...{ cues, selected: cues[0] || null, undo: [], redo: [], dirty: false, typing: null },
     ...{ time: 0, media: null, playable: false, back, addFrom: null }, // addFrom: start of a line being added while playing
+    // timing: when T went down; timed: the lines it has set; mark: the first of the two lines to fit to; peaks: the sound
+    ...{ timing: null, timed: new Set(), mark: null, loop: false, peaks: null },
   };
   _edEl('edSearch').value = '';
   setView('editor'); // draws it
@@ -269,6 +274,16 @@ async function _edLoadMedia() {
   }
   _edLayoutStage();
   renderEditor();
+  doc.peaks = null;
+  if (info?.success) _edLoadWave(doc); // not waited for: a long film takes a while
+}
+
+async function _edLoadWave(doc) {
+  const { mediaPath } = doc;
+  const peaks = await window.electronAPI.mediaWaveform(mediaPath).catch(() => null);
+  if (_ed !== doc || doc.mediaPath !== mediaPath || !peaks?.length) return;
+  doc.peaks = peaks;
+  _edRenderTimeline();
 }
 
 async function _edPickMedia() {
@@ -409,6 +424,72 @@ function _edShift(by) {
 
 const _edAlign = () => _ed.selected && _edShift(_ed.time - _ed.selected.start);
 
+// T (or the button) held while the line is spoken: that stretch becomes the time of the selected line, and the next line
+// is selected. A short press moves the line there and keeps its length.
+function _edTimeStart() {
+  if (!_ed?.playable || !_ed.selected || _ed.timing !== null) return;
+  _ed.time = _edEl('edVideo').currentTime;
+  _ed.timing = _ed.time;
+  _edEl('edVideo')
+    .play()
+    .catch(() => {});
+}
+
+function _edTimeEnd() {
+  if (!_ed || _ed.timing === null) return;
+  const from = _ed.timing;
+  const to = _edEl('edVideo').currentTime;
+  const cue = _ed.selected;
+  _ed.timing = null;
+  if (!cue) return _edRenderAdding();
+  const after = _ed.cues.slice(_ed.cues.indexOf(cue) + 1);
+  const timed = _edReplace(cue, { start: from, end: to - from < 0.2 ? from + cue.end - cue.start : to });
+  _ed.timed.add(timed);
+  // Lines set before may now stand among those that still have their old times.
+  _ed.selected = after.find((item) => !_ed.timed.has(item)) || timed;
+  renderEditor();
+}
+
+// For subtitles that drift: two lines, each put where it is spoken, and everything is stretched evenly to fit both.
+function _edFit() {
+  const d = _edText();
+  const { selected: cue, mark, time } = _ed;
+  if (!cue) return;
+  if (!mark || !_ed.cues.includes(mark.cue)) {
+    _ed.mark = { cue, to: time };
+    _edRenderList();
+    return showToast(d.edFitMarked);
+  }
+  _ed.mark = null;
+  const from = mark.cue.start;
+  const rate = (time - mark.to) / (cue.start - from);
+  if (!(rate > 0.5 && rate < 2)) {
+    _edRenderList();
+    return showToast(d.edFitBad, { tone: 'error' });
+  }
+  const fitted = (seconds) => Math.max(0, Math.round((mark.to + (seconds - from) * rate) * 1000) / 1000);
+  const cues = _ed.cues.map((item) => ({ ...item, start: fitted(item.start), end: fitted(item.end) }));
+  _edCommit(cues, cues[_ed.cues.indexOf(cue)]);
+  renderEditor();
+}
+
+function _edLoop() {
+  _ed.loop = !_ed.loop;
+  _edEl('edLoopBtn').setAttribute('aria-pressed', String(_ed.loop));
+  if (_ed.loop && _ed.playable)
+    _edEl('edVideo')
+      .play()
+      .catch(() => {});
+}
+
+// Loading another video sets the default speed, so that is changed too.
+function _edSpeed(change) {
+  const video = _edEl('edVideo');
+  const rate = change ? Math.round(Math.min(3, Math.max(0.3, video.playbackRate + change)) * 10) / 10 : 1;
+  video.defaultPlaybackRate = video.playbackRate = rate;
+  _edEl('edSpeedBtn').textContent = `${rate.toFixed(1)}x`;
+}
+
 // The selected line starts or ends at the playhead. Once the video has played on past it, the line on screen is meant.
 function _edEdgeHere(key) {
   const { time, selected } = _ed;
@@ -517,6 +598,10 @@ function _edRenderList() {
   _edEl('edDeleteBtn').disabled = at < 0;
   _edEl('edMergeBtn').disabled = at < 0 || at === _ed.cues.length - 1;
   _edEl('edAlignBtn').disabled = at < 0;
+  _edEl('edTimeBtn').disabled = at < 0 || !_ed.playable;
+  _edEl('edFitBtn').disabled = at < 0;
+  _edEl('edFitBtn').textContent = _ed.mark && _ed.cues.includes(_ed.mark.cue) ? d.edFitSecond : d.edFitFirst;
+  _edEl('edLoopBtn').setAttribute('aria-pressed', String(_ed.loop));
   _edRenderAdding();
   list.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
 }
@@ -590,11 +675,13 @@ function _edRenderAdding() {
   const adding = _ed.addFrom !== null;
   _edEl('edAddBtn').textContent = adding ? d.edAddStop : d.edAdd;
   _edEl('edAddBtn').classList.toggle('is-adding', adding);
+  _edEl('edTimeBtn').classList.toggle('is-adding', _ed.timing !== null);
   const block = _edEl('edAdding');
-  block.hidden = !adding;
+  const from = _ed.addFrom ?? _ed.timing;
+  block.hidden = from === null;
   const pps = _edZooms[_edZoom];
-  block.style.left = `${_ed.addFrom * pps}px`;
-  block.style.width = `${Math.max(3, (_ed.time - _ed.addFrom) * pps)}px`;
+  block.style.left = `${from * pps}px`;
+  block.style.width = `${Math.max(3, (_ed.time - from) * pps)}px`;
 }
 
 function _edParseTime(text) {
@@ -644,6 +731,10 @@ function _edTick() {
   const video = _edEl('edVideo');
   if (!_ed || video.paused) return;
   _ed.time = video.currentTime;
+  const cue = _ed.loop && _ed.timing === null && _ed.selected;
+  // A little before and after the line, so its edges can be heard.
+  if (cue && !video.seeking && (_ed.time > cue.end + 0.3 || _ed.time < cue.start - 1))
+    video.currentTime = Math.max(0, cue.start - 0.3);
   _edRenderTime(true);
   _edFrame = requestAnimationFrame(_edTick);
 }
@@ -721,7 +812,7 @@ function _edRenderTime(follow = false) {
   const scroller = _edEl('edTimeline');
   if (follow && (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - 24))
     scroller.scrollLeft = Math.max(0, x - 40);
-  if (_ed.addFrom !== null) _edRenderAdding();
+  if (_ed.addFrom !== null || _ed.timing !== null) _edRenderAdding();
   const list = _edEl('edCueList');
   // The list goes along with the video, except while the user types in it.
   const along = follow && !_edEl('edVideo').paused && !list.contains(document.activeElement);
@@ -787,8 +878,42 @@ function _edRenderTimeline() {
         return block;
       })
   );
+  _edRenderWave(pps);
   _edEl('edZoomOut').disabled = _edZoom === 0;
   _edEl('edZoomIn').disabled = _edZoom === _edZooms.length - 1;
+}
+
+// The sound under the blocks, the selected line's part in the accent colour. Only the part in view is drawn.
+const ED_PEAKS_PER_SECOND = 50; // as in the main process (subtitle-export.js)
+function _edRenderWave(pps) {
+  const scroller = _edEl('edTimeline');
+  const canvas = _edEl('edWave');
+  const { peaks, selected } = _ed;
+  scroller.classList.toggle('has-wave', Boolean(peaks));
+  canvas.hidden = !peaks;
+  if (!peaks) return;
+  const width = scroller.clientWidth;
+  const height = canvas.clientHeight;
+  const dots = window.devicePixelRatio || 1;
+  canvas.style.left = `${scroller.scrollLeft}px`;
+  canvas.style.width = `${width}px`;
+  canvas.width = width * dots;
+  canvas.height = height * dots;
+  const context = canvas.getContext('2d');
+  context.scale(dots, dots);
+  const colours = getComputedStyle(canvas);
+  const plain = colours.color;
+  const accent = colours.getPropertyValue('--accent');
+  for (let x = 0; x < width; x += 2) {
+    const at = (scroller.scrollLeft + x) / pps;
+    const first = Math.floor(at * ED_PEAKS_PER_SECOND);
+    const last = Math.max(first + 1, Math.ceil((at + 2 / pps) * ED_PEAKS_PER_SECOND));
+    let peak = 0;
+    for (let i = first; i < last && i < peaks.length; i++) peak = Math.max(peak, peaks[i]);
+    const bar = Math.max(1, Math.sqrt(peak / 255) * height); // quiet speech stays visible
+    context.fillStyle = selected && at >= selected.start && at < selected.end ? accent : plain;
+    context.fillRect(x, (height - bar) / 2, 1.4, bar);
+  }
 }
 
 function _edSetZoom(change) {
@@ -969,6 +1094,7 @@ function _edKeys(event) {
   const key = (letter || event.key).toLowerCase();
   const typing = event.target.matches?.('input:not([type="range"]):not([type="radio"]), textarea, select');
   let action = null;
+  if (event.repeat && !typing && !mod && /^[artsz?]$/.test(key)) return event.preventDefault();
   if (mod && key === 's') action = _edSave;
   else if (event.target.id === 'edSearch') return;
   else if (mod && key === 'z') action = () => (event.shiftKey ? _edStep('redo', 'undo') : _edStep('undo', 'redo'));
@@ -990,6 +1116,11 @@ function _edKeys(event) {
       f: () => _edFrameStep(1),
       a: _edAdd,
       s: _edAlign,
+      t: _edTimeStart,
+      r: _edLoop,
+      x: () => _edSpeed(-0.1),
+      c: () => _edSpeed(0.1),
+      z: () => _edSpeed(0),
       '[': () => _edEdgeHere('start'),
       ']': () => _edEdgeHere('end'),
       ',': () => _edShift(event.shiftKey ? 0.1 : 0.5),
@@ -1046,6 +1177,25 @@ function initEditor() {
   click('edAddBtn', _edAdd);
   click('edDeleteBtn', _edDelete);
   click('edAlignBtn', _edAlign);
+  click('edFitBtn', _edFit);
+  click('edLoopBtn', _edLoop);
+  click('edSpeedBtn', () => _edSpeed(0));
+  _edEl('edTimeBtn').addEventListener('pointerdown', (event) => {
+    event.target.setPointerCapture(event.pointerId);
+    _edTimeStart();
+  });
+  _edEl('edTimeBtn').addEventListener('pointerup', _edTimeEnd);
+  document.addEventListener('keyup', (event) => {
+    if (event.code === 'KeyT' || event.key.toLowerCase() === 't') _edTimeEnd();
+  });
+  // The release would go to another window: nothing is changed then.
+  const dropTiming = () => {
+    if (!_ed) return;
+    _ed.timing = null;
+    _edRenderAdding();
+  };
+  window.addEventListener('blur', dropTiming);
+  _edEl('edTimeBtn').addEventListener('pointercancel', dropTiming);
   click('edKeysBtn', _edShowKeys);
   click('edFolderBtn', () => window.electronAPI.openFileLocation(_ed.srt));
   click('edSyncBtn', () => {

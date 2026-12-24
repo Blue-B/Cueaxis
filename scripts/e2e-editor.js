@@ -211,6 +211,61 @@ async function run() {
   assert.deepStrictEqual(await starts(), before);
   ok('keys move, set the edges and add a line while playing; the shortcut list opens');
 
+  // T held over a stretch sets the line and goes on to the next; a short press keeps the length.
+  const times = () => w.evaluate(() => _ed.cues.map((cue) => [cue.start, cue.end]));
+  const at = await times();
+  await w.waitForFunction(() => _ed.peaks?.length > 400); // ten seconds of sound
+  assert.ok(await w.evaluate(() => _ed.peaks.slice(50, 400).every((peak) => peak > 5)));
+  assert.strictEqual(await w.locator('#edWave').isVisible(), true);
+  const pickLine = async (line) => {
+    await w.locator('.ed-cue').nth(line).click();
+    await w.keyboard.press('Escape'); // on the selected line the click goes into its text
+  };
+  await pickLine(0);
+  await w.evaluate(() => _edSeek(1.5));
+  await w.keyboard.down('t');
+  await w.waitForFunction(() => _ed.time > 2.2);
+  await shot('timing');
+  await w.keyboard.up('t');
+  const held = (await times())[0];
+  assert.ok(Math.abs(held[0] - 1.5) < 0.1 && held[1] > 2.2 && held[1] < 2.9, JSON.stringify(held));
+  assert.strictEqual(await w.evaluate(() => _ed.cues.indexOf(_ed.selected)), 1);
+  await w.keyboard.press('t');
+  const tapped = await w.evaluate(() => [_ed.cues[1].end - _ed.cues[1].start, _ed.cues.indexOf(_ed.selected)]);
+  assert.ok(Math.abs(tapped[0] - (at[1][1] - at[1][0])) < 0.01 && tapped[1] === 2, JSON.stringify(tapped));
+  await undoAll(2);
+  assert.deepStrictEqual(await times(), at);
+  // The selected line repeats, slower; and two points stretch all lines evenly.
+  await pickLine(0);
+  await w.keyboard.press('x');
+  await w.keyboard.press('x');
+  assert.deepStrictEqual(await w.evaluate(() => document.getElementById('edVideo').playbackRate), 0.8);
+  await w.keyboard.press('z');
+  await w.evaluate(() => _edReplace(_ed.selected, { end: 1.6 }));
+  await w.keyboard.press('r');
+  await w.evaluate(() => _edSeek(1.7));
+  await w.waitForFunction(() => _ed.time < 1.2);
+  await w.keyboard.press('r');
+  await w.keyboard.press('Space');
+  await undoAll(1);
+  await w.click('#edSyncBtn');
+  const fit = async (line, seconds) => {
+    await pickLine(line);
+    await w.evaluate((to) => _edSeek(to), seconds);
+    await w.click('#edFitBtn');
+  };
+  await fit(0, 2);
+  await shot('fit');
+  await fit(2, 2 + (at[2][0] - at[0][0]) * 1.1);
+  const fitted = await times();
+  fitted.flat().forEach((seconds, i) => assert.ok(Math.abs(seconds - (2 + (at.flat()[i] - at[0][0]) * 1.1)) < 0.002));
+  await undoAll(1);
+  await fit(1, 3);
+  await fit(1, 4); // the same line twice
+  assert.deepStrictEqual(await times(), at);
+  await w.click('#edSyncBtn');
+  ok('a held key times a line, a line repeats, two points stretch the subtitles, the sound is drawn');
+
   // Leaving keeps the edits; Back asks first.
   await w.click('.nav-item[data-view="history"]');
   await w.click('[data-hist-edit]');

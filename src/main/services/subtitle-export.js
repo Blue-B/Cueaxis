@@ -197,6 +197,42 @@ function probeMedia(ffmpeg, filePath) {
   });
 }
 
+// The loudest sample of every 1/50 second (0 to 255) of the first sound track, for the editor's timeline. One at a time:
+// opening another file stops the one before. null: no sound, or not readable.
+let waveChild = null;
+function readWaveform(ffmpeg, filePath) {
+  waveChild?.kill('SIGKILL');
+  return new Promise((resolve) => {
+    // first_pts=0: sound that starts after the picture keeps its place.
+    const args = ['-v', 'error', '-nostdin', '-i', filePath, '-map', '0:a:0', '-af', 'aresample=8000:first_pts=0'];
+    const child = spawn(ffmpeg, [...args, '-ac', '1', '-f', 's16le', 'pipe:1'], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    waveChild = child;
+    const peaks = [];
+    let peak = 0;
+    let count = 0;
+    let rest = Buffer.alloc(0);
+    child.stdout.on('data', (data) => {
+      const bytes = rest.length ? Buffer.concat([rest, data]) : data;
+      const even = bytes.length - (bytes.length % 2);
+      for (let i = 0; i < even; i += 2) {
+        peak = Math.max(peak, Math.abs(bytes.readInt16LE(i)));
+        if (++count < 160) continue;
+        peaks.push(Math.min(255, peak >> 7));
+        peak = count = 0;
+      }
+      rest = bytes.subarray(even);
+    });
+    child.on('error', () => resolve(null));
+    child.on('close', (code) => {
+      if (waveChild === child) waveChild = null;
+      resolve(code === 0 && peaks.length ? Uint8Array.from(peaks) : null);
+    });
+  });
+}
+
 // HDR colours in an ordinary video look washed out, so they are converted to the ordinary range first.
 const HDR_TO_SDR =
   'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,';
@@ -321,6 +357,7 @@ module.exports = {
   failureCode,
   parseProbe,
   probeMedia,
+  readWaveform,
   toAss,
   toSrt,
   toVtt,
