@@ -29,6 +29,7 @@ try {
 }
 
 const { _electron: electron } = playwright;
+const WINDOWS = process.platform === 'win32';
 
 const ok = (m) => console.log('  ✓', m);
 const fail = (m) => {
@@ -108,7 +109,8 @@ async function run() {
   )
     fail(`First-run step 2 wrong: ${JSON.stringify(step2)}`);
   // Every row opens the full list as dial cards: speech is the standard Whisper card (six levels) and the Sync engine
-  // card (two), translation one card per size; each with meters and the verdict and needs in its tooltip.
+  // card (two), translation one card per size; each with meters and the verdict and needs in its tooltip. The Cohere and
+  // Sync cards need engines that exist for Windows only: elsewhere just the Whisper card is offered.
   await w.locator('#wizPicks .wiz-row[data-item="speech"]').click();
   await w.waitForSelector('#wizChoose .model-family[data-cat="asr"]', { timeout: 30000 });
   const speechList = await w.evaluate(() => ({
@@ -121,12 +123,12 @@ async function run() {
     req: !!document.querySelector('#wizChoose .model-family .model-row-fit')?.title,
   }));
   if (
-    speechList.stops !== 10 ||
-    speechList.cards !== 3 ||
-    !speechList.sync ||
+    speechList.stops !== (WINDOWS ? 10 : 6) ||
+    speechList.cards !== (WINDOWS ? 3 : 1) ||
+    speechList.sync !== WINDOWS ||
     !speechList.fits ||
-    speechList.meters !== 6 ||
-    speechList.places < 2 ||
+    speechList.meters !== speechList.cards * 2 ||
+    speechList.places < (WINDOWS ? 2 : 1) ||
     !speechList.req
   )
     fail(`Speech chooser incomplete: ${JSON.stringify(speechList)}`);
@@ -1343,7 +1345,7 @@ async function run() {
     if (
       page.asr.selected !== 'true' ||
       page.asr.groups.length !== 0 ||
-      page.asr.rows !== 3 ||
+      page.asr.rows !== (WINDOWS ? 3 : 1) ||
       page.asr.featured !== 0 ||
       !page.asr.levelStates ||
       !page.asr.fits
@@ -2442,10 +2444,17 @@ async function run() {
     { timeout: 20000 }
   );
   ok('Failed SRT with a late error event → marked failed, next file processed');
-  await w.evaluate(() => {
+  // The end of a batch is announced a moment after it: a list cleared in between has nothing to announce.
+  const cleared = await w.evaluate(() => {
     clearQueue();
+    document.querySelector('.toast-notification')?._dismiss();
+    _batchSummary = null;
+    announceBatchEnd();
     setWorkspaceMode('compose');
+    return { toast: document.querySelector('.toast-notification')?.textContent, summary: _batchSummary };
   });
+  if (cleared.toast || cleared.summary) fail(`A cleared list was announced as finished: ${JSON.stringify(cleared)}`);
+  ok('List cleared right after a batch: no "all done" toast or summary');
 
   // A batch-end toast in the file list never covers the start button, which spans the page in a narrow window.
   {
@@ -2533,7 +2542,6 @@ async function run() {
           I18N[lang].speakerDashesLabel,
         ]),
       };
-      document.querySelector('.toast-notification .toast-close').click();
       // "A new version is available" in the darker coral every other coral text uses (contrast in the light theme).
       const note = document.getElementById('latestVersionNote');
       const noteClass = note.className;
@@ -2559,6 +2567,8 @@ async function run() {
       words.locales.some((texts) => /Windows|\(|（/.test(texts.join(' ')))
     )
       fail(`Wording or labels wrong: ${JSON.stringify(words)}`);
+    // A real click: a scripted one can come before the pointer enters the toast, which keeps it open.
+    await w.locator('.toast-notification .toast-close').click();
     // Well before the five seconds after which a toast leaves by itself.
     await w
       .waitForFunction(() => !document.querySelector('.toast-notification'), null, { timeout: 3000 })
