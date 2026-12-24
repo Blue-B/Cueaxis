@@ -1,7 +1,7 @@
 'use strict';
 
-// DeepL translates a subtitle file as one HTML document, one <p> per cue. An answer that does not match the cues falls
-// back to line by line; a rejected key, a used-up quota and no connection are reported at once.
+// DeepL translates a subtitle file as one HTML document, one <p> per cue. A cue without a usable answer is translated on
+// its own, a failed job line by line; a rejected key, a used-up quota and no connection are reported at once.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -95,26 +95,53 @@ async function runLongFileGoesUpInParts() {
 }
 
 async function runUnmatchedAnswerFallsBack() {
-  const lineByLine = srtOf(LINES.map((text) => `Zeile ${text.length}`));
   const p = (n, text = 'x') => `<p id="c${n}">${text}</p>`;
   const tooMany = new deepl.TooManyRequestsError(
     'Too many requests, DeepL servers are currently experiencing high load'
   );
+  // The number of lines DeepL is asked for again: only those without a usable answer, the others are paid for.
   const answers = {
-    'a missing cue': [() => p(0) + p(1)],
-    'a cue too many': [() => p(0) + p(1) + p(2) + p(3)],
-    'an unknown id': [() => p(0) + p(1) + p(7)],
-    'an unknown entity': [() => p(0) + p(1) + p(2, 'caf&eacute;')],
-    'a failed job': [() => '', { statuses: ['translating', 'error'] }],
+    'a missing cue': [1, () => p(0) + p(1)],
+    'a cue too many': [0, () => p(0) + p(1) + p(2) + p(3)],
+    'an unknown id': [1, () => p(0) + p(1) + p(7)],
+    'an unknown entity': [1, () => p(0) + p(1) + p(2, 'caf&eacute;')],
+    'speech answered with a lone "."': [1, () => p(0) + p(1) + p(2, '.')],
+    'an empty cue': [1, () => p(0) + p(1) + p(2, '')],
+    'a failed job': [3, () => '', { statuses: ['translating', 'error'] }],
+    'a job that never ends': [3, () => '', { statuses: ['translating'] }],
     // A rate limit clears by itself: it is not a used-up quota.
-    'a rate limit': [() => tooMany],
+    'a rate limit': [3, () => tooMany],
   };
-  for (const [name, args] of Object.entries(answers)) {
+  for (const [name, [again, ...args]] of Object.entries(answers)) {
     const fake = fakeDeepL(...args);
-    assert.strictEqual(await translate(fake), lineByLine, name);
+    const expected = LINES.map((text, i) => (i < LINES.length - again ? 'x' : `Zeile ${text.length}`));
+    assert.strictEqual(await translate(fake), srtOf(expected), name);
     assert.strictEqual(fake.jobs.length, 1, name);
-    assert.strictEqual(fake.lineRequests(), LINES.length, name);
+    assert.strictEqual(fake.lineRequests(), again, name);
   }
+}
+
+async function runFailedPartKeepsTheOthers() {
+  const lines = Array.from({ length: 9 }, (_, i) => `${i} ${'word '.repeat(6000)}end`);
+  const fake = fakeDeepL((page, job) =>
+    job === 2 ? new Error('server error') : page.replace(/>(\d) [^<]*</g, '>Teil $1<')
+  );
+  const progress = [];
+  const out = await translatorFor(fake).translateSRTContent(srtOf(lines), 'deepl', 'de', (p) => progress.push(p), 'en');
+  assert.strictEqual(out, srtOf(lines.map((text, i) => (i < 3 ? `Teil ${i}` : `Zeile ${text.length}`))));
+  assert.strictEqual(fake.lineRequests(), 6);
+  assert.deepStrictEqual([...new Set(progress.map(({ total }) => total))], [9]);
+  assert.strictEqual(progress[1].current, 4, 'the progress goes on after the translated part');
+}
+
+async function runSameFileAgainIsNotBilledAgain() {
+  const fake = fakeDeepL((page) => page.replace(/>(Hello|How|Tom)[^<]*</g, '>$1 de<'));
+  const translator = translatorFor(fake);
+  translator.apiKeys.enableCache = true;
+  const once = await translator.translateSRTContent(srtOf(LINES), 'deepl', 'de', null, 'en');
+  assert.strictEqual(await translator.translateSRTContent(srtOf(LINES), 'deepl', 'de', null, 'en'), once);
+  assert.strictEqual(fake.jobs.length, 1);
+  assert.strictEqual(fake.lineRequests(), 0);
 }
 
 async function runFatalErrorsAreReportedAtOnce() {
@@ -157,12 +184,14 @@ async function run() {
     await runWholeFileIsOneDocument();
     await runLongFileGoesUpInParts();
     await runUnmatchedAnswerFallsBack();
+    await runFailedPartKeepsTheOthers();
+    await runSameFileAgainIsNotBilledAgain();
     await runFatalErrorsAreReportedAtOnce();
     await runStopEndsARunningJob();
   } finally {
     Object.assign(console, { log, warn });
   }
-  console.log('[DeepLDocument] one page per file, parts, fallback, fatal errors and Stop (ok)');
+  console.log('[DeepLDocument] one page per file, parts, only missing lines again, cache, fatal errors and Stop (ok)');
 }
 
 module.exports = run;

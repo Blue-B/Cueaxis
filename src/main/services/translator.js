@@ -380,6 +380,7 @@ function stripWrappingQuotes(text, source = '') {
 // asked for its status this often.
 const DEEPL_DOCUMENT_BYTES = 100 * 1024;
 const DEEPL_DOCUMENT_POLL_MS = 2000;
+const DEEPL_DOCUMENT_POLLS = 300; // ten minutes: a job that takes longer is given up
 
 const HTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
@@ -387,19 +388,21 @@ function escapeHtml(text) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// The text of one <p> in DeepL's answer: inline tags dropped, entities decoded, line breaks folded. An entity it does
-// not know throws, so that no "&eacute;" ends up in a subtitle.
+// The text of one <p> in DeepL's answer: inline tags dropped, entities decoded, line breaks folded. null with an entity
+// it does not know, so that no "&eacute;" ends up in a subtitle.
 function decodeHtmlText(html) {
-  return html
+  let known = true;
+  const text = html
     .replace(/<[^>]*>/g, '')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (entity, code) => {
       if (/^#x/i.test(code)) return String.fromCodePoint(parseInt(code.slice(2), 16));
       if (code[0] === '#') return String.fromCodePoint(Number(code.slice(1)));
-      if (!Object.hasOwn(HTML_ENTITIES, code)) throw new Error(`Unknown HTML entity in the answer: ${entity}`);
-      return HTML_ENTITIES[code];
+      known &&= Object.hasOwn(HTML_ENTITIES, code);
+      return HTML_ENTITIES[code] ?? entity;
     })
     .replace(/\s+/g, ' ')
     .trim();
+  return known ? text : null;
 }
 
 // 공식 OpenAI와 OpenAI 호환 서버는 받는 파라미터가 달라서 호스트로 갈라준다.
@@ -992,30 +995,35 @@ class EnhancedSubtitleTranslator {
   // The whole dialogue in DeepL document jobs: one HTML page with one <p> per cue, so DeepL reads the file as a whole
   // and one job replaces a request per line. Not as .srt: DeepL moves the translation of a sentence that spans two cues
   // into one of them and leaves the other empty. It never merges two <p>. The markup is not billed.
-  // Returns null when the answer cannot be matched to the cues or the job fails for another reason: the caller then
-  // translates line by line. A rejected key, a used-up quota and no connection would fail every line too: thrown.
-  async translateDeepLDocument(texts, targetLang, sourceLang = null) {
-    this.resetRefusedLines(); // refusals of the file before do not count for this one
+  // Returns one translation per text, null where the answer has none that can be used (a cue is missing, or speech came
+  // back as a lone "."): the caller translates those line by line, so what is already paid for is kept. After a failed
+  // job that is every line of it and of the parts behind it. A rejected key, a used-up quota and no connection would
+  // fail every line too: thrown. contexts are only part of the cache key, the same one as for a single line.
+  async translateDeepLDocument(texts, targetLang, sourceLang = null, contexts = []) {
+    const translations = texts.map(
+      (text, i) => this.getCachedTranslation(text, 'deepl', targetLang, sourceLang, contexts[i] || false) || null
+    );
     const parts = [];
     let bytes = Infinity;
-    for (const text of texts) {
+    for (const [i, text] of texts.entries()) {
+      if (translations[i]) continue;
       const size = Buffer.byteLength(text, 'utf8');
       if (bytes + size > DEEPL_DOCUMENT_BYTES) {
         parts.push([]);
         bytes = 0;
       }
-      parts[parts.length - 1].push(text);
+      parts[parts.length - 1].push(i);
       bytes += size;
     }
+    if (!parts.length) return translations;
     let dir = null;
     try {
       if (!this.deeplTranslator) this.deeplTranslator = new deepl.Translator(this.apiKeys.deepl);
       dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'cueaxis-deepl-'));
-      const translations = [];
       for (const [index, part] of parts.entries()) {
         this.throwIfAborted();
         const startTime = Date.now();
-        const cues = part.map((text, n) => `<p id="c${n}">${escapeHtml(text)}</p>`).join('\n');
+        const cues = part.map((i) => `<p id="c${i}">${escapeHtml(texts[i])}</p>`).join('\n');
         const page = `<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head><body>\n${cues}\n</body></html>\n`;
         const { status, answer } = await this.runDeepLDocumentJob(
           Buffer.from(page, 'utf8'),
@@ -1023,23 +1031,24 @@ class EnhancedSubtitleTranslator {
           targetLang,
           sourceLang
         );
-        const found = new Map();
-        for (const [, n, html] of answer.matchAll(/<p\b[^>]*\bid="c(\d+)"[^>]*>([\s\S]*?)<\/p>/g)) {
-          found.set(Number(n), decodeHtmlText(html));
+        const sent = new Set(part);
+        for (const [, id, html] of answer.matchAll(/<p\b[^>]*\bid="c(\d+)"[^>]*>([\s\S]*?)<\/p>/g)) {
+          const i = Number(id);
+          if (!sent.has(i)) continue;
+          const text = stripWrappingQuotes(decodeHtmlText(html) ?? '', texts[i]);
+          if (!text || (/\p{L}/u.test(texts[i]) && !/[\p{L}\p{N}]/u.test(text))) continue;
+          translations[i] = text;
+          this.setCachedTranslation(texts[i], 'deepl', targetLang, text, sourceLang, contexts[i] || false);
         }
-        if (found.size !== part.length || part.some((_, n) => !found.has(n))) {
-          throw new Error(`the answer holds ${found.size} of ${part.length} cues`);
-        }
-        part.forEach((source, n) => translations.push(stripWrappingQuotes(found.get(n), source)));
         console.log('[DeepL Document Success]', {
           part: `${index + 1}/${parts.length}`,
           cues: part.length,
+          unusable: part.filter((i) => !translations[i]).length,
           billedChars: status.billedCharacters,
-          textChars: part.reduce((sum, text) => sum + [...text].length, 0),
+          textChars: part.reduce((sum, i) => sum + [...texts[i]].length, 0),
           duration: `${Date.now() - startTime}ms`,
         });
       }
-      return translations;
     } catch (error) {
       this.throwIfAborted();
       this.logError('DeepL document translation failed', error);
@@ -1048,10 +1057,10 @@ class EnhancedSubtitleTranslator {
         throw this.chosenEngineFailure(error, 'deepl');
       }
       console.warn(`[DeepL Document] translating line by line instead: ${error.message}`);
-      return null;
     } finally {
       if (dir) await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+    return translations;
   }
 
   // One document job, start to finish. deepl-node's translateDocument does the same but cannot be stopped while DeepL
@@ -1062,7 +1071,8 @@ class EnhancedSubtitleTranslator {
       filename: 'subtitles.html',
     });
     let status = await translator.translateDocumentGetStatus(handle);
-    while (status.ok() && !status.done()) {
+    for (let polls = 0; status.ok() && !status.done(); polls++) {
+      if (polls === DEEPL_DOCUMENT_POLLS) throw new Error('the document job did not finish');
       await this.sleep(DEEPL_DOCUMENT_POLL_MS);
       status = await translator.translateDocumentGetStatus(handle);
     }
@@ -2288,11 +2298,31 @@ ${lines}`;
       deeplContexts && textsToTranslate.length && this.apiKeys.deepl?.trim()
         ? this.mapToDeepLLang(targetLang || 'KO')
         : null;
-    const translatedTexts =
-      (deeplLang && (await this.translateDeepLDocument(textsToTranslate, deeplLang, sourceLang))) ||
-      (this.supportsContextAware(method)
-        ? await this.translateContextAwareBatch(textsToTranslate, method, targetLang, sourceLang, progressCallback)
-        : await this.translateBatch(textsToTranslate, method, targetLang, sourceLang, progressCallback, deeplContexts));
+    let translatedTexts;
+    if (deeplLang) {
+      this.resetRefusedLines(); // refusals of the file before do not count for this one
+      translatedTexts = await this.translateDeepLDocument(textsToTranslate, deeplLang, sourceLang, deeplContexts);
+      const left = [...translatedTexts.keys()].filter((k) => !translatedTexts[k]);
+      const done = translatedTexts.length - left.length;
+      const total = translatedTexts.length;
+      const lines = await this.translateBatch(
+        left.map((k) => textsToTranslate[k]),
+        method,
+        targetLang,
+        sourceLang,
+        progressCallback && ((p) => progressCallback({ ...p, current: done + p.current, total })),
+        left.map((k) => deeplContexts[k])
+      );
+      left.forEach((k, n) => (translatedTexts[k] = lines[n]));
+    } else if (this.supportsContextAware(method)) {
+      translatedTexts = await this.translateContextAwareBatch(
+        ...[textsToTranslate, method, targetLang, sourceLang, progressCallback]
+      );
+    } else {
+      translatedTexts = await this.translateBatch(
+        ...[textsToTranslate, method, targetLang, sourceLang, progressCallback, deeplContexts]
+      );
+    }
 
     this.throwIfAborted();
     // A file shorter than ENGINE_REJECTED_LINES whose every line the engine refused with one status.
