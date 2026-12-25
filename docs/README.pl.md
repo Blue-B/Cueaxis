@@ -21,6 +21,10 @@ Twórz napisy SRT z filmów i nagrań na swoim komputerze. Do rozpoznawania mowy
   </picture>
 </p>
 
+**Studio:** popraw napisy obok filmu, a potem je wyeksportuj.
+
+![Cueaxis Studio: film, lista napisów i oś czasu z dźwiękiem](../assets/hero/studio.webp)
+
 ## Funkcje
 
 - Lokalne rozpoznawanie mowy z wideo i audio, bez konta i wysyłania mediów.

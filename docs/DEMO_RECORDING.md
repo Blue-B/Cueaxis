@@ -1,6 +1,6 @@
 # Demo recording notes
 
-The English README uses `assets/demo/demo-30s.mp4` / `.webp`; the Korean README uses `demo-30s.ko.mp4` / `.webp`. The main UI screenshots are `assets/hero/hero.png` (light theme) and `assets/hero/hero-dark.png` (dark theme, shown by the READMEs when the reader's browser prefers dark).
+The English README uses `assets/demo/demo-30s.mp4` / `.webp`; the Korean README uses `demo-30s.ko.mp4` / `.webp`. The main UI screenshots are `assets/hero/hero.png` (light theme) and `assets/hero/hero-dark.png` (dark theme, shown by the READMEs when the reader's browser prefers dark). The studio pictures are `assets/hero/studio.webp` (English) and `assets/hero/studio.ko.webp` (Korean README and release notes).
 
 ## Conditions
 
@@ -10,6 +10,8 @@ The English README uses `assets/demo/demo-30s.mp4` / `.webp`; the Korean README 
 - Both models were hard-linked read-only from an existing model cache that had been hash-verified against the pinned manifests. The profile records the translation model as verified, as the app does after its own download, so the one-time hash of a model copied in from elsewhere is not part of the recording. Model downloads are not shown. Both recordings start from a fresh app without a warm-up job, so model loading is part of the recorded time. The recorded job runs real extraction and translation, and both output SRT files are checked.
 - The owner profile was never launched; its Local Storage LevelDB file sizes and UTC modification times were unchanged before and after capture.
 - Both clips show 30 seconds at normal speed, including idle time after completion. No captions, overlays, title cards, result cards or fabricated progress. These demonstrate the workflow, not general speed or translation quality.
+
+- The screenshots and the studio pictures were taken again with 2.6.6 (December 25, 2026) from source, on a desktop of its own that is not shown. The studio pictures show a sample made for them: a still picture that moves slowly, a synthetic voice and subtitles written by hand. The window content is 1440×780 there, at twice the size, saved as WebP (quality 86).
 
 ## Reproduction
 
@@ -24,6 +26,6 @@ The English README uses `assets/demo/demo-30s.mp4` / `.webp`; the Korean README 
 
 ## 한국어
 
-Windows의 실제 앱(Cueaxis 2.6.0 출시 후보, 2026년 12월 11일)에서 기본 `large-v3-turbo` 음성 모델과 Hy-MT3 1.8B Q4 번역 모델로 영어 → 한국어 작업을 촬영했습니다. 공개 음성 샘플을 단색 배경 영상으로 바꿨으며 개인 영상은 쓰지 않았습니다. 두 영상 모두 약 11초 원본 전체를 썼습니다. 모델은 미리 검증한 사본을 읽기 전용으로 연결했고, 앱이 직접 받은 뒤처럼 번역 모델을 검증된 것으로 기록해 한 번만 하는 해시 검사가 녹화에 들어가지 않게 했습니다. 두 영상 모두 앱을 새로 시작해 준비 작업 없이 촬영했고 모델을 불러오는 시간도 녹화에 포함됩니다. 녹화 중 추출, 번역, 진행률, 결과는 모두 실제 처리입니다. 스크린샷은 첫 실행 설정과 둘러보기를 마친 임시 프로필에서 찍어 가리는 창이 없으며, 밝은 테마(`hero.png`)와 어두운 테마(`hero-dark.png`) 두 장입니다.
+Windows의 실제 앱(Cueaxis 2.6.0 출시 후보, 2026년 12월 11일)에서 기본 `large-v3-turbo` 음성 모델과 Hy-MT3 1.8B Q4 번역 모델로 영어 → 한국어 작업을 촬영했습니다. 공개 음성 샘플을 단색 배경 영상으로 바꿨으며 개인 영상은 쓰지 않았습니다. 두 영상 모두 약 11초 원본 전체를 썼습니다. 모델은 미리 검증한 사본을 읽기 전용으로 연결했고, 앱이 직접 받은 뒤처럼 번역 모델을 검증된 것으로 기록해 한 번만 하는 해시 검사가 녹화에 들어가지 않게 했습니다. 두 영상 모두 앱을 새로 시작해 준비 작업 없이 촬영했고 모델을 불러오는 시간도 녹화에 포함됩니다. 녹화 중 추출, 번역, 진행률, 결과는 모두 실제 처리입니다. 스크린샷은 첫 실행 설정과 둘러보기를 마친 임시 프로필에서 찍어 가리는 창이 없으며, 밝은 테마(`hero.png`)와 어두운 테마(`hero-dark.png`) 두 장입니다. 스크린샷은 2.6.6(2026년 12월 25일)에서 다시 찍었습니다. 스튜디오 사진(`studio.webp`, `studio.ko.webp`)은 천천히 움직이는 그림, 합성 음성, 직접 쓴 자막으로 만든 예시입니다.
 
 영어·한국어 영상은 각각 정상 속도 30초이며 완료 후 대기도 포함합니다. 별도 자막이나 오버레이는 없습니다. 임시 사용자 데이터만 사용했고, 촬영 전후 소유자의 Local Storage 파일 크기와 수정 시각이 그대로임을 확인했습니다. 속도나 품질을 일반화하는 자료는 아닙니다.

@@ -16,6 +16,10 @@ Turn video or audio into SRT subtitles on your computer. Transcribe with Whisper
 
 [![30-second real app demo](assets/demo/demo-30s.webp)](assets/demo/demo-30s.mp4)
 
+**Studio:** correct the subtitles beside their video, then export them.
+
+![Cueaxis Studio: the video, the list of subtitles and a timeline with the sound](assets/hero/studio.webp)
+
 <details>
 <summary>Static app screenshot</summary>
 

@@ -16,6 +16,10 @@
 
 [![실제 앱 실행 30초 데모](../assets/demo/demo-30s.ko.webp)](../assets/demo/demo-30s.ko.mp4)
 
+**스튜디오:** 자막을 영상과 나란히 놓고 고친 뒤 내보냅니다.
+
+![Cueaxis 스튜디오: 영상, 자막 목록, 소리 모양이 보이는 시간줄](../assets/hero/studio.ko.webp)
+
 <details>
 <summary>정적 앱 스크린샷</summary>
 
