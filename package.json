@@ -64,6 +64,7 @@
       "!node_modules/@node-llama-cpp/!(${os}-*)/**",
       "!node_modules/@node-llama-cpp/{linux,win}-arm*/**",
       "!node_modules/@node-llama-cpp/linux-x64-cuda*/**",
+      "!node_modules/@node-llama-cpp/win-x64-cuda*/LICENSE",
       "!node_modules/7zip-bin/{linux,mac}/**",
       "!node_modules/7zip-bin/win/{arm64,ia32}/**",
       "!node_modules/7zip-bin/!(${os})/**",
