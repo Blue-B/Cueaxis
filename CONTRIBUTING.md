@@ -122,18 +122,6 @@ npm run check:full     # lint, service regressions and Electron boot/IPC smoke
 npm run build-win -- --publish never
 ```
 
-Linux packages (AppImage and .deb), built on Linux with npm 10:
-
-```bash
-WHISPER_PORTABLE_BUILD=1 npx npm@10 ci   # whisper.cpp for any x64 CPU with AVX2, not only this one
-npm run build-linux -- --publish never
-node scripts/check-linux-build.js        # content of the unpacked app, the AppImage and the .deb
-node scripts/boot-linux-build.js         # starts dist2/linux-unpacked; also takes the path of an AppImage
-```
-
-The boot check needs `xvfb` and `x11-utils`. See "Linux build" in [README.md](README.md) for the requirements of the
-packages. `.github/workflows/linux.yml` runs the same steps and keeps the packages as artifacts of the run for 14 days.
-
 `check:full` does not include `i18n:check`; run both. Set `E2E_REQUIRED=1` so a
 missing Playwright installation fails instead of skipping. Linux headless runs
 need a display such as `xvfb-run --auto-servernum npm run check:full`. Point
@@ -147,6 +135,46 @@ regressions. It does not call paid APIs or prove native inference quality.
 can download models or run native workloads. Read each script's requirements
 before using it. Build Windows releases on Windows and test a freshly extracted
 ZIP, including its native backends. A build or a boot-only test is not enough.
+
+## Building the packages
+
+Everything lands in `dist2/`. `npm ci` provisions whisper.cpp (CUDA and Vulkan builds on Windows) and a pinned LGPL
+build of FFmpeg (Windows x64, Linux x64); allow several GB of disk space. Speech and translation models download on
+demand and are never part of a package.
+
+### Windows ZIP
+
+```bash
+npm run build-win -- --publish never
+```
+
+Build on Windows. When cross-building from Linux, npm may omit the optional Windows packages. The workspace must
+include the lockfile-pinned `@node-llama-cpp/win-x64`, `win-x64-cuda`, `win-x64-cuda-ext` and `win-x64-vulkan`
+packages, with their JS/JSON metadata and native binaries. A successful build alone does not prove that local
+translation can load its backend.
+
+### Linux AppImage and .deb
+
+```bash
+sudo apt install cmake build-essential git xz-utils xvfb x11-utils   # Ubuntu/Debian
+WHISPER_PORTABLE_BUILD=1 npx npm@10 ci
+npm run build-linux -- --publish never
+node scripts/check-linux-build.js        # lists every problem in the unpacked app, the AppImage and the .deb
+node scripts/boot-linux-build.js         # starts dist2/linux-unpacked in a virtual display; also takes an AppImage
+```
+
+- **npm 10** is needed: npm 11 and later remove the Linux packages of node-llama-cpp during the install. `npx npm@10 ci`
+  uses it without changing your npm.
+- **`WHISPER_PORTABLE_BUILD=1`** builds whisper.cpp for any x64 CPU with AVX2. Without it the engine is tuned for the
+  CPU of the build PC and may crash on another one. The packages need the glibc of the build system or newer, so build
+  on the oldest system you want to support (Ubuntu 24.04 gives glibc 2.38).
+- **whisper.cpp runs on the CPU only**, unless the NVIDIA CUDA Toolkit was installed before `npm ci`. Such a build also
+  needs the CUDA libraries on the PC that runs it. Local translation has CPU and Vulkan backends.
+- **AppImage:** run `chmod +x` on it once. It needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04, `libfuse2` before) or
+  `APPIMAGE_EXTRACT_AND_RUN=1`, and `libgomp1` from the system. The boot check uses throwaway user data and no FUSE.
+- **.deb:** `sudo apt install ./dist2/Cueaxis-<version>-linux-amd64.deb` installs it with its dependencies.
+
+`.github/workflows/linux.yml` runs the same steps and keeps the packages as artifacts of the run for 14 days.
 
 ## Manual test checklist
 
