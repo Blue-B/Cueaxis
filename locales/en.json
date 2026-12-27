@@ -524,6 +524,7 @@
   "wizStep4": "All set",
   "wizLangTitle": "Which language do you want to use?",
   "wizLangSub": "You can change it later in Settings or with the globe button at the bottom left.",
+  "wizStatsNote": "Cueaxis sends anonymous usage statistics. You can turn this off in Settings → Updates & privacy.",
   "wizPcTitle": "Chosen for this PC",
   "wizPcSub": "Making subtitles needs all three",
   "wizChange": "Change",

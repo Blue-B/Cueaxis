@@ -6,7 +6,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 
 ### Changed
 
-- **Anonymous usage statistics, first day:** the numbers go out with the daily update check at startup, so an install that was opened on one day only never told whether its first try worked. On the first day after installing they are now also sent when the app closes. What is sent is the same as before, with up to 20 transcriptions and 20 translations each time; for the time left it now also says whether an estimate was too long or too short, and estimates under a minute are not counted. Closing waits at most 3 seconds for this, and jobs counted while the numbers are on their way are kept for the next time.
+- **Anonymous usage statistics, first day:** the numbers go out with the daily update check at startup, so an install that was opened on one day only never told whether its first try worked. On the first day after installing they are now also sent when the app closes. The first step of the setup says that statistics are sent and where to turn them off. What is sent is the same as before, with up to 20 transcriptions and 20 translations each time; for the time left it now also says whether an estimate was too long or too short, and estimates under a minute are not counted. Closing waits at most 3 seconds for this, and jobs counted while the numbers are on their way are kept for the next time.
 
 ### Fixed
 

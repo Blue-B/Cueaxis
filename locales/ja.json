@@ -524,6 +524,7 @@
   "wizStep4": "準備完了",
   "wizLangTitle": "どの言語で使いますか？",
   "wizLangSub": "あとで設定や左下の地球ボタンから変更できます。",
+  "wizStatsNote": "匿名の利用統計を送信します。設定 → 更新とプライバシー でオフにできます。",
   "wizPcTitle": "このPCに合わせて選びました",
   "wizPcSub": "字幕作成には3つすべて必要です",
   "wizChange": "変更",

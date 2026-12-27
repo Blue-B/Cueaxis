@@ -524,6 +524,7 @@
   "wizStep4": "Gotowe",
   "wizLangTitle": "W jakim języku chcesz korzystać?",
   "wizLangSub": "Możesz to później zmienić w Ustawieniach lub przyciskiem globusa w lewym dolnym rogu.",
+  "wizStatsNote": "Aplikacja wysyła anonimowe statystyki użycia. Możesz to wyłączyć w Ustawienia → Aktualizacje i prywatność.",
   "wizPcTitle": "Dobrane do tego komputera",
   "wizPcSub": "Do napisów potrzebne są wszystkie trzy",
   "wizChange": "Zmień",

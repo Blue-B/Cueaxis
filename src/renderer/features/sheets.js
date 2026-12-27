@@ -283,6 +283,7 @@ function _wizardLanguageStep() {
     sub: d.wizLangSub,
     pose: 'idle',
     next: { label: d.wizNext, run: _wizardPcStep, disabled: !_wiz.hw },
+    note: d.wizStatsNote,
   });
   const list = _el('div', 'wiz-langs');
   list.setAttribute('role', 'radiogroup');
