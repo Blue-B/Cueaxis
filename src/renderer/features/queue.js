@@ -361,7 +361,8 @@ function retryFailedAutomatically() {
   if (shouldStop || localStorage.getItem('autoRetryFailed') !== 'true') return false;
   let retried = false;
   fileQueue.forEach((file, index) => {
-    if (file.status !== 'error' || (file.autoRetryCount || 0) >= AUTO_RETRY_MAX || hasNoDialogue(file)) return;
+    if (file.status !== 'error' || (file.autoRetryCount || 0) >= AUTO_RETRY_MAX) return;
+    if (hasNoDialogue(file) || hasUnsupportedLanguage(file)) return;
     file.autoRetryCount = (file.autoRetryCount || 0) + 1;
     retryQueueItem(index);
     retried = true;
@@ -372,6 +373,14 @@ function retryFailedAutomatically() {
 // The source has no dialogue (or the video no speech), so a retry would only transcribe it again and fail the same way.
 function hasNoDialogue(file) {
   return /^(?:NO_DIALOGUE|NO_SPEECH)\b/.test(String(file.lastError || ''));
+}
+
+// Cohere stopped because of the spoken language: an automatic retry with the same settings would stop again. Retry by
+// hand stays, since another model or language can be chosen first.
+function hasUnsupportedLanguage(file) {
+  return /^Cohere Transcribe does not (?:support this|seem to support the spoken) language\b/.test(
+    String(file.lastError || '')
+  );
 }
 
 function removeFromQueue(index) {

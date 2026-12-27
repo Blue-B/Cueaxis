@@ -2553,6 +2553,20 @@ async function run() {
     assert.strictEqual(renderer.retryFailedAutomatically(), false);
     assert.strictEqual(noSpeech.status, 'error');
     assert.strictEqual(noSpeech.autoRetryCount, undefined);
+    // A spoken language Cohere does not support stops again on every automatic retry; Retry itself stays.
+    const language = {
+      path: '/language.mp4',
+      status: 'error',
+      lastError:
+        'Cohere Transcribe does not seem to support the spoken language. Choose a Whisper model for this file.',
+    };
+    renderer.fileQueue.push(language);
+    assert.strictEqual(renderer.retryFailedAutomatically(), false);
+    assert.strictEqual(language.status, 'error');
+    assert.strictEqual(language.autoRetryCount, undefined);
+    assert.strictEqual(renderer.hasNoDialogue(language), false);
+    renderer.retryQueueItem(renderer.fileQueue.indexOf(language));
+    assert.strictEqual(language.status, 'pending');
 
     logger.setElectronApp({ getPath: () => dir });
     logger.logError('translation', 'SRT file translation failed', new Error('ENOSPC private/path secret subtitle'));
