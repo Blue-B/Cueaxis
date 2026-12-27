@@ -89,7 +89,7 @@ Podane ilości pamięci to zalecenia, a nie dokładne zużycie.
 
 ## Obsługa języków
 
-- **Mowa:** Whisper sam wykrywa język albo wybierasz jeden z 17. Cohere zna 14: koreański, angielski, japoński, chiński, wietnamski, arabski, francuski, niemiecki, hiszpański, portugalski, włoski, niderlandzki, grecki i polski.
+- **Mowa:** Whisper sam wykrywa język albo wybierasz jeden z 17. Cohere zna 14: koreański, angielski, japoński, chiński, wietnamski, arabski, francuski, niemiecki, hiszpański, portugalski, włoski, niderlandzki, grecki i polski. Inne języki przejmuje zainstalowany model Whisper (Small lub większy).
 - **Tłumaczenie na 15 języków:** ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
 - **Aplikacja:** koreański, angielski, japoński, chiński i polski
 

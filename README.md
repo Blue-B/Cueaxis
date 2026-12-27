@@ -84,7 +84,7 @@ Memory sizes are recommendations, not exact use.
 
 ## Language support
 
-- **Speech:** Whisper detects the language, or you choose one of 17. Cohere knows 14: Korean, English, Japanese, Chinese, Vietnamese, Arabic, French, German, Spanish, Portuguese, Italian, Dutch, Greek and Polish.
+- **Speech:** Whisper detects the language, or you choose one of 17. Cohere knows 14: Korean, English, Japanese, Chinese, Vietnamese, Arabic, French, German, Spanish, Portuguese, Italian, Dutch, Greek and Polish. For any other language, an installed Whisper model takes over (small or larger).
 - **Translation into 15 languages:** ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
 - **App:** Korean, English, Japanese, Chinese and Polish
 

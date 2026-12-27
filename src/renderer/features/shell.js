@@ -556,6 +556,12 @@ function updateRunKv() {
       return row;
     })
   );
+  if (info.handedOverFrom) {
+    const note = document.createElement('dd');
+    note.className = 'kv-note';
+    note.textContent = d.whisperHandoverReason;
+    kv.children[2].append(note); // under the speech model
+  }
 }
 
 // Every file the job wrote: the translations first, then the transcript (which keeps or gets a .<lang> name).

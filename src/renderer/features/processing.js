@@ -240,6 +240,16 @@ function outputBatch() {
   return { batchId: _outputBatchId, batchInputs: fileQueue.map((file) => file.path) };
 }
 
+// The finished files Whisper took over, for the notice at the end ("one.mp4 +2" for three); '' when there are none.
+function whisperHandoverSummary(files) {
+  const done = files.filter((file) => file.status === 'completed' && file.runInfo?.handedOverFrom);
+  if (!done.length) return '';
+  const label = _fileLabel(done[0]) + (done.length > 1 ? ` +${done.length - 1}` : '');
+  return (I18N[currentUiLang] || I18N.ko).whisperHandoverDone
+    .replace('{model}', _whisperName(done[0].runInfo.model))
+    .replace('{file}', () => label);
+}
+
 // The end of a batch: the toast, the log line and, when files were made, the batch summary the header shows until a
 // file is selected (a stopped or all-failed batch keeps the file's own view).
 function announceBatchEnd() {
@@ -279,7 +289,8 @@ function announceBatchEnd() {
   } else if (errorCount > 0) {
     summary('allDoneWithErrors');
     setProgressTarget(100, d.allDoneWithErrors || `Done with ${errorCount} error(s)`);
-    showToast(d.allDoneWithErrors || `Done with ${errorCount} error(s)`, {
+    const doneWithErrors = d.allDoneWithErrors || `Done with ${errorCount} error(s)`;
+    showToast([doneWithErrors, whisperHandoverSummary(rows)].filter(Boolean).join('\n'), {
       tone: 'warn',
       label: d.toastOpenFolder,
       onClick: openOutputFolder,
@@ -289,8 +300,9 @@ function announceBatchEnd() {
     summary(_k);
     setProgressTarget(100, d[_k]);
     // This toast takes the place of the language warning, which may have come seconds ago: it says it instead.
-    showToast(_languageWarning || d[_k], {
-      tone: _languageWarning ? 'warn' : 'success',
+    const aboutLanguages = [whisperHandoverSummary(rows), _languageWarning].filter(Boolean).join('\n');
+    showToast(aboutLanguages || d[_k], {
+      tone: aboutLanguages ? 'warn' : 'success',
       label: d.toastOpenFolder,
       onClick: openOutputFolder,
     });

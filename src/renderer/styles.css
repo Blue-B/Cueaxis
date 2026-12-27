@@ -1179,6 +1179,17 @@ textarea:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.kv > div:has(.kv-note) {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding: 6px 0;
+}
+.kv .kv-note {
+  flex-basis: 100%;
+  font-weight: 400;
+  color: var(--text-2);
+  white-space: normal;
+}
 .out-list {
   display: flex;
   flex-direction: column;
@@ -3306,6 +3317,9 @@ textarea:focus-visible {
 }
 .toast-notification .wispy {
   width: 60px;
+}
+.toast-notification span {
+  white-space: pre-line;
 }
 .toast-notification button {
   flex: none;

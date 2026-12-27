@@ -2723,6 +2723,60 @@ async function run() {
     ok('Jobs: declining the model download returns to the list; a failed download shows its reason and Report');
   }
 
+  // Whisper took over a file from Cohere: the log line, the model and the reason in the file's details, the bar from
+  // its start again, the notice at the end, and the report. Trying again starts with Cohere.
+  {
+    const shown = await w.evaluate(async () => {
+      applyI18n('en');
+      clearOutput();
+      window.__E2E_HOOK__.setFileQueue([
+        {
+          path: 'C:/fake/one.mp4',
+          status: 'processing',
+          runInfo: { method: 'none', targets: [], language: 'auto', model: 'cohere-2-nano', device: 'CPU' },
+        },
+        { path: 'C:/fake/two.mp4', status: 'completed', runInfo: { model: 'cohere-2-nano' } },
+      ]);
+      fileQueue.forEach((file) => (file.runEpoch = _processingEpoch));
+      currentProcessingIndex = selectedRunIndex = 0;
+      setWorkspaceMode('progress');
+      _extractionWarmupProgress = 10;
+      lastProgress = 90;
+      noteWhisperHandover('large-v3-turbo');
+      const bar = lastProgress;
+      const log = document.getElementById('output').textContent;
+      const row = document.querySelectorAll('#runKv > div')[2].textContent;
+      const report = (await _reportInput(fileQueue[0])).engine.speech;
+      Object.assign(fileQueue[0], { status: 'completed', progress: 100 });
+      currentProcessingIndex = -1;
+      _languageWarning = 'a warning about the next file';
+      announceBatchEnd();
+      const toast = document.querySelector('.toast-notification span').textContent;
+      fileQueue[0].status = 'error';
+      retryQueueItem(0);
+      updateRunKv();
+      const again = document.querySelectorAll('#runKv > div')[2].textContent;
+      _languageWarning = '';
+      document.querySelector('.toast-notification')?._dismiss();
+      window.__E2E_HOOK__.setFileQueue([]);
+      setWorkspaceMode('compose');
+      applyI18n('ko');
+      clearOutput();
+      return { bar, log, row, report, toast, again };
+    });
+    if (
+      shown.bar !== 10 ||
+      !shown.log.includes('Cohere does not support this language. Continuing with Whisper Large v3 Turbo') ||
+      shown.row !== 'SpeechLarge v3 TurboUsed because Cohere does not support this language' ||
+      shown.report !== 'large-v3-turbo' ||
+      shown.toast !==
+        '"one.mp4": transcribed with Whisper Large v3 Turbo, because Cohere does not support this language\na warning about the next file' ||
+      shown.again !== 'SpeechCohere Transcribe 2 Nano'
+    )
+      fail(`the handover to Whisper is not shown: ${JSON.stringify(shown)}`);
+    ok('a file Whisper took over from Cohere says so in the log, its details, the notice and the report');
+  }
+
   // A language switch rewords the batch summary, the "This file" values and the output policy help; Korean local
   // translation log lines read in the app's polite style.
   {

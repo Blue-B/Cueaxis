@@ -88,7 +88,7 @@ function registerTranscriptionHandlers(ipcMain, transcription) {
         const run = transcription.getLastRun?.();
         if (run?.device)
           usageStats.recordTranscription(usageStats.statsDir(transcription.translator), {
-            model,
+            model: run.model, // Whisper when it took over from Cohere
             device: run.device,
             language,
             audioSec: run.audioSec,

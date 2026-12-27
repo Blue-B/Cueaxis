@@ -253,7 +253,9 @@ if (window?.electronAPI) {
   if (typeof origOnOutput === 'function') {
     window.electronAPI.onOutputUpdate((text) => {
       if (typeof noteLocalRun === 'function') noteLocalRun(text);
-      if (COHERE_LANGUAGE_WARNING.test(text.trim())) {
+      const handover = WHISPER_HANDOVER.exec(text.trim());
+      if (handover) noteWhisperHandover(handover[1]);
+      else if (COHERE_LANGUAGE_WARNING.test(text.trim())) {
         _languageWarning = localizeLog(text).trim();
         notice(_languageWarning);
       } else addOutputLocalized(text);

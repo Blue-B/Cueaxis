@@ -4492,6 +4492,142 @@ async function runCohereEngineIsReplaced() {
   }
 }
 
+// A language Cohere does not support: an installed Whisper model (small or better) goes on with the file, and only
+// with that file. Without one the job ends with Cohere's reason.
+async function runWhisperTakesOver() {
+  const usage = require('../src/main/services/usage-stats');
+  const { registerTranscriptionHandlers } = require('../src/main/ipc/transcription');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-takes-over-'));
+  const HANDOVER_MODELS = JSON.parse(
+    readSpeechSource()
+      .match(/const HANDOVER_MODELS = (\[[^\]]+\])/)[1]
+      .replaceAll("'", '"')
+  );
+  // installed: the models on disk; heard: false for a file in a supported language; onRun(model, state) runs in a model.
+  const job = async ({ installed, language = 'auto', heard = () => true, onRun, files = ['one.mp4'] }) => {
+    const runs = [];
+    const log = [];
+    let lastRun = null;
+    const { run: handoverModel } = sandboxMainFunction('handoverModel', {
+      HANDOVER_MODELS,
+      checkModelStatus: async () => Object.fromEntries(installed.map((model) => [model, true])),
+    });
+    // Cohere's language check: only "auto" gets that far.
+    const once = async (file, model, lang, device, srt) => {
+      runs.push([path.basename(file), model, lang, device]);
+      lastRun = { model, device: 'cpu', audioSec: 100, startedAt: Date.now() - 1000 };
+      await onRun?.(model, main.state);
+      if (model === 'cohere-2' && heard(path.basename(file)))
+        throw Object.assign(new Error('Cohere Transcribe does not seem to support the spoken language.'), {
+          unsupportedLanguage: true,
+        });
+      fs.writeFileSync(srt, '1\n00:00:00,000 --> 00:00:01,000\nline\n');
+      return srt;
+    };
+    const { run: onDevices } = sandboxMainFunction('extractSingleFileOnDevices', {
+      prepareAsciiUserDataDir: async () => {},
+      isCohereModel: (model) => model === 'cohere-2',
+      isSyncEngineModel: () => false,
+      COHERE_LANGUAGES: new Set(['en']),
+      unsupportedLanguage: (message) => Object.assign(new Error(message), { unsupportedLanguage: true }),
+      getGgmlModelPath: () => root, // there
+      extractSingleFileOnce: once,
+    });
+    const main = sandboxMainFunction('extractSingleFile', {
+      extractionsRunning: 0,
+      handoverModel,
+      extractWithModel: onDevices,
+      sendToRenderer: (_channel, line) => log.push(line.trim()),
+    });
+    let extract = null;
+    registerTranscriptionHandlers(
+      { handle: (channel, handler) => channel === 'extract-subtitles' && (extract = handler) },
+      {
+        translator: { loadApiKeys: () => ({}), configPath: path.join(root, 'config.json') },
+        configureExtraction() {},
+        resetStop() {},
+        isStopped: () => main.state.stopped,
+        getLastRun: () => lastRun,
+        extractSingleFile: main.run,
+      }
+    );
+    const counted = [];
+    const record = usage.recordTranscription;
+    usage.recordTranscription = (_dir, run) => counted.push(run.model);
+    try {
+      const filePaths = files.map((name) => path.join(root, name));
+      const result = await extract(
+        { sender: { isDestroyed: () => false, send() {} } },
+        { filePaths, model: 'cohere-2', language, device: 'cpu', outputOptions: { policy: 'overwrite' } }
+      );
+      return { result, runs, log, counted };
+    } finally {
+      usage.recordTranscription = record;
+    }
+  };
+  const line = (model) => `Cohere does not support this language. Continuing with Whisper ${model}`;
+  try {
+    assert.deepStrictEqual(HANDOVER_MODELS, ['large-v3-turbo', 'large-v3', 'large-v2', 'large', 'medium', 'small']);
+    // The best installed one takes over, with the same language and device; the statistics name it, once.
+    const best = await job({ installed: ['base', 'small', 'large-v3', 'medium'] });
+    assert.strictEqual(best.result.success, true);
+    assert.deepStrictEqual(best.runs, [
+      ['one.mp4', 'cohere-2', 'auto', 'cpu'],
+      ['one.mp4', 'large-v3', 'auto', 'cpu'],
+    ]);
+    assert.deepStrictEqual(best.log, [line('large-v3')]);
+    assert.deepStrictEqual(best.counted, ['large-v3']);
+    // No Whisper model, or only the weak ones: Cohere's reason, as before.
+    for (const installed of [[], ['tiny', 'base', 'large-v2-sync']]) {
+      const none = await job({ installed });
+      assert.match(none.result.error, /does not seem to support the spoken language/);
+      assert.deepStrictEqual([none.runs.length, none.log, none.counted], [1, [], []]);
+    }
+    // A chosen unsupported language never starts Cohere.
+    const chosen = await job({ installed: ['small'], language: 'ru' });
+    assert.deepStrictEqual(chosen.runs, [['one.mp4', 'small', 'ru', 'cpu']]);
+    assert.strictEqual(chosen.result.results[0].language, 'ru');
+    const refused = await job({ installed: ['base'], language: 'ru' });
+    assert.match(refused.result.error, /does not support this language \(ru\)/);
+    assert.deepStrictEqual(refused.runs, []);
+    // Only the file concerned changes models: the next one starts with Cohere.
+    const next = await job({
+      installed: ['small'],
+      files: ['one.mp4', 'two.mp4'],
+      heard: (name) => name === 'one.mp4',
+    });
+    assert.deepStrictEqual(
+      next.runs.map(([file, model]) => `${file} ${model}`),
+      ['one.mp4 cohere-2', 'one.mp4 small', 'two.mp4 cohere-2']
+    );
+    assert.deepStrictEqual(next.counted, ['small', 'cohere-2']);
+    // Whisper's own error is the result; Cohere is not asked again.
+    const failed = await job({
+      installed: ['small'],
+      onRun: (model) => {
+        if (model === 'small') throw new Error('whisper broke');
+      },
+    });
+    assert.strictEqual(failed.result.error, 'whisper broke');
+    assert.strictEqual(failed.runs.length, 2);
+    // Stop as the models change, and while Whisper runs.
+    const between = await job({ installed: ['small'], onRun: (_model, state) => state.stop() });
+    assert.deepStrictEqual([between.result.userStopped, between.runs.length, between.log], [true, 1, []]);
+    const during = await job({
+      installed: ['small'],
+      onRun: (model, state) => {
+        if (model !== 'small') return;
+        state.stop();
+        throw new Error('killed');
+      },
+    });
+    assert.deepStrictEqual([during.result.userStopped, during.counted], [true, []]);
+    console.log('[WhisperTakesOver] a language Cohere does not support goes on with an installed Whisper model (ok)');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 // The Cohere engine prints no progress; the bar is an estimate from the audio length (issue #89). On a device several
 // times slower than the estimate the bar reached its cap early and stood still for most of the run. Now it keeps
 // moving, the measured speed of a finished run drives the next estimate, and a stopped or failed run stores nothing.
@@ -4533,6 +4669,7 @@ async function runCohereProgressKeepsMoving() {
       extractionTimeoutMs,
       app: { getPath: (name) => (name === 'userData' ? root : assert.fail(`unexpected path ${name}`)) },
       cohereSpeed,
+      unsupportedLanguage: (message) => new Error(message),
       COHERE_LANGUAGES: new Set(['en']),
       cohereAssetsPromises: new Map(),
       awaitJobDownload: async () => path.join(root, 'engine', 'crispasr.exe'),
@@ -5428,6 +5565,7 @@ async function runSegmentedStopAndLanguage() {
         log,
         languages,
         standardPath: () => standardPath,
+        lastRun: () => sandbox.state.lastRun,
       };
     };
     const segmentsLeft = () => fs.readdirSync(root).filter((name) => name.startsWith('segment_'));
@@ -5435,6 +5573,7 @@ async function runSegmentedStopAndLanguage() {
     const auto = make({});
     assert.strictEqual(await auto.run('auto'), path.join(root, 'out.srt'));
     assert.deepStrictEqual(auto.languages, ['auto', 'ja', 'ja'], 'segments 2..N use the detected language');
+    assert.strictEqual(auto.lastRun().model, 'tiny', 'the statistics take the model from here');
     // A first part with almost no dialogue (music, silence) does not decide the language of the rest.
     const quiet = make({ firstCues: 1 });
     await quiet.run('auto');
@@ -7268,6 +7407,7 @@ async function run() {
   await runCancelCohereDuringEngineExtraction();
   await runCohereEngineIsReplaced();
   await runCohereProgressKeepsMoving();
+  await runWhisperTakesOver();
   await runVulkanProbeReadsDeviceList();
   await runJobKeepsInstallExtraction();
   await runNoSpeechWritesNoFile();

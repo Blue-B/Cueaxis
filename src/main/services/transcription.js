@@ -899,9 +899,9 @@ let naturalSegmentation = true;
 let speakerDashes = false;
 // 지금 파일에서 whisper가 처음 감지한 언어(자동 감지 때 원문 자막 파일 이름 video.<lang>.srt에 쓴다). 모르면 null.
 let detectedLanguage = null;
-// The run of the current file for the anonymous usage numbers: the device that really ran it, the audio length and when
-// the engine work began (after any model download). device stays null until an engine starts.
-let lastRun = { device: null, audioSec: 0, startedAt: 0 };
+// The run of the current file for the anonymous usage numbers: the device that really ran it, the audio length, when
+// the engine work began (after any model download) and the speech model. device stays null until an engine starts.
+let lastRun = { device: null, audioSec: 0, startedAt: 0, model: null };
 
 // Enhanced memory/GPU cleanup across files (파일 간 메모리/GPU 정리)
 // 앱이 spawn한 자식 프로세스 PID만 골라 종료한다 (이미지명 /IM 킬은 같은 이름의
@@ -3205,15 +3205,21 @@ async function languageCheckModelPath() {
   return getGgmlModelPath(model);
 }
 
+// Cohere cannot do this file: extractSingleFile goes on with Whisper when it can.
+const unsupportedLanguage = (message) => Object.assign(new Error(message), { unsupportedLanguage: true });
+
+// The installed Whisper model that takes over from Cohere, best first; undefined when there is none. tiny and base are
+// too weak for that, and a model this size is never downloaded without asking.
+const HANDOVER_MODELS = ['large-v3-turbo', 'large-v3', 'large-v2', 'large', 'medium', 'small'];
+async function handoverModel() {
+  const installed = await checkModelStatus();
+  return HANDOVER_MODELS.find((model) => installed[model]);
+}
+
 // hearLanguages(clips) → [{ language, p }] from a Whisper model.
 async function runCohereExtraction(model, filePath, wavPath, language, device, srtOutputOverride, hearLanguages) {
   if (isUserStopped) throw new Error('Stopped by user');
   const lang = String(language || 'auto').toLowerCase();
-  if (lang !== 'auto' && !COHERE_LANGUAGES.has(lang)) {
-    throw new Error(
-      `Cohere Transcribe does not support this language (${lang}). Choose a Whisper model for this file.`
-    );
-  }
   const exePath = await awaitJobDownload(model, cohereAssetsPromises.has(model), () => ensureCohereAssets(model)).catch(
     (error) => {
       throw isUserStopped ? new Error('Stopped by user') : error;
@@ -3325,7 +3331,7 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
     }
     if (isUserStopped) throw new Error('Stopped by user');
     if (onlyOtherLanguages(heard, COHERE_LANGUAGES))
-      throw new Error(
+      throw unsupportedLanguage(
         'Cohere Transcribe does not seem to support the spoken language. Choose a Whisper model for this file, or choose the spoken language if it is a supported one.'
       );
   };
@@ -3430,7 +3436,7 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
     async function runExtraction() {
       console.log(`[START] Processing: ${path.basename(filePath)}`);
       detectedLanguage = null;
-      lastRun = { device: null, audioSec: 0, startedAt: Date.now() };
+      lastRun = { device: null, audioSec: 0, startedAt: Date.now(), model };
       // isUserStopped는 배치 루프(extract-subtitles) 시작에서 한 번만 초기화한다.
       // 여기서 매 파일마다 false로 리셋하면 파일 간 10초 대기 창에 stop을 눌러도
       // 다음 파일이 진행되는 문제(P1-3)가 생긴다.
@@ -4158,6 +4164,22 @@ function isWhisperFallbackEligible(error) {
 
 async function extractSingleFile(filePath, model, language, device, srtOutputOverride = null) {
   extractionsRunning++;
+  try {
+    return await extractWithModel(filePath, model, language, device, srtOutputOverride);
+  } catch (error) {
+    const whisper = error.unsupportedLanguage && (await handoverModel());
+    if (isUserStopped) throw new Error('Stopped by user');
+    if (!whisper) throw error;
+    // The view reads the model from this line (logs.js noteWhisperHandover).
+    sendToRenderer('output-update', `Cohere does not support this language. Continuing with Whisper ${whisper}\n`);
+    return await extractWithModel(filePath, whisper, language, device, srtOutputOverride);
+  } finally {
+    extractionsRunning--;
+  }
+}
+
+// One model on one file, with its own time left and speaker detection.
+async function extractWithModel(filePath, model, language, device, srtOutputOverride) {
   const settings = translator.loadApiKeys();
   extractionTimeLeft = settings.showTimeLeft !== false ? new TimeLeft('transcription') : null;
   whisperCpuRun = null;
@@ -4175,7 +4197,6 @@ async function extractSingleFile(filePath, model, language, device, srtOutputOve
     return srtPath;
   } finally {
     await endSpeakerRun();
-    extractionsRunning--;
     extractionTimeLeft = null;
     whisperCpuRun = null;
   }
@@ -4184,7 +4205,14 @@ async function extractSingleFile(filePath, model, language, device, srtOutputOve
 async function extractSingleFileOnDevices(filePath, model, language, device, srtOutputOverride) {
   await prepareAsciiUserDataDir();
   // Cohere picks GPU or CPU itself (Vulkan build, CPU fallback), like the sync engine.
-  if (isCohereModel(model)) return extractSingleFileOnce(filePath, model, language, device, srtOutputOverride);
+  if (isCohereModel(model)) {
+    const lang = String(language || 'auto').toLowerCase();
+    if (lang !== 'auto' && !COHERE_LANGUAGES.has(lang))
+      throw unsupportedLanguage(
+        `Cohere Transcribe does not support this language (${lang}). Choose a Whisper model for this file.`
+      );
+    return extractSingleFileOnce(filePath, model, language, device, srtOutputOverride);
+  }
   if (!fs.existsSync(getGgmlModelPath(model))) {
     await awaitJobDownload(model, false, () => migrateLegacyModel(model, getGgmlModelPath(model))).catch((error) => {
       throw isUserStopped ? new Error('Stopped by user') : error;

@@ -683,6 +683,26 @@ const LOG_I18N = {
 const COHERE_LANGUAGE_WARNING =
   /^\[Warning\] "(.+)": the spoken language may be one Cohere does not support\. If the subtitles look wrong, choose the spoken language yourself or use a Whisper model for this file\.$/;
 
+// Cohere does not support the language of the file being processed, and an installed Whisper model goes on with it
+// (transcription.js extractSingleFile). The run panel keeps the model and the reason; the toast at the end repeats it.
+const WHISPER_HANDOVER = /^Cohere does not support this language\. Continuing with Whisper (\S+)$/;
+function noteWhisperHandover(model) {
+  const d = I18N[currentUiLang] || I18N.ko;
+  const file = fileQueue[currentProcessingIndex];
+  notice(d.whisperHandover.replace('{model}', _whisperName(model)));
+  if (!file) return;
+  if (file.runInfo) {
+    file.runInfo.handedOverFrom ||= file.runInfo.model;
+    file.runInfo.model = model;
+  }
+  // Whisper starts over: Cohere may have come close to the end of a short file.
+  lastProgress = targetProgress = Math.min(lastProgress, _extractionWarmupProgress);
+  setTimeLeft(null);
+  updateRunKv();
+}
+
+const _whisperName = (model) => `Whisper ${_speechSummary(model)}`;
+
 // The main process writes some status lines in English. Each is shown in the interface language (English stays as it
 // is); a file name or reason after the prefix is kept. ja/zh also have older English rules in LOG_I18N above.
 const LOG_FROM_ENGLISH = [

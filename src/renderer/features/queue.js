@@ -339,6 +339,11 @@ function retryQueueItem(index) {
     if (file.status === 'stopped' || file.status === 'error') {
       // Whether only the languages left are translated, from the saved transcript, is decided when the row is picked
       // up (continueProcessing): a stopped result can still arrive after this click.
+      // A file Whisper took over starts with Cohere again.
+      if (file.runInfo?.handedOverFrom) {
+        file.runInfo.model = file.runInfo.handedOverFrom;
+        file.runInfo.handedOverFrom = null;
+      }
       file.status = 'pending';
       file.progress = 0;
       updateQueueDisplay();
