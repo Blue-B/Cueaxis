@@ -777,6 +777,91 @@ async function testUpdateCheckUsageCount() {
   }
 }
 
+// The results of an install's first day also go out when the app closes: only then, once per close, never without
+// consent or from a trial run, and nothing is lost when the server cannot be reached.
+async function testFirstDayResults() {
+  const { checkForUpdates, sendFirstDayResults } = require('../src/main/ipc/settings');
+  const usageStats = require('../src/main/services/usage-stats');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-first-day-'));
+  const app = { isPackaged: true, getPath: () => dir };
+  const settings = { uiLanguage: 'en', selectedModel: 'small', selectedTranslation: 'local', localModelId: 'mt3-1.8b' };
+  const originalGet = axios.get;
+  const sent = [];
+  let offline = false;
+  let answer;
+  let duringSend = () => {};
+  axios.get = async (url, { signal }) => {
+    if (url.includes('&day=')) assert.ok(signal instanceof AbortSignal, 'closing never waits longer than a set time');
+    if (offline) throw new Error('offline');
+    sent.push(Object.fromEntries(new URL(url).searchParams));
+    duringSend();
+    return {
+      data: answer ?? { tag_name: 'v9.0.0', html_url: 'https://github.com/Blue-B/Cueaxis/releases/tag/v9.0.0' },
+    };
+  };
+  const start = (day) =>
+    checkForUpdates(settings, { endpoint: 'https://worker.test', userDataDir: dir, now: new Date(`${day}T20:00:00Z`) });
+  const close = (as = app, saved = settings) => sendFirstDayResults(as, saved, 'https://worker.test');
+  const ended = () => sent.splice(0);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await close();
+    assert.deepStrictEqual(ended(), [], 'no check at start went through yet: nothing to add to');
+    await start('2026-12-01');
+    const [{ id, day: none }] = ended();
+    assert.strictEqual(none, undefined, 'the check at start names no day');
+
+    usageStats.recordJob(dir, { started: true });
+    usageStats.recordJob(dir, { ok: false, code: 'ENOSPC' });
+    await close({ ...app, isPackaged: false });
+    await close(app, { ...settings, usageStats: false });
+    assert.deepStrictEqual(ended(), [], 'not from source, not with statistics off');
+    offline = true;
+    await close(); // must not throw: the app is quitting
+    offline = false;
+    answer = '<html>Sign in to this Wi-Fi</html>';
+    await close();
+    answer = undefined;
+    ended();
+    duringSend = () => usageStats.recordJob(dir, { ok: false, code: 'EBUSY' });
+    await close();
+    duringSend = () => {};
+    const [first] = ended();
+    delete first.v;
+    assert.deepStrictEqual(first, {
+      lang: 'en',
+      id,
+      day: '2026-12-01',
+      started: '1',
+      te: 'local',
+      ok: '0',
+      sm: 'small',
+      lm: 'mt3-1.8b',
+      cat: 'ENOSPC:1',
+    });
+    await close();
+    const [again] = ended();
+    assert.deepStrictEqual([again.started, again.cat], ['0', 'EBUSY:1'], 'only what was counted while sending is left');
+    await close();
+    assert.strictEqual(ended()[0].cat, undefined);
+
+    await start('2026-12-02');
+    ended();
+    usageStats.recordJob(dir, { ok: true });
+    await close();
+    assert.deepStrictEqual(ended(), [], 'from the second day on only the check at start');
+    // An install made by an older version has no first day.
+    fs.writeFileSync(path.join(dir, 'usage-id.json'), JSON.stringify({ installId: id, lastReportDay: '2026-12-02' }));
+    await close();
+    assert.deepStrictEqual(ended(), []);
+  } finally {
+    console.warn = warn;
+    axios.get = originalGet;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // Settings > About: the check at start is shown without a new request; the button asks GitHub directly (no install
 // id), at most once every 15 s, and a newer version found there is offered like one found at start.
 async function testManualUpdateCheck() {
@@ -1397,6 +1482,7 @@ async function run() {
   await testErrorLogLocation();
   await testAppDataInfo();
   await testUpdateCheckUsageCount();
+  await testFirstDayResults();
   await testManualUpdateCheck();
   await testAutoDownloadToggle();
   testUnreadableSettingsReset();

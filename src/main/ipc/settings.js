@@ -67,7 +67,7 @@ async function fetchFromUpdateWorker(settings, endpoint, userDataDir, now, usage
   if (usage.lastReportDay === day) return null;
   try {
     if (!UUID_PATTERN.test(usage.installId)) {
-      usage = { installId: randomUUID() };
+      usage = { installId: randomUUID(), firstDay: day };
       writeFileAtomic(file, JSON.stringify(usage));
     }
     const query = new URLSearchParams({
@@ -84,6 +84,34 @@ async function fetchFromUpdateWorker(settings, endpoint, userDataDir, now, usage
   } catch (error) {
     console.warn('[Update] Update worker unavailable, asking GitHub:', error.message);
     return null;
+  }
+}
+
+// The check at start carries what happened since the last one, so an install that is opened on one day only never told
+// whether its jobs worked. Until the check of its second day, closing the app sends that too, and the worker adds it to
+// the first day's row. Installs made by 2.6.6 or older have no firstDay.
+async function sendFirstDayResults(app, settings, endpoint = UPDATE_ENDPOINT) {
+  if (usageStats.isTrialRun(app) || settings?.usageStats === false) return;
+  try {
+    const userDataDir = app.getPath('userData');
+    const usage = JSON.parse(fs.readFileSync(path.join(userDataDir, USAGE_ID_FILE), 'utf8'));
+    if (!usage.firstDay || usage.firstDay !== usage.lastReportDay) return;
+    const { fields, commit } = usageStats.collect(userDataDir, settings);
+    delete fields.gpu; // sent at start
+    const query = new URLSearchParams({
+      v: CURRENT_VERSION,
+      lang: settings.uiLanguage || systemUiLanguage(),
+      id: usage.installId,
+      day: usage.firstDay,
+      started: '0', // closed without starting a job, unless fields says otherwise
+      ...fields,
+    });
+    // The app waits for this to quit. axios' own timeout starts again with every byte, so a slow answer could hold it.
+    const response = await axios.get(`${endpoint}/v1/update?${query}`, { signal: AbortSignal.timeout(3000) });
+    if (typeof response.data?.tag_name !== 'string') throw new Error('not the update worker'); // a Wi-Fi sign-in page
+    commit();
+  } catch (error) {
+    console.warn('[Usage] The first day was not reported:', error.message);
   }
 }
 
@@ -380,5 +408,6 @@ module.exports = {
   checkForUpdatesNow,
   rememberUpdateCheck,
   registerSettingsHandlers,
+  sendFirstDayResults,
   systemUiLanguage,
 };

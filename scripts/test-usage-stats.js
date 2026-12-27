@@ -261,7 +261,7 @@ async function run() {
     usage.recordTranslation(dir, { method: 'none', lines: 50, workSec: 5 });
     usage.recordTranslation(dir, { method: 'unknown-engine', lines: 50, workSec: 5 });
     usage.recordTranslation(dir, { method: 'gemini', lines: 0, workSec: 5 });
-    for (const bucket of ['tr-w10', 'tr-w10', 'tl-over', 'tl-w25', 'tr-w5', 'xx-w10', 'tr-w10 ', '../tr-w10', null]) {
+    for (const bucket of ['tr-w10', 'tr-w10', 'tl-early', 'tl-late', 'tr-w5', 'xx-w10', 'tr-w10 ', '../tr-w10', null]) {
       usage.recordEstimate(dir, bucket);
     }
     usage.recordEstimate(null, 'tr-w10'); // no folder: nothing, no throw
@@ -281,7 +281,7 @@ async function run() {
       runs.tl,
       'openai:lt100:0.32,custom:100-500:0.04,local:mt3-30b-iq2.x16:500-2000:1.3,deepl:ge2000:0.05'
     );
-    assert.strictEqual(runs.est, 'tr-w10:2,tl-over:1,tl-w25:1');
+    assert.strictEqual(runs.est, 'tr-w10:2,tl-early:1,tl-late:1');
     assert.strictEqual(runs.lmf, 'mt3-30b-iq2:LOCAL_MODEL_LOAD:2,mt3-7b-q4:LOCAL_MODEL_INTEGRITY:1');
     assert.ok(!/secret|Users|RTX|gguf/.test(JSON.stringify(runs)), 'no path, endpoint or GPU name');
     for (let index = 0; index < 30; index++) tr({ audioSec: 60, workSec: 6 });

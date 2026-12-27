@@ -996,6 +996,65 @@ async function runReportWorkerTests() {
         'no raw IP in the counter'
       );
       await ping(newId(), '203.0.113.30');
+
+      // An install's first day: the ping sent when the app closes is added to that day's row, also after midnight UTC.
+      const first = newId();
+      const send = async (query) => {
+        await worker.fetch(
+          new Request(`https://worker.test/v1/update?v=2.6.7&lang=ko&id=${first}${query}`),
+          env,
+          pingCtx
+        );
+        await Promise.all(pingWaits.splice(0));
+        return db.rows('SELECT * FROM daily_installs WHERE install_id = ? ORDER BY day', first);
+      };
+      const realToday = Date.now;
+      const at = (iso) => (Date.now = () => Date.parse(iso));
+      at('2026-12-28T23:50:00Z');
+      await send('&gpu=nvidia&vram=8&gfam=ada&te=none&ok=0');
+      await send(
+        '&day=2026-12-28&te=local&sm=small&ok=1&started=3&cat=ENOENT:1&dl=sm-ok:1&est=tr-late:1&tr=small:cuda:en:lt5m:0.1'
+      );
+      at('2026-12-29T00:20:00Z');
+      const rows = await send('&day=2026-12-28&te=local&sm=small&ok=2&started=2&cat=ENOENT:2,ENOSPC:1');
+      assert.strictEqual(rows.length, 1, 'closing after midnight is still the first day');
+      const { install_id: _id, ...row } = rows[0];
+      assert.deepStrictEqual(row, {
+        day: '2026-12-28',
+        version: '2.6.7',
+        lang: 'ko',
+        gpu: 'nvidia',
+        vram_gb: 8,
+        speech_model: 'small',
+        translation: 'local',
+        local_model: null,
+        jobs_ok: 3,
+        failures: 'ENOENT:1,ENOENT:2,ENOSPC:1',
+        transcription_runs: 'small:cuda:en:lt5m:0.1',
+        translation_runs: null,
+        estimate_hits: 'tr-late:1',
+        gpu_family: 'ada',
+        local_model_failures: null,
+        downloads: 'sm-ok:1',
+        jobs_started: 5,
+      });
+      // A check at start still counts once a day, and only the day before can be named.
+      await send('&ok=9');
+      const okPerDay = async (query) => Object.fromEntries((await send(query)).map((r) => [r.day, r.jobs_ok]));
+      assert.deepStrictEqual(await okPerDay('&ok=9'), { '2026-12-28': 3, '2026-12-29': 9 });
+      assert.deepStrictEqual(await okPerDay('&day=2026-01-01&ok=1'), { '2026-12-28': 3, '2026-12-29': 10 });
+      Date.now = realToday;
+      const summary = await (
+        await worker.fetch(
+          new Request('https://worker.test/v1/stats?from=2026-12-28&to=2026-12-29', {
+            headers: { authorization: 'Bearer stats' },
+          }),
+          { ...env, STATS_TOKEN: 'stats' },
+          ctx
+        )
+      ).json();
+      assert.deepStrictEqual(summary.jobs.failures, { ENOENT: 3, ENOSPC: 1 }, 'repeated codes are summed');
+      assert.deepStrictEqual(summary.estimates, { 'tr-late': 1 });
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -1488,6 +1547,7 @@ async function runAppUpdaterTests() {
 function loadMainProcess({
   applyUpdate,
   cleanupModels = async () => {},
+  sendFirstDayResults = async () => {},
   platform = 'darwin',
   isPackaged = false,
   yieldToRunningSwap = () => assert.fail('only packaged Windows looks for a running swap'),
@@ -1578,6 +1638,7 @@ function loadMainProcess({
       registerSettingsHandlers() {},
       checkForUpdates() {},
       rememberUpdateCheck() {},
+      sendFirstDayResults,
       systemUiLanguage: () => 'en',
     },
     '../shared/ipc-channels': C,
@@ -1772,6 +1833,18 @@ async function runAppLifecycleTests() {
   main.events['before-quit']({ preventDefault() {} });
   await settle();
   assert.ok(main.calls.includes('quit') && !main.calls.includes('relaunch'), main.calls.join());
+
+  // Quitting waits for the results of an install's first day, whether they get through or not.
+  let failSending;
+  const sending = new Promise((_resolve, reject) => (failSending = reject));
+  main = loadMainProcess({ applyUpdate: async () => false, sendFirstDayResults: () => sending });
+  main.calls.length = 0;
+  main.events['before-quit']({ preventDefault() {} });
+  await settle();
+  assert.deepStrictEqual(main.calls, [], 'still sending');
+  failSending(new Error('offline'));
+  await settle();
+  assert.deepStrictEqual(main.calls, [['applyUpdate', false], 'quit']);
 
   // A launch during the exit clean-up with an update ready: the swap helper is told to start the new version.
   let finishCleanup;

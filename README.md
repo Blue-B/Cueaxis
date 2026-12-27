@@ -93,7 +93,7 @@ Memory sizes are recommendations, not exact use.
 Settings, history, logs and models stay on your PC, in `%APPDATA%\Cueaxis`. Only these leave it:
 
 - **Subtitle text**, if you choose an online translator. It goes straight to that service.
-- **Anonymous usage statistics**, once a day with the update check: app version, interface language, kind of graphics card, models used, number of jobs and errors, speed, and a random install ID. Never file names, folders, sound, subtitles or API keys. They are on by default; turn them off in **Settings → Updates & privacy**.
+- **Anonymous usage statistics**, once a day with the update check, and on the first day also when the app closes: app version, interface language, kind of graphics card, models used, number of jobs and errors, speed, and a random install ID. Never file names, folders, sound, subtitles or API keys. They are on by default; turn them off in **Settings → Updates & privacy**.
 - **An error report**, only when you read it and press **Send to the developer**.
 
 The full list, where each file is, keeping the data next to the app, and uninstalling: [Your data and privacy](docs/PRIVACY.md#english). Data from WhisperSubTranslate, the old name of this app, moves over by itself on the first start.

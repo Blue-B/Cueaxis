@@ -26,9 +26,13 @@ const BASIS = {
 };
 const PHASE_PREFIX = { transcription: 'tr', translation: 'tl' };
 
+// More than 50 % off: early (done sooner than shown) or late. null when both are under a minute: the view only said
+// "less than a minute", and 2 s shown for 0.1 s of work counted as a miss.
 function errorBucket(estimatedMs, tookMs) {
-  const error = Math.abs(tookMs - estimatedMs) / Math.max(1, tookMs);
-  return error <= 0.1 ? 'w10' : error <= 0.25 ? 'w25' : error <= 0.5 ? 'w50' : 'over';
+  if (Math.max(estimatedMs, tookMs) < 60000) return null;
+  const error = Math.abs(tookMs - estimatedMs) / tookMs;
+  if (error > 0.5) return tookMs < estimatedMs ? 'early' : 'late';
+  return error <= 0.1 ? 'w10' : error <= 0.25 ? 'w25' : 'w50';
 }
 
 function duration(ms) {
@@ -133,8 +137,9 @@ class TimeLeft {
     if (!this.first) return null;
     const tookMs = now - this.first.at;
     const percent = Math.round((Math.abs(tookMs - this.first.ms) / Math.max(1, tookMs)) * 100);
+    const bucket = errorBucket(this.first.ms, tookMs);
     return {
-      bucket: `${PHASE_PREFIX[this.phase]}-${errorBucket(this.first.ms, tookMs)}`,
+      bucket: bucket && `${PHASE_PREFIX[this.phase]}-${bucket}`,
       line: `[ETA] ${this.phase} estimated ${duration(this.first.ms)}, took ${duration(tookMs)} (${percent} %)`,
     };
   }
@@ -147,7 +152,7 @@ function recordAccuracy(timeLeft, { userDataDir, statsOn, log }) {
   if (!result) return null;
   console.log(result.line);
   log(`${result.line}\n`);
-  if (statsOn) require('./usage-stats').recordEstimate(userDataDir, result.bucket);
+  if (statsOn && result.bucket) require('./usage-stats').recordEstimate(userDataDir, result.bucket);
   return result;
 }
 

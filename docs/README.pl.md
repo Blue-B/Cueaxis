@@ -98,7 +98,7 @@ Podane ilości pamięci to zalecenia, a nie dokładne zużycie.
 Ustawienia, historia, logi i modele zostają na komputerze, w `%APPDATA%\Cueaxis`. Opuszcza go tylko:
 
 - **Tekst napisów**, jeśli wybierzesz tłumacza online. Trafia prosto do tej usługi.
-- **Anonimowe statystyki użycia**, raz dziennie przy sprawdzaniu aktualizacji: wersja aplikacji, język interfejsu, rodzaj karty graficznej, używane modele, liczba zadań i błędów, szybkość i losowy identyfikator instalacji. Nigdy nazwy plików, foldery, dźwięk, napisy ani klucze API. Są domyślnie włączone; wyłączysz je w **Ustawienia → Aktualizacje i prywatność**.
+- **Anonimowe statystyki użycia**, raz dziennie przy sprawdzaniu aktualizacji, a pierwszego dnia także przy zamykaniu aplikacji: wersja aplikacji, język interfejsu, rodzaj karty graficznej, używane modele, liczba zadań i błędów, szybkość i losowy identyfikator instalacji. Nigdy nazwy plików, foldery, dźwięk, napisy ani klucze API. Są domyślnie włączone; wyłączysz je w **Ustawienia → Aktualizacje i prywatność**.
 - **Zgłoszenie błędu**, tylko gdy je przeczytasz i naciśniesz **Wyślij deweloperowi**.
 
 Pełna lista wysyłanych danych, położenie plików, trzymanie danych razem z aplikacją i odinstalowanie: [Dane i prywatność](PRIVACY.md#polski). Dane z WhisperSubTranslate, czyli poprzedniej nazwy aplikacji, przenoszą się same przy pierwszym uruchomieniu.

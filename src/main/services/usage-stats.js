@@ -3,15 +3,15 @@
 // rounded down to a size step and its architecture family (pascal, volta, turing, ampere, ada, hopper, blackwell,
 // other; from the compute capability), the speech model id, the translation engine (local, deepl, openai, gemini,
 // claude, custom, mymemory, none) and the local model id, how many jobs succeeded since the last ping, and how many
-// failed per friendly error code. Per finished transcription (at most 20 per day, the rest dropped): the speech model
+// failed per friendly error code. Per finished transcription (at most 20 per ping, the rest dropped): the speech model
 // id it ran with, the device that ran it (cuda, vulkan, cpu), the spoken-language setting (a 2-3 letter code or
 // auto), the audio length bucket (under 5, 5-30, 30-90, 90+ minutes) and the work seconds per audio second to 2
 // significant digits. Per finished translation (same cap): the engine kind as above (for local also the local model
 // id and how many groups ran at once), the subtitle line count bucket (under 100, 100-500, 500-2000, 2000+) and the
 // seconds per line to 2 significant digits. Failed jobs with a LOCAL_MODEL_* code, counted per local model id.
 // First-run steps: jobs started, and downloads of a speech model, the NVIDIA pack and a local translation model, each
-// as ok or a short failure code. How often the time estimate was within 10, 25, 50 % or over, per transcription and
-// translation. All of it only as counts and entries in the one daily row.
+// as ok or a short failure code. How often the time estimate was within 10, 25, 50 % or further off (early, late), per
+// transcription and translation. All of it only as counts and entries in the one daily row.
 // Never: file names, paths, subtitle or audio content, video titles, API keys, cloud model names, prompts, exact GPU
 // model names, OS user names, IP addresses or the time of a single job.
 const fs = require('fs');
@@ -31,13 +31,13 @@ const DEVICE = /^(cuda|vulkan|cpu)$/;
 const SPOKEN_LANG = /^([a-z]{2,3}|auto)$/;
 const TR_ENGINE = /^(local|deepl|openai|gemini|claude|custom|mymemory)$/;
 const SPEED = /^\d{1,5}(\.\d{1,5})?$/;
-const ESTIMATE_BUCKET = /^(tr|tl)-(w10|w25|w50|over)$/;
+const ESTIMATE_BUCKET = /^(tr|tl)-(w10|w25|w50|early|late|over)$/; // over: counted by 2.6.6 and older
 const LOCAL_MODEL_CODE = /^LOCAL_MODEL_[A-Z_]{1,12}$/;
 // The shapes of the app's friendly error codes (ENOENT, ERR_NETWORK, NO_DIALOGUE, 429, ...).
 const FAILURE_CODE = /^(E[A-Z]{3,15}|ERR_[A-Z_]{1,18}|[A-Z]{3,10}_[A-Z_]{3,13}|\d{3}|unknown)$/;
 // Download steps: sm speech model, np NVIDIA pack, lm local translation model; then ok or a failure code.
 const DOWNLOAD_KEY = /^(sm|np|lm)-(ok|[A-Za-z0-9_]{1,24})$/;
-const MAX_RUNS = 20; // entries of each kind per day; later ones are dropped
+const MAX_RUNS = 20; // entries of each kind per ping; later ones are dropped
 
 function emptyCounters() {
   return { ok: 0, codes: {}, tr: [], tl: [], est: {}, lmf: {}, started: 0, dl: {} };
@@ -197,12 +197,18 @@ function recordTranslation(dir, { method, model, atOnce = 1, lines, workSec }) {
   addRun(dir, 'tl', [...(engine === 'local' ? [engine, `${model}.x${atOnce}`] : [engine]), linesBucket(lines), speed]);
 }
 
-// How close a time estimate came: tr-/tl- (transcription, translation) and w10, w25, w50 (within that %) or over.
+// How close a time estimate came: tr-/tl- (transcription, translation) and w10, w25, w50 (within that %), early or late.
 function recordEstimate(dir, bucket) {
   if (!ESTIMATE_BUCKET.test(String(bucket))) return;
   updateCounters(dir, (counters) => {
     counters.est[bucket] = (Number(counters.est[bucket]) || 0) + 1;
   });
+}
+
+// Development runs, automated tests and trial builds (WST_NO_TELEMETRY=1) only check for updates: their throwaway
+// profiles would each count as a new user.
+function isTrialRun(app) {
+  return !app.isPackaged || process.env.E2E_SMOKE === '1' || process.env.WST_NO_TELEMETRY === '1';
 }
 
 // userData while statistics are on, else null: nothing is recorded while they are off.
@@ -231,7 +237,18 @@ function gpuClass(vendorId, hasNvidia) {
   return 'none';
 }
 
-// The query fields for the ping, and a commit() that resets the counters once the ping has gone through.
+// What was counted after `sent` was read: a job can start or end while the ping is on its way.
+function countedSince(sent, now) {
+  if (Array.isArray(sent)) return now.slice(sent.length);
+  if (typeof sent === 'number') return Math.max(0, now - sent);
+  return Object.fromEntries(
+    Object.entries(now)
+      .map(([key, value]) => [key, key in sent ? countedSince(sent[key], value) : value])
+      .filter(([, value]) => value !== 0)
+  );
+}
+
+// The query fields for the ping, and a commit() that takes them off the counters once the ping has gone through.
 function collect(dir, settings, vendorId, hasNvidia, vramGB = null, computeCap = 0) {
   const counters = readCounters(dir);
   const codes = Object.entries(counters.codes)
@@ -268,7 +285,11 @@ function collect(dir, settings, vendorId, hasNvidia, vramGB = null, computeCap =
     .join(',');
   if (downloads) fields.dl = downloads;
   if (counters.started) fields.started = String(counters.started);
-  return { fields, commit: () => writeFileAtomic(path.join(dir, COUNTERS_FILE), JSON.stringify(emptyCounters())) };
+  const commit = () => {
+    const left = { ...emptyCounters(), ...countedSince(counters, readCounters(dir)) };
+    writeFileAtomic(path.join(dir, COUNTERS_FILE), JSON.stringify(left));
+  };
+  return { fields, commit };
 }
 
 module.exports = {
@@ -278,6 +299,7 @@ module.exports = {
   recordTranslation,
   recordEstimate,
   statsDir,
+  isTrialRun,
   collect,
   gpuClass,
   gpuFamily,

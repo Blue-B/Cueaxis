@@ -92,7 +92,13 @@ const { registerModelHandlers, cleanupModels } = require('./ipc/models');
 const { registerFileHandlers } = require('./ipc/files');
 const { registerEditorHandlers } = require('./ipc/editor');
 const { registerHistoryHandlers } = require('./ipc/history');
-const { checkForUpdates, rememberUpdateCheck, registerSettingsHandlers, systemUiLanguage } = require('./ipc/settings');
+const {
+  checkForUpdates,
+  rememberUpdateCheck,
+  registerSettingsHandlers,
+  sendFirstDayResults,
+  systemUiLanguage,
+} = require('./ipc/settings');
 const appUpdater = require('./services/app-updater');
 const cudaPack = require('./services/cuda-pack');
 const { cancelExport } = require('./services/subtitle-export');
@@ -358,7 +364,11 @@ app.on('before-quit', (event) => {
   transcription.stop();
   cancelExport();
   transcription.killInstallProcesses(); // archive extraction of a model install, which a job Stop leaves running
-  Promise.allSettled([cleanupModels(), transcription.forceMemoryCleanup('cuda', true)])
+  Promise.allSettled([
+    cleanupModels(),
+    transcription.forceMemoryCleanup('cuda', true),
+    sendFirstDayResults(app, transcription.translator.apiKeys),
+  ])
     // A downloaded update the user did not restart for is swapped in after this normal exit. It is started after the
     // clean-up, so a launch that came in meanwhile is known: the swap helper then starts the new version.
     .then(() => appUpdater.applyUpdate(relaunchAfterQuit))

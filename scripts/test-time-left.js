@@ -123,7 +123,10 @@ function run() {
   };
   assert.strictEqual(bucket(100 * s, 120 * s), 'tl-w25');
   assert.strictEqual(bucket(100 * s, 70 * s), 'tl-w50');
-  assert.strictEqual(bucket(10 * min, 4 * min), 'tl-over');
+  assert.strictEqual(bucket(10 * min, 4 * min), 'tl-early');
+  assert.strictEqual(bucket(2 * min, 5 * min), 'tl-late');
+  assert.strictEqual(bucket(50 * s, 5 * s), null, 'the view said "less than a minute" both times');
+  assert.strictEqual(bucket(50 * s, 5 * min), 'tl-late', 'but not when it took minutes');
   assert.strictEqual(new TimeLeft('translation').finish(0), null, 'no estimate shown: nothing to record');
   // Logged to the activity log; the usage count only with statistics on.
   const counted = [];
@@ -135,14 +138,17 @@ function run() {
   try {
     for (const statsOn of [false, true]) {
       t = new TimeLeft('translation');
-      t.offer(1000, Date.now());
+      t.offer(60 * s, Date.now() - 60 * s);
       recordAccuracy(t, { userDataDir: 'dir', statsOn, log: (line) => logged.push(line) });
     }
+    t = new TimeLeft('translation');
+    t.offer(1000, Date.now()); // over in a moment: logged, not counted
+    recordAccuracy(t, { userDataDir: 'dir', statsOn: true, log: (line) => logged.push(line) });
   } finally {
     console.log = log;
     usageStats.recordEstimate = saved;
   }
-  assert.strictEqual(logged.length, 2);
+  assert.strictEqual(logged.length, 3);
   assert.ok(logged.every((line) => /^\[ETA\] translation estimated .*\n$/.test(line)));
   assert.strictEqual(counted.length, 1);
   assert.strictEqual(counted[0][0], 'dir');

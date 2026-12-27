@@ -4,6 +4,10 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 
 ## [Unreleased]
 
+### Changed
+
+- **Anonymous usage statistics, first day:** the numbers go out with the daily update check at startup, so an install that was opened on one day only never told whether its first try worked. On the first day after installing they are now also sent when the app closes. What is sent is the same as before, with up to 20 transcriptions and 20 translations each time; for the time left it now also says whether an estimate was too long or too short, and estimates under a minute are not counted. Closing waits at most 3 seconds for this, and jobs counted while the numbers are on their way are kept for the next time.
+
 ### Fixed
 
 - **Cohere on “Auto” refused files in languages it supports:** films with much noise or music under the speech could end with “does not seem to support the language spoken here”, although the same file worked once its language was chosen. The file now ends there only when a Whisper model hears an unsupported language too. If none is installed, the base model (148 MB) is downloaded the first time a file is in doubt. Otherwise it is transcribed, with a line in the Activity log when the result looks doubtful.

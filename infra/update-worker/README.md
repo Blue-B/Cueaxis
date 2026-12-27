@@ -1,6 +1,6 @@
 # Update worker
 
-A Cloudflare Worker with a D1 database. The app calls it at most once per day at startup, instead of the GitHub API:
+A Cloudflare Worker with a D1 database. The app calls it at most once per day at startup, instead of the GitHub API (and on an install's first day also when it closes):
 
 - `GET /v1/update?v=<version>&lang=<ui-lang>&id=<install-id>` stores one row per install per UTC day (`install_id, day, version, lang`) and returns the latest release's `tag_name`, `name`, `html_url` and the Windows zip and `.sha256` assets. The GitHub answer is cached for 10 minutes. The request IP is never stored raw (see the per-IP ping limit below). Requests with an invalid or missing id are answered without a row. When the release cannot be fetched the answer is 502 and no row is stored: the app keeps its counters and pings again at a later start.
   The optional usage fields (`gpu`, `vram`, `sm`, `te`, `lm`, `ok`, `cat`) are validated against fixed patterns and stored as NULL when absent or not matching; `vram` is kept for NVIDIA only. See `migrations/0006_minimal_usage.sql` for what each means and what is never stored. Older 2.6.0 test builds also send `os` and `arch`; they are ignored.
@@ -11,7 +11,8 @@ A Cloudflare Worker with a D1 database. The app calls it at most once per day at
   - `lmf` → `local_model_failures`: up to 8 `model:code:count` entries: failed jobs with a `LOCAL_MODEL_*` code per local model id (the daily `failures` cannot be joined with a model).
   - `dl` → `downloads`: up to 12 `step-result:count` entries, first-run downloads: step `sm` (speech model), `np` (NVIDIA pack) or `lm` (local translation model), result `ok` or a short failure code (`ENOSPC`, `404`, `PACK_NETWORK`, ...).
   - `started` → `jobs_started`: jobs started since the previous ping; minus `ok` and the failures, the jobs that were stopped or left.
-  - `est` → `estimate_hits`: `bucket:count,...` with bucket `(tr|tl)-(w10|w25|w50|over)`, how close the app's time estimates came.
+  - `est` → `estimate_hits`: `bucket:count,...` with bucket `(tr|tl)-(w10|w25|w50|early|late)`, how close the app's time estimates came: within that %, or more than 50 % off because the work was done earlier or later than said (2.6.6 and older: `over` for both). From 2.6.7 estimates under a minute are not counted.
+  - `day`: only in the pings an install sends from 2.6.7 on when the app closes on its first day, with that day (UTC). Such a ping is added to the row of that day (also just after midnight; a day older than yesterday counts as today): counts are summed, lists are appended (a key can then appear twice, `/v1/stats` sums them) and the other fields take the newer value. `started=0` there means the app was closed without starting a job. Without `day` only the first ping of a day is stored.
     Example: `/v1/update?v=2.6.5&lang=ko&id=<uuid>&gpu=nvidia&vram=8&gfam=ada&sm=large-v3-turbo&te=local&ok=1&tr=large-v3-turbo:cuda:ja:5-30m:0.064&tl=local:mt3-30b-iq2:100-500:0.36&est=tr-w25:1&lmf=mt3-30b-iq2:LOCAL_MODEL_LOAD:1&dl=sm-ok:1,lm-ENOSPC:1&started=2` (the app URL-encodes `:` and `,`). Pings without these fields, from older versions, are stored as before with NULL there.
 - `GET /v1/stats?from=YYYY-MM-DD&to=YYYY-MM-DD` with `Authorization: Bearer <STATS_TOKEN>` returns active installs per day and in the range, versions, and per install (its latest day in the range) the interface language, graphics card (`nvidia-6` = NVIDIA with a 6 GB step, `nvidia-blackwell-16` with its family), translation engine, speech model and local translation model, plus succeeded jobs and failures per code, and over all rows in the range `transcriptionRuns` (per `model:device:lang:length` the number of runs and the median work seconds per audio second), `translationRuns` (per `engine:lines`, `local:<model>:lines` for local, runs and median seconds per line) `estimates` (summed counts per bucket) `localModelFailures` (per `model:code`), `downloads` (per `step-result`) and `jobs.started` (default: the last 30 days).
 
@@ -42,6 +43,8 @@ npx wrangler deploy                         # prints https://wst-update.<subdoma
 ```
 
 Apply the migrations before `wrangler deploy`: the new code writes columns and tables they add, and a failed ping insert is not visible.
+
+Deploy the worker before releasing an app that sends something new. An older worker ignores `day` and keeps only the first ping of a day, while the app takes the sent numbers off its counters; and it stores the whole `est` as NULL when it holds `early` or `late`.
 
 `UPDATE_ENDPOINT` in `src/main/ipc/settings.js` must match the deployed URL (no trailing slash).
 

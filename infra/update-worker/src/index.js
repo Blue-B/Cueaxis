@@ -37,12 +37,41 @@ const RUN_LISTS = {
     `(local:${MODEL_ID}|deepl|openai|gemini|claude|custom|mymemory):(lt100|100-500|500-2000|ge2000):${SPEED}`,
     20
   ),
-  est: list('(tr|tl)-(w10|w25|w50|over):\\d{1,6}', 8),
+  est: list('(tr|tl)-(w10|w25|w50|early|late|over):\\d{1,6}', 12), // over: 2.6.6 and older
 };
 // Failed jobs with a LOCAL_MODEL_* code per local model: model:code:count.
 const LOCAL_MODEL_FAILURES = list(`${MODEL_ID}:LOCAL_MODEL_[A-Z_]{1,12}:\\d{1,6}`, 8);
 // First-run downloads (sm speech model, np NVIDIA pack, lm local translation model): step-ok or step-CODE : count.
 const DOWNLOADS = list('(sm|np|lm)-(ok|[A-Za-z0-9_]{1,24}):\\d{1,6}', 12);
+
+// The usage columns of daily_installs in the order usageFields() returns them, each with what a second ping of the same
+// day does: replace the value, add the number, or append to the "key:count,..." list (readers sum repeated keys).
+const replace = (column) => `${column} = COALESCE(excluded.${column}, ${column})`;
+const add = (column) => `${column} = COALESCE(${column} + excluded.${column}, ${column}, excluded.${column})`;
+const append = (column) =>
+  `${column} = COALESCE(${column} || ',' || excluded.${column}, ${column}, excluded.${column})`;
+const COLUMNS = {
+  version: replace,
+  lang: replace,
+  gpu: replace,
+  vram_gb: replace,
+  speech_model: replace,
+  translation: replace,
+  local_model: replace,
+  jobs_ok: add,
+  failures: append,
+  transcription_runs: append,
+  translation_runs: append,
+  estimate_hits: append,
+  gpu_family: replace,
+  local_model_failures: append,
+  downloads: append,
+  jobs_started: add,
+};
+const INSERT_PING = `INSERT INTO daily_installs (install_id, day, ${Object.keys(COLUMNS).join(', ')}) VALUES (?, ?${', ?'.repeat(Object.keys(COLUMNS).length)}) ON CONFLICT (install_id, day) DO`;
+const MERGE = `UPDATE SET ${Object.entries(COLUMNS)
+  .map(([column, merge]) => merge(column))
+  .join(', ')}`;
 
 function usageFields(params) {
   const field = (key) => (USAGE[key].test(params[key] || '') ? params[key] : null);
@@ -173,16 +202,18 @@ async function handleUpdate(request, url, env, ctx) {
     release = await latestRelease(env);
   } catch (_error) {
     // The app then asks the GitHub API itself. The ping is not stored: the app keeps its counters and pings again at a
-    // later start, and that ping (INSERT OR IGNORE keeps the first row of the day) must carry them all.
+    // later start, and that ping (the first row of the day is kept) must carry them all.
     return json({ error: 'release unavailable' }, 502);
   }
   const params = Object.fromEntries(url.searchParams);
   const valid = UUID.test(params.id || '') && Object.entries(FIELD).every(([key, re]) => re.test(params[key] || ''));
-  const day = new Date().toISOString().slice(0, 10);
-  if (valid && (await pingAllowed(request, env, day))) {
-    const insert = env.DB.prepare(
-      'INSERT OR IGNORE INTO daily_installs (install_id, day, version, lang, gpu, vram_gb, speech_model, translation, local_model, jobs_ok, failures, transcription_runs, translation_runs, estimate_hits, gpu_family, local_model_failures, downloads, jobs_started) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )
+  const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const today = isoDay(Date.now());
+  if (valid && (await pingAllowed(request, env, today))) {
+    // With `day` (sent when the app closes on an install's first day) the ping is added to that day's row, also when
+    // it is past midnight UTC by then. Without it only the first ping of a day counts.
+    const day = params.day === isoDay(Date.now() - 86400000) ? params.day : today;
+    const insert = env.DB.prepare(`${INSERT_PING} ${params.day ? MERGE : 'NOTHING'}`)
       .bind(params.id, day, params.v, params.lang, ...usageFields(params))
       .run();
     ctx.waitUntil(insert.catch(() => {}));

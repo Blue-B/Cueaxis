@@ -29,16 +29,16 @@ API keys use OS-level safe storage where available, and the config must never be
 
 ### Privacy: anonymous usage statistics
 
-With **Send anonymous usage statistics** on (the default), the first successful update check each UTC day sends these fields to the project's update server, the same list the settings screen shows:
+With **Send anonymous usage statistics** on (the default), the first successful update check each UTC day sends these fields to the project's update server, the same list the settings screen shows. On the first day after installing, the app also sends them when it closes, so that problems of a first try can be seen:
 
 - the app version, the UI language and the install ID: a random number made on this PC, not tied to your name, account or hardware
 - the graphics card class (NVIDIA, AMD, Intel, none); for NVIDIA its memory rounded down to a step (such as 6 or 8 GB) and its generation (such as Ada for the 40 series, Blackwell for the 50 series)
 - the speech model in use, the translation method (local, DeepL, OpenAI, Gemini, Claude, custom, MyMemory, none) and the local translation model
 - since the last check: jobs started, jobs that succeeded, failures per short error code, and for a local translation model that failed to load, which model it was
 - first-use steps: downloads of a speech model, the NVIDIA acceleration pack and a local translation model, each as succeeded or a short failure code
-- for each transcription (up to 20 a day): the model it used, the device (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range and the seconds it took per second of audio
-- for each translation (up to 20 a day): the translation method (for local translation also its model and how many groups ran at once), the subtitle line count range and the seconds per line
-- how often the time estimate was within 10, 25 or 50 % or further off
+- for each transcription (up to 20 each time): the model it used, the device (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range and the seconds it took per second of audio
+- for each translation (up to 20 each time): the translation method (for local translation also its model and how many groups ran at once), the subtitle line count range and the seconds per line
+- how often the time estimate was within 10, 25 or 50 % or further off, too long or too short
 
 Never sent: file names, folder paths, audio or subtitle content, API keys, prompts, cloud model names, the exact graphics card model, or your IP address as such. The server sees the address only to limit how often one network can send, keeps just a keyed hash of it for that, and deletes it after two days.
 
@@ -81,16 +81,16 @@ API 키는 사용 가능한 경우 OS 보안 저장소를 이용합니다. 설�
 
 ### 개인정보: 익명 사용 통계
 
-**익명 사용 통계 보내기**가 켜져 있으면(기본값) UTC 기준 하루 첫 성공한 업데이트 확인 때 다음 항목을 프로젝트 업데이트 서버로 보냅니다. 설정 화면에 나오는 목록과 같습니다.
+**익명 사용 통계 보내기**가 켜져 있으면(기본값) UTC 기준 하루 첫 성공한 업데이트 확인 때 다음 항목을 프로젝트 업데이트 서버로 보냅니다. 설정 화면에 나오는 목록과 같습니다. 설치한 첫날에는 처음 써 보다가 생긴 문제를 알 수 있도록 앱을 닫을 때도 보냅니다.
 
 - 앱 버전, 화면 언어, 설치 ID: 이 PC에서 만든 무작위 번호로, 이름, 계정, 하드웨어와 연결되지 않습니다
 - 그래픽카드 종류(NVIDIA, AMD, Intel, 없음), NVIDIA라면 단계로 내림한 그래픽 메모리(예: 6GB, 8GB)와 세대(예: 40 계열은 Ada, 50 계열은 Blackwell)
 - 쓰는 음성 인식 모델, 번역 방식(이 PC, DeepL, OpenAI, Gemini, Claude, 직접 추가, MyMemory, 안 씀)과 이 PC 번역 모델
 - 지난번 이후: 시작한 작업 수, 성공한 작업 수, 짧은 오류 코드별 실패 횟수, 이 PC 번역 모델을 불러오지 못했다면 어느 모델이었는지
 - 처음 쓸 때의 단계: 음성 인식 모델, NVIDIA 가속 부품, 이 PC 번역 모델 내려받기마다 성공 또는 짧은 실패 코드
-- 음성 인식 작업마다(하루 최대 20개): 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간, 오디오 1초를 처리하는 데 걸린 초
-- 번역 작업마다(하루 최대 20개): 번역 방식(이 PC 번역이면 그 모델과 동시에 번역한 묶음 수도), 자막 줄 수 구간, 한 줄에 걸린 초
-- 예상 시간이 실제와 10%, 25%, 50% 안으로 맞았는지 또는 더 벗어났는지의 횟수
+- 음성 인식 작업마다(보낼 때마다 최대 20개): 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간, 오디오 1초를 처리하는 데 걸린 초
+- 번역 작업마다(보낼 때마다 최대 20개): 번역 방식(이 PC 번역이면 그 모델과 동시에 번역한 묶음 수도), 자막 줄 수 구간, 한 줄에 걸린 초
+- 예상 시간이 실제와 10%, 25%, 50% 안으로 맞았는지 또는 더 길거나 짧게 벗어났는지의 횟수
 
 보내지 않는 것: 파일 이름, 폴더 경로, 오디오와 자막 내용, API 키, 프롬프트, 클라우드 모델 이름, 정확한 그래픽카드 모델, IP 주소 자체. 서버는 한 네트워크가 너무 자주 보내지 않도록 제한할 때만 주소를 보고, 그 용도로 키를 넣은 해시만 남겼다가 이틀 뒤 지웁니다.
 
@@ -133,16 +133,16 @@ API キーは利用可能な場合に OS のセキュア保存を使います。
 
 ### プライバシー: 匿名利用統計
 
-**匿名の利用統計を送信**がオン(既定)の場合、UTC 基準で毎日最初に成功した更新確認で、次の項目をプロジェクトの更新サーバーに送ります。設定画面に表示される一覧と同じです。
+**匿名の利用統計を送信**がオン(既定)の場合、UTC 基準で毎日最初に成功した更新確認で、次の項目をプロジェクトの更新サーバーに送ります。設定画面に表示される一覧と同じです。インストールした初日は、初めて使ったときの問題が分かるように、アプリを閉じるときにも送ります。
 
 - アプリのバージョン、表示言語、インストール ID: この PC で作ったランダムな番号で、名前、アカウント、ハードウェアとは結び付きません
 - グラフィックカードの種類(NVIDIA、AMD、Intel、なし)、NVIDIA なら段階で切り捨てたグラフィックメモリ(例: 6GB、8GB)と世代(例: 40 シリーズは Ada、50 シリーズは Blackwell)
 - 使用中の音声認識モデル、翻訳方式(ローカル、DeepL、OpenAI、Gemini、Claude、追加、MyMemory、なし)とローカル翻訳モデル
 - 前回から: 始めた作業の数、成功した作業の数、短いエラーコードごとの失敗回数、ローカル翻訳モデルの読み込みに失敗したときはどのモデルか
 - 最初に使うときの段階: 音声認識モデル、NVIDIA高速化パーツ、ローカル翻訳モデルのダウンロードごとに成功または短い失敗コード
-- 音声認識の作業ごと(1日最大20件): 使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分、音声1秒あたりの処理秒数
-- 翻訳の作業ごと(1日最大20件): 翻訳方式(ローカル翻訳ならそのモデルと同時に翻訳したグループ数も)、字幕の行数の区分、1行あたりの秒数
-- 予想時間が実際と 10%、25%、50% 以内に収まったか、それ以上ずれたかの回数
+- 音声認識の作業ごと(1回の送信で最大20件): 使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分、音声1秒あたりの処理秒数
+- 翻訳の作業ごと(1回の送信で最大20件): 翻訳方式(ローカル翻訳ならそのモデルと同時に翻訳したグループ数も)、字幕の行数の区分、1行あたりの秒数
+- 予想時間が実際と 10%、25%、50% 以内に収まったか、それ以上に長すぎたか短すぎたかの回数
 
 送らないもの: ファイル名、フォルダーのパス、音声と字幕の内容、API キー、プロンプト、クラウドモデル名、正確なグラフィックカードのモデル、IP アドレスそのもの。サーバーは 1 つのネットワークからの送信回数を制限するときだけアドレスを見て、そのためにキー付きハッシュだけを残し、2日後に削除します。
 
@@ -185,16 +185,16 @@ API 密钥在可用时使用操作系统安全存储。请勿将配置文件提�
 
 ### 隐私：匿名使用统计
 
-**发送匿名使用统计**开启时(默认)，每天(UTC)首次成功的更新检查会向项目更新服务器发送以下内容，与设置界面中显示的列表相同：
+**发送匿名使用统计**开启时(默认)，每天(UTC)首次成功的更新检查会向项目更新服务器发送以下内容，与设置界面中显示的列表相同。安装后的第一天，为了了解初次使用时遇到的问题，关闭应用时也会发送：
 
 - 应用版本、界面语言和安装 ID：在本机生成的随机编号，与你的姓名、账户或硬件无关
 - 显卡类别(NVIDIA、AMD、Intel、无)；NVIDIA 显卡还有按档位向下取整的显存(例如 6GB、8GB)和代际(如 40 系列为 Ada，50 系列为 Blackwell)
 - 使用的语音识别模型、翻译方式(本地、DeepL、OpenAI、Gemini、Claude、自定义、MyMemory、不翻译)和本地翻译模型
 - 自上次以来：开始的任务数、成功的任务数、各短错误代码的失败次数，以及本地翻译模型加载失败时是哪个模型
 - 首次使用的步骤：语音识别模型、NVIDIA 加速组件、本地翻译模型每次下载的成功或短失败代码
-- 每次语音识别(每天最多 20 次)：所用模型、运行设备(CUDA、Vulkan、CPU)、所说语言设置、音频时长档位，以及每秒音频所用的秒数
-- 每次翻译(每天最多 20 次)：翻译方式(本地翻译时还有所用模型和同时翻译的组数)、字幕行数档位，以及每行所用的秒数
-- 预计时间与实际相差在 10%、25%、50% 以内或更多的次数
+- 每次语音识别(每次发送最多 20 次)：所用模型、运行设备(CUDA、Vulkan、CPU)、所说语言设置、音频时长档位，以及每秒音频所用的秒数
+- 每次翻译(每次发送最多 20 次)：翻译方式(本地翻译时还有所用模型和同时翻译的组数)、字幕行数档位，以及每行所用的秒数
+- 预计时间与实际相差在 10%、25%、50% 以内，或偏长、偏短更多的次数
 
 从不发送：文件名、文件夹路径、音频和字幕内容、API 密钥、提示词、云端模型名称、具体显卡型号，以及 IP 地址本身。服务器只在限制同一网络的发送次数时看到地址，为此只保存带密钥的哈希，两天后删除。
 
@@ -237,16 +237,16 @@ Klucze API korzystają z bezpiecznego magazynu systemu, gdy jest dostępny. Nie 
 
 ### Prywatność: anonimowe statystyki użycia
 
-Przy włączonym **Wysyłaj anonimowe statystyki użycia** (domyślnie) pierwsze udane sprawdzenie aktualizacji każdego dnia UTC wysyła na serwer aktualizacji projektu te pola, tę samą listę, którą pokazuje ekran ustawień:
+Przy włączonym **Wysyłaj anonimowe statystyki użycia** (domyślnie) pierwsze udane sprawdzenie aktualizacji każdego dnia UTC wysyła na serwer aktualizacji projektu te pola, tę samą listę, którą pokazuje ekran ustawień. Pierwszego dnia po instalacji aplikacja wysyła je także przy zamykaniu, aby było widać problemy pierwszej próby:
 
 - wersję aplikacji, język interfejsu i identyfikator instalacji: losową liczbę utworzoną na tym komputerze, niezwiązaną z nazwiskiem, kontem ani sprzętem
 - rodzaj karty graficznej (NVIDIA, AMD, Intel, brak); dla NVIDIA pamięć zaokrągloną w dół do progu (np. 6 lub 8 GB) i generację (np. Ada dla serii 40, Blackwell dla serii 50)
 - używany model rozpoznawania mowy, sposób tłumaczenia (lokalny, DeepL, OpenAI, Gemini, Claude, własny, MyMemory, brak) i lokalny model tłumaczenia
 - od ostatniego sprawdzenia: rozpoczęte zadania, udane zadania, niepowodzenia według krótkiego kodu błędu, a gdy nie udało się wczytać lokalnego modelu tłumaczenia, który to model
 - kroki pierwszego użycia: pobrania modelu rozpoznawania mowy, pakietu przyspieszenia NVIDIA i lokalnego modelu tłumaczenia, każde jako udane lub krótki kod błędu
-- dla każdej transkrypcji (do 20 dziennie): użyty model, urządzenie (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku i liczbę sekund pracy na sekundę dźwięku
-- dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model i liczbę grup tłumaczonych naraz), przedział liczby linii napisów i liczbę sekund na linię
-- jak często szacowany czas mieścił się w 10, 25 lub 50 % albo odbiegał bardziej
+- dla każdej transkrypcji (do 20 przy każdym wysłaniu): użyty model, urządzenie (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku i liczbę sekund pracy na sekundę dźwięku
+- dla każdego tłumaczenia (do 20 przy każdym wysłaniu): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model i liczbę grup tłumaczonych naraz), przedział liczby linii napisów i liczbę sekund na linię
+- jak często szacowany czas mieścił się w 10, 25 lub 50 % albo odbiegał bardziej (za długi lub za krótki)
 
 Nigdy nie są wysyłane: nazwy plików, ścieżki folderów, treść dźwięku i napisów, klucze API, podpowiedzi, nazwy modeli w chmurze, dokładny model karty graficznej ani sam adres IP. Serwer widzi adres tylko po to, by ograniczyć, jak często jedna sieć może wysyłać, przechowuje w tym celu jedynie jego skrót z kluczem i usuwa go po dwóch dniach.
 

@@ -369,7 +369,7 @@ const I18N = {
     autoUpdateDesc:
       '새 버전이 나오면 앱을 쓰지 않는 동안 받아 두었다가, 다음에 앱을 켤 때 바꿔요. 설정과 모델은 그대로예요. 앱이 Program Files처럼 고칠 수 없는 폴더에 있거나 이 설정을 끄면 새 버전 알림만 보여요.',
     usageStatsLabel: '익명 사용 통계 보내기',
-    usageStatsLead: '하루 한 번, 앱을 시작할 때 업데이트 확인과 함께 아래 항목만 보내요.',
+    usageStatsLead: '하루 한 번 업데이트를 확인할 때, 그리고 처음 쓰는 날에는 앱을 닫을 때도 아래 항목만 보내요.',
     usageStatsSentApp: '앱 버전, 화면 언어',
     usageStatsSentId: '이 설치에만 쓰는 무작위 ID',
     usageStatsSentGpu: '그래픽카드 종류(NVIDIA, AMD, Intel, 없음)와 NVIDIA라면 그래픽 메모리 크기 구간(6GB, 8GB 같은)',
@@ -382,10 +382,11 @@ const I18N = {
     usageStatsSentSteps:
       '처음 쓸 때의 단계별 횟수: 시작한 작업 수, 음성 인식 모델, NVIDIA 가속 부품, 이 PC 번역 모델 내려받기의 성공과 실패 이유의 짧은 코드',
     usageStatsSentTranscriptions:
-      '음성 인식 작업마다(하루 최대 20개): 실제로 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간(5분 미만, 5~30분, 30~90분, 90분 이상), 오디오 1초를 처리하는 데 걸린 초',
+      '음성 인식 작업마다(보낼 때마다 최대 20개): 실제로 쓴 모델, 처리한 장치(CUDA, Vulkan, CPU), 말하는 언어 설정, 오디오 길이 구간(5분 미만, 5~30분, 30~90분, 90분 이상), 오디오 1초를 처리하는 데 걸린 초',
     usageStatsSentTranslations:
-      '번역 작업마다(하루 최대 20개): 번역 방식(이 PC 번역이면 그 모델과 동시에 번역한 묶음 수도), 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초',
-    usageStatsSentEstimates: '예상 시간이 실제와 얼마나 맞았는지(10%, 25%, 50% 안, 그 밖) 음성 인식과 번역별 횟수',
+      '번역 작업마다(보낼 때마다 최대 20개): 번역 방식(이 PC 번역이면 그 모델과 동시에 번역한 묶음 수도), 자막 줄 수 구간(100줄 미만, 100~500, 500~2000, 2000 이상), 한 줄에 걸린 초',
+    usageStatsSentEstimates:
+      '예상 시간이 실제와 얼마나 맞았는지(10%, 25%, 50% 안, 더 길거나 짧게 빗나감) 음성 인식과 번역별 횟수',
     usageStatsNever: '보내지 않는 것: 파일 이름, 경로, 자막, API 키, 클라우드 모델 이름, 프롬프트.',
     usageStatsIpOff:
       'IP 주소는 저장하지 않고, 남용을 막는 데 쓰는 되돌릴 수 없는 값만 이틀 동안 보관해요. 꺼도 업데이트 확인은 그대로 돼요. 그때는 통계 서버를 거치지 않고 GitHub에 직접 물어봐요.',
@@ -1344,7 +1345,8 @@ const I18N = {
     autoUpdateDesc:
       'When a new version comes out, it is downloaded while you are not using the app and swapped in the next time you start it. Settings and models stay. If the app is in a folder it cannot change, such as Program Files, or this is off, you only see a notice.',
     usageStatsLabel: 'Send anonymous usage statistics',
-    usageStatsLead: 'Once a day at startup, the update check sends only the following.',
+    usageStatsLead:
+      'Only the following is sent: once a day with the update check at startup, and on the first day also when the app closes.',
     usageStatsSentApp: 'App version and UI language',
     usageStatsSentId: 'A random ID used only for this install',
     usageStatsSentGpu:
@@ -1358,11 +1360,11 @@ const I18N = {
     usageStatsSentSteps:
       'First-use steps, as counts: jobs started, and downloads of a speech model, the NVIDIA acceleration pack and a local translation model, each as succeeded or a short failure code',
     usageStatsSentTranscriptions:
-      'For each transcription (up to 20 a day): the model it really used, the device that ran it (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range (under 5 min, 5-30, 30-90, 90+) and the seconds it took per second of audio',
+      'For each transcription (up to 20 each time): the model it really used, the device that ran it (CUDA, Vulkan, CPU), the spoken-language setting, the audio length range (under 5 min, 5-30, 30-90, 90+) and the seconds it took per second of audio',
     usageStatsSentTranslations:
-      'For each translation (up to 20 a day): the translation method (for local translation also its model and how many groups ran at once), the subtitle line count range (under 100, 100-500, 500-2000, 2000+) and the seconds it took per line',
+      'For each translation (up to 20 each time): the translation method (for local translation also its model and how many groups ran at once), the subtitle line count range (under 100, 100-500, 500-2000, 2000+) and the seconds it took per line',
     usageStatsSentEstimates:
-      'How often the time estimate was within 10%, 25%, 50% or further off, for transcription and translation',
+      'How often the time estimate was within 10%, 25%, 50% or further off (too long or too short), for transcription and translation',
     usageStatsNever: 'Never sent: file names, paths, subtitles, API keys, cloud model names or prompts.',
     usageStatsIpOff:
       'IP addresses are not stored: only a value that cannot be turned back into the address is kept for two days, to prevent abuse. Turning this off does not stop update checks: the app then asks GitHub directly instead of the stats server.',
@@ -2332,7 +2334,8 @@ const I18N = {
     autoUpdateDesc:
       '新しいバージョンが出ると、アプリを使っていない間にダウンロードし、次にアプリを起動したときに入れ替えます。設定とモデルはそのままです。アプリが Program Files のように変更できないフォルダーにある場合や、この設定がオフの場合は通知だけを表示します。',
     usageStatsLabel: '匿名の利用統計を送信',
-    usageStatsLead: '1日1回、起動時のアップデート確認で次のものだけを送ります。',
+    usageStatsLead:
+      '1日1回の起動時のアップデート確認と、初めて使う日はアプリを閉じるときにも、次のものだけを送ります。',
     usageStatsSentApp: 'アプリのバージョン、表示言語',
     usageStatsSentId: 'このインストール専用のランダムな ID',
     usageStatsSentGpu:
@@ -2346,11 +2349,11 @@ const I18N = {
     usageStatsSentSteps:
       '最初に使うときの段階ごとの回数: 始めた作業の数と、音声認識モデル、NVIDIA高速化パーツ、ローカル翻訳モデルのダウンロードの成功と失敗理由の短いコード',
     usageStatsSentTranscriptions:
-      '音声認識の作業ごと(1日最大20件): 実際に使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分(5分未満、5~30分、30~90分、90分以上)、音声1秒あたりの処理秒数',
+      '音声認識の作業ごと(1回の送信で最大20件): 実際に使ったモデル、処理した装置(CUDA、Vulkan、CPU)、話す言語の設定、音声の長さの区分(5分未満、5~30分、30~90分、90分以上)、音声1秒あたりの処理秒数',
     usageStatsSentTranslations:
-      '翻訳の作業ごと(1日最大20件): 翻訳方式(ローカル翻訳ならそのモデルと同時に翻訳したグループ数も)、字幕の行数の区分(100行未満、100~500、500~2000、2000以上)、1行あたりの秒数',
+      '翻訳の作業ごと(1回の送信で最大20件): 翻訳方式(ローカル翻訳ならそのモデルと同時に翻訳したグループ数も)、字幕の行数の区分(100行未満、100~500、500~2000、2000以上)、1行あたりの秒数',
     usageStatsSentEstimates:
-      '予想時間が実際とどれだけ合ったか(10%、25%、50% 以内、それ以上)の、音声認識と翻訳ごとの回数',
+      '予想時間が実際とどれだけ合ったか(10%、25%、50% 以内、それ以上に長いか短いか)の、音声認識と翻訳ごとの回数',
     usageStatsNever: '送らないもの: ファイル名、パス、字幕、API キー、クラウドモデル名、プロンプト。',
     usageStatsIpOff:
       'IP アドレスは保存せず、不正利用を防ぐための元に戻せない値だけを2日間保管します。オフにしてもアップデートの確認は続きます。その場合は統計サーバーを通さず GitHub に直接問い合わせます。',
@@ -3293,7 +3296,7 @@ const I18N = {
     autoUpdateDesc:
       '有新版本时，会在你不用应用时下载，并在下次启动应用时替换。设置和模型保持不变。如果应用位于 Program Files 等无法修改的文件夹，或关闭此项，只会显示新版本通知。',
     usageStatsLabel: '发送匿名使用统计',
-    usageStatsLead: '每天一次，启动时的更新检查只会发送以下内容。',
+    usageStatsLead: '每天一次随启动时的更新检查发送，首次使用当天关闭应用时也会发送，且只发送以下内容。',
     usageStatsSentApp: '应用版本、界面语言',
     usageStatsSentId: '仅用于本次安装的随机 ID',
     usageStatsSentGpu: '显卡类别(NVIDIA、AMD、Intel、无)，NVIDIA 显卡还包括显存容量档位(如 6GB、8GB)',
@@ -3304,10 +3307,10 @@ const I18N = {
     usageStatsSentSteps:
       '首次使用各步骤的次数：开始的任务数，以及语音识别模型、NVIDIA 加速组件、本地翻译模型下载的成功次数和失败原因短代码',
     usageStatsSentTranscriptions:
-      '每次语音识别(每天最多 20 次)：实际使用的模型、运行的设备(CUDA、Vulkan、CPU)、所说语言设置、音频时长档位(5 分钟以下、5-30、30-90、90 以上)，以及每秒音频所用的秒数',
+      '每次语音识别(每次发送最多 20 次)：实际使用的模型、运行的设备(CUDA、Vulkan、CPU)、所说语言设置、音频时长档位(5 分钟以下、5-30、30-90、90 以上)，以及每秒音频所用的秒数',
     usageStatsSentTranslations:
-      '每次翻译(每天最多 20 次)：翻译方式(本地翻译时还有所用模型和同时翻译的组数)、字幕行数档位(100 行以下、100-500、500-2000、2000 以上)，以及每行所用的秒数',
-    usageStatsSentEstimates: '预计时间与实际相符的程度(10%、25%、50% 以内或更多)，按语音识别和翻译分别计数',
+      '每次翻译(每次发送最多 20 次)：翻译方式(本地翻译时还有所用模型和同时翻译的组数)、字幕行数档位(100 行以下、100-500、500-2000、2000 以上)，以及每行所用的秒数',
+    usageStatsSentEstimates: '预计时间与实际相符的程度(10%、25%、50% 以内，或偏长、偏短更多)，按语音识别和翻译分别计数',
     usageStatsNever: '从不发送：文件名、路径、字幕、API 密钥、云端模型名称、提示词。',
     usageStatsIpOff:
       '不保存 IP 地址，只保留一个用于防止滥用、无法还原的值，保存两天。关闭后仍会检查更新，此时不经过统计服务器，直接向 GitHub 查询。',
@@ -4258,7 +4261,8 @@ const I18N = {
     autoUpdateDesc:
       'Gdy wyjdzie nowa wersja, pobiera się, kiedy nie używasz aplikacji, i podmienia przy następnym uruchomieniu. Ustawienia i modele zostają. Jeśli aplikacja jest w folderze, którego nie może zmienić (np. Program Files), albo to jest wyłączone, widzisz tylko powiadomienie.',
     usageStatsLabel: 'Wysyłaj anonimowe statystyki użycia',
-    usageStatsLead: 'Raz dziennie przy uruchomieniu sprawdzanie aktualizacji wysyła tylko to:',
+    usageStatsLead:
+      'Raz dziennie przy sprawdzaniu aktualizacji po uruchomieniu, a pierwszego dnia także przy zamykaniu aplikacji, wysyłane jest tylko to:',
     usageStatsSentApp: 'wersję aplikacji i język interfejsu',
     usageStatsSentId: 'losowy identyfikator używany tylko dla tej instalacji',
     usageStatsSentGpu:
@@ -4272,11 +4276,11 @@ const I18N = {
     usageStatsSentSteps:
       'kroki pierwszego użycia jako liczby: rozpoczęte zadania oraz pobrania modelu rozpoznawania mowy, pakietu przyspieszenia NVIDIA i lokalnego modelu tłumaczenia, każde jako udane lub krótki kod błędu',
     usageStatsSentTranscriptions:
-      'dla każdej transkrypcji (do 20 dziennie): model faktycznie użyty, urządzenie, które ją wykonało (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku (poniżej 5 min, 5-30, 30-90, 90+) i liczbę sekund pracy na sekundę dźwięku',
+      'dla każdej transkrypcji (do 20 przy każdym wysłaniu): model faktycznie użyty, urządzenie, które ją wykonało (CUDA, Vulkan, CPU), ustawienie języka mowy, przedział długości dźwięku (poniżej 5 min, 5-30, 30-90, 90+) i liczbę sekund pracy na sekundę dźwięku',
     usageStatsSentTranslations:
-      'dla każdego tłumaczenia (do 20 dziennie): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model i liczbę grup tłumaczonych naraz), przedział liczby linii napisów (poniżej 100, 100-500, 500-2000, 2000+) i liczbę sekund na linię',
+      'dla każdego tłumaczenia (do 20 przy każdym wysłaniu): sposób tłumaczenia (przy tłumaczeniu lokalnym także jego model i liczbę grup tłumaczonych naraz), przedział liczby linii napisów (poniżej 100, 100-500, 500-2000, 2000+) i liczbę sekund na linię',
     usageStatsSentEstimates:
-      'jak często szacowany czas mieścił się w 10%, 25%, 50% lub odbiegał bardziej, osobno dla transkrypcji i tłumaczenia',
+      'jak często szacowany czas mieścił się w 10%, 25%, 50% lub odbiegał bardziej (za długi albo za krótki), osobno dla transkrypcji i tłumaczenia',
     usageStatsNever:
       'Nigdy nie są wysyłane: nazwy plików, ścieżki, napisy, klucze API, nazwy modeli w chmurze ani podpowiedzi.',
     usageStatsIpOff:
