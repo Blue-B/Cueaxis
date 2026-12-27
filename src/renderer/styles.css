@@ -1657,7 +1657,9 @@ textarea:focus-visible {
 }
 /* Korean wraps at spaces only, not inside a word. */
 .doc-error-title:lang(ko),
-.doc-error-text:lang(ko) {
+.doc-error-text:lang(ko),
+.kv-note:lang(ko),
+.toast-notification span:lang(ko) {
   word-break: keep-all;
 }
 /* A command stays on one line: monospace, in a small box with its copy button. */
@@ -3320,6 +3322,7 @@ textarea:focus-visible {
 }
 .toast-notification span {
   white-space: pre-line;
+  overflow-wrap: anywhere; /* a long file name without spaces */
 }
 .toast-notification button {
   flex: none;
