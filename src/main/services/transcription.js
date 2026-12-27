@@ -73,6 +73,7 @@ const {
   detectionsFromLog,
   dropCuesInside,
   otherLanguage,
+  onlyOtherLanguages,
   piecesToRedo,
   samplePositions,
   speechPieces,
@@ -3169,7 +3170,8 @@ function buildCrispArgs(model, wavPath, outBase, language, useGpu, cwd) {
 // Speech in a language the model does not know gives nonsense and exit 0; only the token confidence shows it. Means of
 // both models: 0.90 or higher on 39 real recordings and clean clips of the 14 languages; Russian, Thai, Turkish and
 // others 0.55-0.81, Catalan 0.84. Supported speech under noise as loud as the voice can fall below (Dutch 0.78, half of
-// its words wrong), and the nearest unsupported ones can pass (Filipino 0.86-0.88 with the large model).
+// its words wrong), and the nearest unsupported ones can pass (Filipino 0.86-0.88 with the large model). So a doubt alone
+// never ends a job: Whisper has to name an unsupported language as well (hearLanguages in runCohereExtraction).
 function cohereDoubtsLanguage(segments) {
   const words = segments.reduce((n, segment) => n + (segment?.words?.length || 0), 0);
   const confidence = segments
@@ -3184,7 +3186,27 @@ function cohereDoubtsLanguage(segments) {
 // job in seconds instead of after the whole file. A shorter file is transcribed in about the time of that check.
 const LANGUAGE_CHECK_MIN_SEC = 240;
 
-async function runCohereExtraction(model, filePath, wavPath, language, device, srtOutputOverride = null) {
+// Fastest first among equals: base, small and turbo each ended 4 of 12 film stretches in an unsupported language, in 3, 5
+// and 16 s on three CPU threads. tiny is as fast as base, but over 142 sets it ended 48 and base 75. None of them ended
+// one in a supported language. The three large ones were not measured.
+const LANGUAGE_CHECK_MODELS = ['base', 'small', 'large-v3-turbo', 'medium', 'tiny', 'large-v3', 'large-v2', 'large'];
+
+// The Whisper model that names the language after a doubt. Without one the first of the list is downloaded; Stop ends
+// that too.
+async function languageCheckModelPath() {
+  const installed = LANGUAGE_CHECK_MODELS.map(getGgmlModelPath).find((file) => fs.existsSync(file));
+  if (installed) return installed;
+  const [model] = LANGUAGE_CHECK_MODELS;
+  const started = Date.now();
+  sendToRenderer('output-update', 'Getting a small Whisper model to check the spoken language (first time only)...\n');
+  const { success, error } = await downloadModel(model, 'job');
+  if (!success) throw new Error(error);
+  lastRun.startedAt += Date.now() - started; // not transcription time
+  return getGgmlModelPath(model);
+}
+
+// hearLanguages(clips) → [{ language, p }] from a Whisper model.
+async function runCohereExtraction(model, filePath, wavPath, language, device, srtOutputOverride, hearLanguages) {
   if (isUserStopped) throw new Error('Stopped by user');
   const lang = String(language || 'auto').toLowerCase();
   if (lang !== 'auto' && !COHERE_LANGUAGES.has(lang)) {
@@ -3283,19 +3305,35 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       }
     }
   };
-  const languageError = () =>
-    new Error(
-      'Cohere Transcribe does not seem to support the spoken language. Choose a Whisper model for this file, or choose the spoken language if it is a supported one.'
-    );
+  const pieces = [1, 3, 5, 7].map((k) => {
+    const start = (durationSec * 1000 * k) / 8 - 10000;
+    return { start, end: start + 20000 };
+  });
+  // After a doubt: ends the job when Whisper hears only unsupported languages in the pieces. Supported speech under
+  // noise or music is doubted too, so when Whisper is not sure or cannot be asked, the job goes on.
+  const stopIfUnsupported = async () => {
+    let heard = [];
+    try {
+      const clips = pieces.map((piece, i) => {
+        const clip = path.join(outputDir, `language-${i}.wav`);
+        writeCompactWav(wavPath, clip, [piece], 0);
+        return clip;
+      });
+      heard = await hearLanguages(clips);
+    } catch (e) {
+      console.warn(`[Cohere] Whisper could not name the language: ${e.message}`);
+    }
+    if (isUserStopped) throw new Error('Stopped by user');
+    if (onlyOtherLanguages(heard, COHERE_LANGUAGES))
+      throw new Error(
+        'Cohere Transcribe does not seem to support the spoken language. Choose a Whisper model for this file, or choose the spoken language if it is a supported one.'
+      );
+  };
 
   try {
     let checkFirst = lang === 'auto' && durationSec > LANGUAGE_CHECK_MIN_SEC;
     if (checkFirst) {
       const sampleWav = path.join(outputDir, 'language-check.wav');
-      const pieces = [1, 3, 5, 7].map((k) => {
-        const start = (durationSec * 1000 * k) / 8 - 10000;
-        return { start, end: start + 20000 };
-      });
       try {
         writeCompactWav(wavPath, sampleWav, pieces, 500);
       } catch (e) {
@@ -3304,7 +3342,7 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       }
       if (checkFirst) {
         const { json } = await runEngine(sampleWav);
-        if (cohereDoubtsLanguage(json?.transcription || [])) throw languageError();
+        if (cohereDoubtsLanguage(json?.transcription || [])) await stopIfUnsupported();
         fs.rmSync(`${outBase}.json`, { force: true });
       }
     }
@@ -3312,14 +3350,14 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
     const { json } = finishedRun;
     const engineLanguage = String(json?.crispasr?.language || '');
     if (engineLanguage && engineLanguage !== 'auto') detectedLanguage ||= engineLanguage;
-    if (lang === 'auto' && !checkFirst && cohereDoubtsLanguage(json?.transcription || [])) throw languageError();
+    const doubted = lang === 'auto' && cohereDoubtsLanguage(json?.transcription || []);
+    if (doubted && !checkFirst) await stopIfUnsupported();
     const cues = wordsToCues(json?.transcription || []);
     fs.writeFileSync(finalSrtPath, cues.length ? cuesToSrt(cues) : '', 'utf8');
-    // The check at the start missed it (music or silence there): the whole file is done, so its subtitles are kept.
-    if (checkFirst && cohereDoubtsLanguage(json?.transcription || []))
+    if (doubted)
       sendToRenderer(
         'output-update',
-        `[Warning] "${path.basename(filePath)}": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose a Whisper model for this file.\n`
+        `[Warning] "${path.basename(filePath)}": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose the spoken language yourself or use a Whisper model for this file.\n`
       );
     // Only a run that produced its subtitles is measured; a stopped or failed one never gets here.
     cohereSpeed.recordRun(app.getPath('userData'), model, finishedRun.useGpu, durationSec, finishedRun.workSec);
@@ -3508,7 +3546,23 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
 
       if (isCohereModel(model)) {
         try {
-          const finalSrtPath = await runCohereExtraction(model, filePath, wavPath, language, device, srtOutputOverride);
+          const finalSrtPath = await runCohereExtraction(
+            model,
+            filePath,
+            wavPath,
+            language,
+            device,
+            srtOutputOverride,
+            async (clips) =>
+              detectClipLanguages(
+                clips,
+                await languageCheckModelPath(),
+                chosenDevice,
+                exeCwd,
+                exePath,
+                OTHER_LANGUAGE_CLIP_TIMEOUT_MS
+              )
+          );
           if (speakerDashes)
             await addSpeakerDashes(finalSrtPath, wavPath, await getMediaDuration(wavPath).catch(() => 0));
           removeOwnWav();

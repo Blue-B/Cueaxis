@@ -2,6 +2,12 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- **Cohere on “Auto” refused files in languages it supports:** films with much noise or music under the speech could end with “does not seem to support the language spoken here”, although the same file worked once its language was chosen. The file now ends there only when a Whisper model hears an unsupported language too. If none is installed, the base model (148 MB) is downloaded the first time a file is in doubt. Otherwise it is transcribed, with a line in the Activity log when the result looks doubtful.
+
 ## [2.6.6] - 2026-12-25
 
 The new Studio edits subtitles beside their video, gets them in sync and exports them, also into the video. Whisper keeps both languages of a mixed video, and DeepL translates a file as a whole.

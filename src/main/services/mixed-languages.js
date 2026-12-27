@@ -30,6 +30,14 @@ function otherLanguage(piece, heard, mainLanguage) {
   return heard.language === mainLanguage ? null : heard.language;
 }
 
+// True when at least one piece is named for sure and every such piece is in a language outside `languages` (a Set).
+// Counting unsure pieces too (3 of 4) ended more, but also 5 of 158 sets in a supported language with the tiny model, 2
+// with base and 2 of 18 film stretches with small. Loud noise over Greek was Russian at 0.78 to base, so SURE stays.
+function onlyOtherLanguages(heard, languages) {
+  const sure = heard.filter(({ p }) => p >= SURE);
+  return sure.length > 0 && !sure.some(({ language }) => languages.has(language));
+}
+
 // The pieces to write again, each with its language: those in another language and the one on either side, because the
 // main transcription also loses sentences where the language changes.
 function piecesToRedo(pieces, heard, mainLanguage) {
@@ -56,4 +64,12 @@ function detectionsFromLog(log, inputs) {
   return found.length === inputs ? found.map((m) => ({ language: m[1], p: Number(m[2]) })) : [];
 }
 
-module.exports = { detectionsFromLog, dropCuesInside, otherLanguage, piecesToRedo, samplePositions, speechPieces };
+module.exports = {
+  detectionsFromLog,
+  dropCuesInside,
+  onlyOtherLanguages,
+  otherLanguage,
+  piecesToRedo,
+  samplePositions,
+  speechPieces,
+};

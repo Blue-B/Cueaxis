@@ -681,7 +681,7 @@ const LOG_I18N = {
 
 // Cohere on "auto" heard what may be an unsupported language: progress.js shows this line with notice().
 const COHERE_LANGUAGE_WARNING =
-  /^\[Warning\] "(.+)": the spoken language may be one Cohere does not support\. If the subtitles look wrong, choose a Whisper model for this file\.$/;
+  /^\[Warning\] "(.+)": the spoken language may be one Cohere does not support\. If the subtitles look wrong, choose the spoken language yourself or use a Whisper model for this file\.$/;
 
 // The main process writes some status lines in English. Each is shown in the interface language (English stays as it
 // is); a file name or reason after the prefix is kept. ja/zh also have older English rules in LOG_I18N above.
@@ -848,6 +848,13 @@ const LOG_FROM_ENGLISH = [
     pl: 'Sprawdzam język wypowiedzi…',
   },
   {
+    re: /^Getting a small Whisper model to check the spoken language \(first time only\)\.\.\.$/,
+    ko: '영상 속 언어를 확인할 작은 Whisper 모델을 받는 중… (처음 한 번만)',
+    ja: '話されている言語を確認するための小さな Whisper モデルをダウンロード中…(初回のみ)',
+    zh: '正在下载用于确认语音语言的小型 Whisper 模型…(仅首次)',
+    pl: 'Pobieram mały model Whisper do sprawdzenia języka wypowiedzi… (tylko za pierwszym razem)',
+  },
+  {
     re: /^Starting Cohere Transcribe 2 \((GPU|CPU)\)$/,
     ko: 'Cohere Transcribe 2로 받아쓰기를 시작해요 ($1)',
     ja: 'Cohere Transcribe 2 で文字起こしを開始します ($1)',
@@ -982,10 +989,10 @@ const LOG_FROM_ENGLISH = [
   },
   {
     re: COHERE_LANGUAGE_WARNING,
-    ko: '[경고] "$1": Cohere가 지원하지 않는 언어로 말하는 영상일 수 있어요. 자막이 이상하면 이 파일은 Whisper 모델을 골라 주세요',
-    ja: '[警告] "$1": Cohere が対応していない言語で話されている可能性があります。字幕がおかしい場合は、このファイルには Whisper モデルを選んでください',
-    zh: '[警告] "$1"：说话语言可能是 Cohere 不支持的语言。如果字幕看起来不对，请为此文件选择 Whisper 模型',
-    pl: '[Ostrzeżenie] "$1": Cohere może nie obsługiwać języka tego nagrania. Jeśli napisy wyglądają źle, wybierz dla tego pliku model Whisper',
+    ko: '[경고] "$1": Cohere가 지원하지 않는 언어로 말하는 영상일 수 있어요. 자막이 이상하면 받아쓰기 언어를 직접 고르거나, 이 파일은 Whisper 모델을 골라 주세요',
+    ja: '[警告] "$1": Cohere が対応していない言語で話されている可能性があります。字幕がおかしい場合は、文字起こしの言語を直接選ぶか、このファイルには Whisper モデルを選んでください',
+    zh: '[警告] "$1"：说话语言可能是 Cohere 不支持的语言。如果字幕看起来不对，请直接选择转写语言，或为此文件选择 Whisper 模型',
+    pl: '[Ostrzeżenie] "$1": Cohere może nie obsługiwać języka tego nagrania. Jeśli napisy wyglądają źle, wybierz język transkrypcji ręcznie albo użyj dla tego pliku modelu Whisper',
   },
   {
     re: /^Preparing speaker change detection \(first time only\)\.\.\.$/,

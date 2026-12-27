@@ -4504,8 +4504,10 @@ async function runCohereProgressKeepsMoving() {
   const { run: extractionTimeoutMs } = sandboxMainFunction('extractionTimeoutMs', {});
   const { run: cohereDoubtsLanguage } = sandboxMainFunction('cohereDoubtsLanguage', {});
   let clock = 1_000_000;
+  const { onlyOtherLanguages } = require('../src/main/services/mixed-languages');
   // Starts one job with a fake engine. The test moves the clock, fires the progress timer and ends the engine.
-  const start = async (device = 'gpu', durationSec = audioSec, language = 'en', cutPieces = null) => {
+  // whisper: what the Whisper model hears in the pieces (a function gets the clips); null: none, and no download.
+  const start = async (device = 'gpu', durationSec = audioSec, language = 'en', cutPieces = null, whisper = null) => {
     let ticker = null;
     const log = [];
     const timeLimits = []; // hours, one per engine run
@@ -4514,6 +4516,7 @@ async function runCohereProgressKeepsMoving() {
     const samples = []; // the pieces of each language check
     const sandbox = sandboxMainFunction('runCohereExtraction', {
       cohereDoubtsLanguage,
+      onlyOtherLanguages,
       LANGUAGE_CHECK_MIN_SEC: 240,
       writeCompactWav: cutPieces || ((_wav, _sample, pieces) => samples.push(pieces)),
       Date: { now: () => clock },
@@ -4557,7 +4560,18 @@ async function runCohereProgressKeepsMoving() {
         return proc;
       },
     });
-    const job = sandbox.run('cohere-2', path.join(root, 'movie.mp4'), path.join(root, 'movie.wav'), language, device);
+    const job = sandbox.run(
+      'cohere-2',
+      path.join(root, 'movie.mp4'),
+      path.join(root, 'movie.wav'),
+      language,
+      device,
+      null,
+      async (clips) => {
+        if (!whisper) throw new Error('no Whisper model');
+        return typeof whisper === 'function' ? whisper(clips, sandbox) : whisper;
+      }
+    );
     job.catch(() => {}); // each test awaits or asserts the rejection itself
     const nextEngine = async () => {
       const count = engines.length;
@@ -4723,7 +4737,11 @@ async function runCohereProgressKeepsMoving() {
     afterDelete.finish();
     await afterDelete.job;
 
-    // "Auto" and low token confidence: the job ends with the reason instead of saving nonsense.
+    // "Auto" and low token confidence: the job ends with the reason instead of saving nonsense, but only when Whisper
+    // hears an unsupported language too. Noise or music over supported speech is doubted as well, and refusing those
+    // files stopped jobs that worked once the language was chosen by hand.
+    const hears = (...named) => named.map((name) => ({ language: name.slice(0, 2), p: Number(name.slice(2)) }));
+    const russian = hears('ru0.99', 'ru0.95', 'en0.41', 'ru0.99');
     const segment = (words, p, tokens = Array.from({ length: words * 2 }, () => ({ text: 'a', p }))) => ({
       words: Array.from({ length: words }, () => ({ text: 'aa' })),
       tokens,
@@ -4738,13 +4756,22 @@ async function runCohereProgressKeepsMoving() {
       ['no tokens', 'auto', [segment(200, 0, null)], 0],
       ['nothing heard', 'auto', [], 0],
     ]) {
-      const run = await start('gpu', 240, language); // too short for a check of its own
-      run.finish(0, transcription);
-      if (warned) await assert.rejects(run.job, /does not seem to support the spoken language/, name);
-      else assert.strictEqual(await run.job, path.join(root, 'movie.srt'), name);
-      assert.strictEqual(run.engines.length, 1, name);
-      assert.strictEqual(run.samples.length, 0, name);
-      assert.ok(!run.log.some((line) => line.startsWith('[Warning]')), name);
+      for (const [whisper, ends] of [
+        [russian, true],
+        [hears('ru0.99', 'en0.95', 'ru0.99', 'ru0.99'), false], // a supported language in one piece
+        [hears('ru0.6', 'cy0.3', 'ru0.5', 'en0.4'), false], // nothing for sure
+        [[], false], // whisper-cli failed
+        [null, false], // no Whisper model, and it could not be downloaded
+      ]) {
+        const run = await start('gpu', 240, language, null, whisper); // too short for a check of its own
+        run.finish(0, transcription);
+        if (warned && ends) await assert.rejects(run.job, /does not seem to support the spoken language/, name);
+        else assert.strictEqual(await run.job, path.join(root, 'movie.srt'), name);
+        assert.strictEqual(run.engines.length, 1, name);
+        assert.strictEqual(run.samples.length, warned ? 4 : 0, `${name}: Whisper is asked only after a doubt`);
+        const warnings = run.log.filter((line) => line.startsWith('[Warning]')).length;
+        assert.strictEqual(warnings, warned && !ends ? 1 : 0, `${name}: subtitles in doubt are kept with a warning`);
+      }
     }
     // Only "Auto" can meet an unknown language, whose repeated nonsense the engine decodes again in one batch.
     for (const [language, env] of [
@@ -4757,12 +4784,24 @@ async function runCohereProgressKeepsMoving() {
       await run.job;
     }
     // A longer file: four 20 s pieces are heard first, and an unsupported language never reaches the whole file.
-    const refused = await start('gpu', 241, 'auto');
+    const refused = await start('gpu', 241, 'auto', null, russian);
     assert.strictEqual(refused.engine().wav, 'language-check.wav');
     refused.finish(0, [segment(60, 0.7)]);
     await assert.rejects(refused.job, /does not seem to support the spoken language/);
     assert.strictEqual(refused.engines.length, 1);
     assert.deepStrictEqual(refused.sent, [], 'the check moves no progress');
+    // The same doubt, but Whisper hears a supported language, fails or cannot be downloaded: the whole file is written.
+    const broken = () => {
+      throw new Error('whisper-cli is missing');
+    };
+    for (const whisper of [hears('en0.98', 'en0.4', 'ru0.5', 'en0.93'), broken, null]) {
+      const noisy = await start('gpu', 241, 'auto', null, whisper);
+      noisy.finish(0, [segment(60, 0.7)]);
+      assert.strictEqual((await noisy.nextEngine()).wav, 'movie.wav');
+      noisy.finish(0, [segment(60, 0.9)]);
+      assert.strictEqual(await noisy.job, path.join(root, 'movie.srt'));
+      assert.ok(!noisy.log.some((line) => line.startsWith('[Warning]')), 'the whole file was heard well');
+    }
     // The check falls back to the CPU; the whole file then runs there too, and only that run is measured.
     const long = await start('auto', audioSec, 'auto');
     assert.deepStrictEqual(JSON.parse(JSON.stringify(long.samples)), [
@@ -4786,11 +4825,11 @@ async function runCohereProgressKeepsMoving() {
       [0.95, true],
       [0.7, false],
     ]) {
-      const uncut = await start('gpu', audioSec, 'auto', cannotCut);
+      const uncut = await start('gpu', audioSec, 'auto', cannotCut, russian);
       assert.strictEqual(uncut.engine().wav, 'movie.wav');
       uncut.finish(0, [segment(60, confidence)]);
-      if (supported) assert.strictEqual(await uncut.job, path.join(root, 'movie.srt'));
-      else await assert.rejects(uncut.job, /does not seem to support the spoken language/);
+      assert.strictEqual(await uncut.job, path.join(root, 'movie.srt'));
+      assert.strictEqual(uncut.log.filter((line) => line.startsWith('[Warning]')).length, supported ? 0 : 1);
       assert.strictEqual(uncut.engines.length, 1);
     }
     // Stop during the check.
@@ -4799,6 +4838,30 @@ async function runCohereProgressKeepsMoving() {
     stoppedCheck.finish(null);
     await assert.rejects(stoppedCheck.job, /Stopped by user/);
     assert.strictEqual(stoppedCheck.engines.length, 1);
+    // The model that is asked: an installed one, else the first of the list is downloaded as part of the job (so Stop
+    // ends it); a failed download is an error, after which the job goes on as above.
+    const picks = async (installed, download) => {
+      const asked = [];
+      const { run } = sandboxMainFunction('languageCheckModelPath', {
+        LANGUAGE_CHECK_MODELS: ['first', 'second'],
+        getGgmlModelPath: (model) => model,
+        fs: { existsSync: (file) => installed.includes(file) },
+        sendToRenderer: () => {},
+        downloadModel: async (...args) => (asked.push(args), download),
+      });
+      return { model: await run().catch((e) => e.message), asked };
+    };
+    assert.deepStrictEqual(await picks(['second'], null), { model: 'second', asked: [] });
+    assert.deepStrictEqual(await picks([], { success: true }), { model: 'first', asked: [['first', 'job']] });
+    assert.strictEqual((await picks([], { success: false, error: 'offline' })).model, 'offline');
+    // Stop while Whisper listens: its answer is empty, and the whole file must not start.
+    const stoppedWhisper = await start('gpu', audioSec, 'auto', null, (_clips, sandbox) => {
+      sandbox.state.stop();
+      return [];
+    });
+    stoppedWhisper.finish(0, [segment(60, 0.7)]);
+    await assert.rejects(stoppedWhisper.job, /Stopped by user/);
+    assert.strictEqual(stoppedWhisper.engines.length, 1);
     console.log('[CohereProgressKeepsMoving] a slow run keeps moving; only finished runs are measured (ok)');
     console.log('[CohereAutoLanguage] an unsupported language on "auto" ends the job early with the reason (ok)');
   } finally {

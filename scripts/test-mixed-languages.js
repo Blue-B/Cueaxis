@@ -6,6 +6,7 @@ const path = require('path');
 const {
   detectionsFromLog,
   dropCuesInside,
+  onlyOtherLanguages,
   piecesToRedo,
   samplePositions,
   speechPieces,
@@ -65,6 +66,18 @@ function testPieces() {
     { language: 'ko', p: 0.87 },
   ]);
   assert.deepStrictEqual(detectionsFromLog(log, 3), [], 'an answer is missing: none can be matched');
+
+  // An unsupported language is only believed when a piece is named for sure and no sure piece is in a supported one.
+  const other = (...heard) =>
+    onlyOtherLanguages(
+      heard.map((name) => ({ language: name.slice(0, 2), p: Number(name.slice(2)) })),
+      new Set(['en', 'el'])
+    );
+  assert.strictEqual(other('ru0.99', 'en0.68', 'ru0.95', 'ru0.99'), true);
+  assert.strictEqual(other('ru0.99', 'en0.95', 'ru0.95', 'ru0.99'), false);
+  // Measured on loud noise over a supported language: three pieces of four named wrong, none of them for sure.
+  assert.strictEqual(other('ru0.45', 'ru0.78', 'ru0.76', 'el0.21'), false);
+  assert.strictEqual(other(), false, 'no answer');
 
   const srt = [cue(1, '01', '03', 'keep'), cue(2, '10', '14', 'drop'), cue(3, '18', '24', 'mostly outside')].join('\n');
   assert.deepStrictEqual(

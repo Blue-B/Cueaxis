@@ -1553,7 +1553,7 @@ async function run() {
   // toast at the end of the batch, which would cover it.
   {
     const line =
-      '[Warning] "one.mp4": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose a Whisper model for this file.\n';
+      '[Warning] "one.mp4": the spoken language may be one Cohere does not support. If the subtitles look wrong, choose the spoken language yourself or use a Whisper model for this file.\n';
     const seen = {};
     const toast = () => w.evaluate(() => document.querySelector('.toast-notification span')?.textContent || '');
     for (const open of [true, false]) {
