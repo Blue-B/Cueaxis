@@ -4979,18 +4979,25 @@ async function runCohereProgressKeepsMoving() {
     // ends it); a failed download is an error, after which the job goes on as above.
     const picks = async (installed, download) => {
       const asked = [];
+      const shown = []; // the download starts and ends on the bar, also when it fails
       const { run } = sandboxMainFunction('languageCheckModelPath', {
         LANGUAGE_CHECK_MODELS: ['first', 'second'],
         getGgmlModelPath: (model) => model,
         fs: { existsSync: (file) => installed.includes(file) },
-        sendToRenderer: () => {},
+        GGML_MODEL_MANIFEST: { first: { size: 148e6 } },
+        sendToRenderer: (channel, data) => channel === 'progress-update' && shown.push(data.active),
         downloadModel: async (...args) => (asked.push(args), download),
       });
-      return { model: await run().catch((e) => e.message), asked };
+      return { model: await run().catch((e) => e.message), asked, shown };
     };
-    assert.deepStrictEqual(await picks(['second'], null), { model: 'second', asked: [] });
-    assert.deepStrictEqual(await picks([], { success: true }), { model: 'first', asked: [['first', 'job']] });
-    assert.strictEqual((await picks([], { success: false, error: 'offline' })).model, 'offline');
+    assert.deepStrictEqual(await picks(['second'], null), { model: 'second', asked: [], shown: [] });
+    assert.deepStrictEqual(await picks([], { success: true }), {
+      model: 'first',
+      asked: [['first', 'job']],
+      shown: [true, false],
+    });
+    const failedPick = await picks([], { success: false, error: 'offline' });
+    assert.deepStrictEqual([failedPick.model, failedPick.shown], ['offline', [true, false]]);
     // Stop while Whisper listens: its answer is empty, and the whole file must not start.
     const stoppedWhisper = await start('gpu', audioSec, 'auto', null, (_clips, sandbox) => {
       sandbox.state.stop();

@@ -2777,6 +2777,61 @@ async function run() {
     ok('a file Whisper took over from Cohere says so in the log, its details, the notice and the report');
   }
 
+  // The small model of the language check downloads during the job: the bar, the file row and the list on the left show
+  // it. Another download never does, and the end, a stop or the next file bring the normal progress back.
+  {
+    const send = async (channel, data) => {
+      await app.evaluate(
+        ({ BrowserWindow }, [name, payload]) => BrowserWindow.getAllWindows()[0].webContents.send(name, payload),
+        [channel, data]
+      );
+      return w.evaluate(async () => {
+        await new Promise((resolve) => setTimeout(resolve, MIN_QUEUE_UPDATE_INTERVAL + 50));
+        const text = (id) => document.getElementById(id).textContent;
+        const words = '언어를 확인할 작은 모델 받는 중 24%, 148 MB';
+        const files = ['queueList', 'progressFileList'].map((id) =>
+          text(id).includes(id === 'queueList' ? words : '24%')
+        );
+        return `${text('progressPercent')} ${text('progressText') === words} ${files}`;
+      });
+    };
+    const phase = (active) =>
+      send('progress-update', { stage: 'language-model', model: 'base', size: 147951465, active });
+    const percent = (modelName, value) => send('whisper-model-progress', { modelName, percent: value });
+    await w.evaluate(() => {
+      window.__E2E_HOOK__.setFileQueue([
+        { path: 'C:/fake/one.mp4', status: 'processing' },
+        { path: 'C:/fake/two.mp4', status: 'pending' },
+      ]);
+      isProcessing = true;
+      currentProcessingIndex = selectedRunIndex = 0;
+      setWorkspaceMode('progress');
+      updateProgress((lastProgress = targetProgress = 10), '');
+    });
+    const seen = [await percent('base', 24)]; // the user downloads it on the Models page
+    await phase(true);
+    seen.push(await percent('base', 24), await percent('medium', 60), await phase(false), await percent('base', 24));
+    await phase(true);
+    await percent('base', 24);
+    await w.evaluate(() => {
+      resetProgress('prepare'); // the next file
+      updateQueueDisplay();
+      updateProgress((lastProgress = targetProgress = 10), '');
+    });
+    seen.push(await percent('base', 24));
+    await w.evaluate(() => {
+      isProcessing = false;
+      currentProcessingIndex = -1;
+      _lastModelProgress.clear();
+      window.__E2E_HOOK__.setFileQueue([]);
+      setWorkspaceMode('compose');
+    });
+    const [normal, download] = ['10% false false,false', '24% true true,true'];
+    if (JSON.stringify(seen) !== JSON.stringify([normal, download, download, normal, normal, normal]))
+      fail(`the download of the language model is not shown right: ${JSON.stringify(seen)}`);
+    ok('the download of the small language model shows on the bar and the file, and only while the job waits for it');
+  }
+
   // A language switch rewords the batch summary, the "This file" values and the output policy help; Korean local
   // translation log lines read in the app's polite style.
   {

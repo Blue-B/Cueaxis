@@ -30,6 +30,7 @@ let _settingsEditRevision = 0;
 let _settingsLoadToken = 0;
 // A model download that is running as part of the current job: { percent, text } shown instead of "preparing".
 let _downloadPhase = null;
+let _languageModel = null; // { model, size } while the model of the language check downloads (progress.js)
 let _maxTranslatedCurrent = 0; // monotonic counter for parallel translation progress display
 let _curLangIndex = 0; // 다국어 번역 시 현재 언어 순번(변경되면 X/total 카운터 리셋)
 

@@ -3199,7 +3199,11 @@ async function languageCheckModelPath() {
   const [model] = LANGUAGE_CHECK_MODELS;
   const started = Date.now();
   sendToRenderer('output-update', 'Getting a small Whisper model to check the spoken language (first time only)...\n');
+  // The view shows this download on the bar until the second message (progress.js), however it ends.
+  const phase = { stage: 'language-model', model, size: GGML_MODEL_MANIFEST[model].size };
+  sendToRenderer('progress-update', { ...phase, active: true });
   const { success, error } = await downloadModel(model, 'job');
+  sendToRenderer('progress-update', { ...phase, active: false });
   if (!success) throw new Error(error);
   lastRun.startedAt += Date.now() - started; // not transcription time
   return getGgmlModelPath(model);

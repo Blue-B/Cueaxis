@@ -11,7 +11,7 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 
 ### Fixed
 
-- **Cohere on “Auto” refused files in languages it supports:** films with much noise or music under the speech could end with “does not seem to support the language spoken here”, although the same file worked once its language was chosen. The file now ends there only when a Whisper model hears an unsupported language too. If none is installed, the base model (148 MB) is downloaded the first time a file is in doubt. Otherwise it is transcribed, with a line in the Activity log when the result looks doubtful.
+- **Cohere on “Auto” refused files in languages it supports:** films with much noise or music under the speech could end with “does not seem to support the language spoken here”, although the same file worked once its language was chosen. A file now counts as unsupported only when a Whisper model hears such a language too. If none is installed, the base model (148 MB) is downloaded the first time a file is in doubt. Otherwise Cohere transcribes the whole file, with a line in the Activity log when the result looks doubtful.
 - **“Auto-retry failed items” and languages Cohere does not support:** such a file was tried three times and stopped for the same reason each time. It is no longer retried by itself; “Retry” still works.
 
 ## [2.6.6] - 2026-12-25

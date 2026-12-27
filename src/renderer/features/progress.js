@@ -153,12 +153,29 @@ function setDownloadPhase(file, percent, text) {
 
 function clearDownloadPhase(file) {
   _downloadPhase = null;
+  _languageModel = null;
   if (file) {
     delete file.dlText;
     delete file.dlPercent;
   }
   updateProgress(lastProgress, targetText);
   if (typeof updateQueueDisplay === 'function') updateQueueDisplay();
+}
+
+// The small model that names the language after a doubt downloads inside the extraction. The main process says when it
+// starts and ends (transcription.js languageCheckModelPath); any other download is not this file's progress.
+function noteLanguageModel({ model, size, active }) {
+  const file = fileQueue[currentProcessingIndex];
+  if (active && file?.status === 'processing') {
+    _languageModel = { model, size: `${Math.round(size / 1e6)} MB` };
+    showLanguageModelProgress(model, _lastModelProgress.get(`whisper-${model}`)?.percent || 0);
+  } else if (!active && _languageModel) clearDownloadPhase(file);
+}
+
+function showLanguageModelProgress(model, percent) {
+  if (_languageModel?.model !== model) return;
+  const text = I18N[currentUiLang].dlLanguageModel(Math.round(percent), _languageModel.size);
+  setDownloadPhase(fileQueue[currentProcessingIndex], percent, text);
 }
 
 function startProgressAnimation() {
@@ -228,6 +245,7 @@ function resetProgress(textKey) {
   if (typeof endTranslatingLine === 'function') endTranslatingLine();
   // A model download left over from a failed, cancelled or stopped step must not take over the next file's bar.
   _downloadPhase = null;
+  _languageModel = null;
   for (const queued of fileQueue) {
     delete queued.dlText;
     delete queued.dlPercent;
@@ -456,7 +474,11 @@ if (window?.electronAPI) {
   // 첫 실제 값이 오면 의사 진행률(startIndeterminate)을 멈추고 실제 값으로 전환.
   const origOnProgress = window.electronAPI.onProgressUpdate;
   if (typeof origOnProgress === 'function') {
+    window.electronAPI.onWhisperModelProgress?.(({ modelName, percent }) =>
+      showLanguageModelProgress(modelName, percent)
+    );
     window.electronAPI.onProgressUpdate((data) => {
+      if (data?.stage === 'language-model') return noteLanguageModel(data);
       if (!data || data.stage !== 'extracting' || typeof data.percent !== 'number') return;
       stopIndeterminate(); // 가짜 진행률 중지, 이제 실제 값이 주도
       setTimeLeft(data.timeLeftMs);
