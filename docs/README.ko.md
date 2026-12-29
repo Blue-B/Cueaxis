@@ -38,49 +38,52 @@ Cueaxis는 소리를 듣고 새 자막을 만듭니다. 영상에 들어 있는 
 
 ## 음성 인식 모델
 
-하나만 있으면 됩니다. 고르면 앱이 받습니다.
+하나만 있으면 됩니다. 고르면 앱이 받습니다. Cohere가 지원하는 [14개 언어](#언어-지원)라면 작은 목소리도 잘 잡는 Cohere Transcribe 2를 추천합니다. 다른 언어이거나 어떤 언어인지 모르면 Whisper large-v3-turbo를 고르세요.
 
-| 모델                                  |    용량 | 권장 그래픽 메모리    | 비고                          |
-| ------------------------------------- | ------: | --------------------- | ----------------------------- |
-| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 가장 무난함                   |
-| Whisper large-v3                      | 3.10 GB | 4 GB                  | 더 정확하지만 느림            |
-| Whisper small                         |  488 MB | 1 GB                  | 느린 PC용                     |
-| Cohere Transcribe 2 (Windows)         | 1.52 GB | 3 GB                  | 빠름, 작은 목소리에 추천      |
-| Cohere Transcribe 2 Nano (Windows)    |  339 MB | 1 GB                  | 매우 빠름, 메모리가 적은 PC용 |
-| 싱크 특화: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB, 라이트는 3 GB | 자막 시간이 밀릴 때           |
+| 모델                                  |    용량 | 권장 그래픽 메모리    | 비고                                     |
+| ------------------------------------- | ------: | --------------------- | ---------------------------------------- |
+| Cohere Transcribe 2 (Windows)         | 1.52 GB | 3 GB                  | 빠름, Turbo보다 정확함, 14개 언어        |
+| Cohere Transcribe 2 Nano (Windows)    |  339 MB | 1 GB                  | 매우 빠름, 메모리가 적은 PC용, 14개 언어 |
+| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 빠름, 언어를 가리지 않음                 |
+| Whisper large-v3                      | 3.10 GB | 4 GB                  | Turbo보다 정확하지만 느림                |
+| Whisper small                         |  488 MB | 1 GB                  | 느린 PC용                                |
+| 싱크 특화: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB, 라이트는 3 GB | 자막 시간이 밀릴 때                      |
 
 Whisper medium(1.53 GB), base(148 MB), tiny(77.7 MB)도 고를 수 있습니다. Cohere는 엔진(38 MB)을 한 번 더 받습니다. 싱크 특화 모델은 CUDA나 CPU를 쓰고, RTX 50 시리즈에서는 CPU만 씁니다.
 
 ## 번역 엔진
 
-**내 PC에서:** Hy-MT3로 번역합니다. API 키도 요금도 필요 없고, 자막이 PC 밖으로 나가지 않습니다. 처음 설정할 때 그래픽 메모리에 맞는 크기를 추천합니다. NVIDIA 그래픽카드에 메모리가 넉넉하면 자막을 최대 16묶음까지 동시에 번역합니다.
+**Hy-MT3**는 내 PC에서 번역합니다. API 키도 요금도 필요 없고, 자막이 PC 밖으로 나가지 않습니다. 처음 설정할 때 그래픽 메모리에 맞는 크기를 추천합니다.
 
-**온라인:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys), OpenAI 호환 서비스(OpenRouter, Ollama, vLLM 등)는 내 API 키로 씁니다. MyMemory는 키 없이 무료로 쓸 수 있지만 하루 한도가 있습니다.
+| 모델                  |    용량 | 권장 그래픽 메모리 | 권장 RAM |
+| --------------------- | ------: | ------------------ | -------- |
+| Hy-MT3 1.8B Q4 (기본) | 1.35 GB | 2 GB               | 4 GB     |
+| Hy-MT3 1.8B Q8        | 1.91 GB | 4 GB               | 4 GB     |
+| Hy-MT3 7B Q4          | 4.62 GB | 6 GB               | 8 GB     |
+| Hy-MT3 7B Q6          | 6.16 GB | 8 GB               | 12 GB    |
+| Hy-MT3 7B Q8          | 8.73 GB | 12 GB              | 16 GB    |
+| Hy-MT3 30B-A3B IQ2    | 13.1 GB | 16 GB              | 16 GB    |
+| Hy-MT3 30B-A3B Q4     | 19.5 GB | 24 GB              | 32 GB    |
+| Hy-MT3 30B-A3B Q8     | 32.8 GB | 36 GB              | 48 GB    |
 
-<details>
-<summary>Hy-MT3 모델별 용량과 권장 메모리</summary>
+NVIDIA 그래픽카드에 메모리가 넉넉하면 자막을 최대 16묶음까지 동시에 번역합니다.
 
-| 모델                  |    용량 | 그래픽 메모리 | RAM   |
-| --------------------- | ------: | ------------- | ----- |
-| Hy-MT3 1.8B Q4 (기본) | 1.35 GB | 2 GB          | 4 GB  |
-| Hy-MT3 1.8B Q8        | 1.91 GB | 4 GB          | 4 GB  |
-| Hy-MT3 7B Q4          | 4.62 GB | 6 GB          | 8 GB  |
-| Hy-MT3 7B Q6          | 6.16 GB | 8 GB          | 12 GB |
-| Hy-MT3 7B Q8          | 8.73 GB | 12 GB         | 16 GB |
-| Hy-MT3 30B-A3B IQ2    | 13.1 GB | 16 GB         | 16 GB |
-| Hy-MT3 30B-A3B Q4     | 19.5 GB | 24 GB         | 32 GB |
-| Hy-MT3 30B-A3B Q8     | 32.8 GB | 36 GB         | 48 GB |
+온라인 번역기도 쓸 수 있습니다.
 
-</details>
+| 온라인 번역기      | API 키 | 비용     | 비고                                                                    |
+| ------------------ | ------ | -------- | ----------------------------------------------------------------------- |
+| MyMemory           | 불필요 | 무료     | 하루 한도 있음                                                          |
+| DeepL              | 필요   | 요금제별 | 계정별 한도 있음                                                        |
+| OpenAI             | 필요   | 유료     | 모델 선택 가능                                                          |
+| Gemini             | 필요   | 모델별   | 모델 선택 가능 ([키 받기](https://aistudio.google.com/app/apikey))      |
+| Claude             | 필요   | 유료     | 모델 선택 가능 ([키 받기](https://console.anthropic.com/settings/keys)) |
+| OpenAI 호환 서비스 | 필요   | 서비스별 | OpenRouter, Ollama, vLLM 등                                             |
 
-<details>
-<summary>Tencent가 공개한 Hy-MT3 벤치마크 결과</summary>
+### 번역 품질
 
 ![Tencent Hy-MT3 공식 벤치마크 결과](../assets/hy-mt3-benchmark.ko.png)
 
 출처는 [Tencent Hy-MT3 보고서 표 2·3](https://arxiv.org/html/2611.27673v2#S3.T2)입니다. 모델의 점수이고 Cueaxis를 잰 결과가 아닙니다.
-
-</details>
 
 ## 언어 지원
 

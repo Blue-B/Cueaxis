@@ -43,49 +43,52 @@ Cueaxis tworzy nowe napisy z dźwięku. Nie wyciąga ścieżek napisów z pliku 
 
 ## Modele rozpoznawania mowy
 
-Wystarczy jeden. Aplikacja pobiera go po wybraniu.
+Wystarczy jeden. Aplikacja pobiera go po wybraniu. Dla [14 języków](#obsługa-języków) obsługiwanych przez Cohere polecamy Cohere Transcribe 2, który dobrze słyszy też cichą mowę. Dla innych języków, albo gdy nie znasz języka, wybierz Whisper large-v3-turbo.
 
-| Model                                          | Rozmiar | Zalecana pamięć graficzna | Uwagi                                        |
-| ---------------------------------------------- | ------: | ------------------------- | -------------------------------------------- |
-| Whisper large-v3-turbo                         | 1,62 GB | 2 GB                      | Najlepszy ogólnie                            |
-| Whisper large-v3                               | 3,10 GB | 4 GB                      | Dokładniejszy, wolniejszy                    |
-| Whisper small                                  |  488 MB | 1 GB                      | Do wolniejszych komputerów                   |
-| Cohere Transcribe 2 (Windows)                  | 1,52 GB | 3 GB                      | Szybki, do cichych dialogów                  |
-| Cohere Transcribe 2 Nano (Windows)             |  339 MB | 1 GB                      | Bardzo szybki, przy mniejszej ilości pamięci |
-| Pod synchronizację: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB, Lekki 3 GB        | Gdy napisy rozmijają się z dźwiękiem         |
+| Model                                          | Rozmiar | Zalecana pamięć graficzna | Uwagi                                                    |
+| ---------------------------------------------- | ------: | ------------------------- | -------------------------------------------------------- |
+| Cohere Transcribe 2 (Windows)                  | 1,52 GB | 3 GB                      | Szybki, dokładniejszy niż Turbo, 14 języków              |
+| Cohere Transcribe 2 Nano (Windows)             |  339 MB | 1 GB                      | Bardzo szybki, przy mniejszej ilości pamięci, 14 języków |
+| Whisper large-v3-turbo                         | 1,62 GB | 2 GB                      | Szybki, do każdego języka                                |
+| Whisper large-v3                               | 3,10 GB | 4 GB                      | Dokładniejszy niż Turbo, wolniejszy                      |
+| Whisper small                                  |  488 MB | 1 GB                      | Do wolniejszych komputerów                               |
+| Pod synchronizację: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB, Lekki 3 GB        | Gdy napisy rozmijają się z dźwiękiem                     |
 
 Dostępne są też Whisper medium (1,53 GB), base (148 MB) i tiny (77,7 MB). Cohere pobiera też raz swój silnik (38 MB). Modele pod synchronizację używają CUDA lub CPU, a na kartach z serii RTX 50 tylko CPU.
 
 ## Silniki tłumaczeń
 
-**Na komputerze:** Hy-MT3 tłumaczy bez klucza API i bez opłat, a napisy nie opuszczają komputera. Przy pierwszym uruchomieniu aplikacja proponuje rozmiar pasujący do pamięci graficznej. Karta NVIDIA z zapasem pamięci tłumaczy naraz do 16 grup napisów.
+**Hy-MT3** tłumaczy na twoim komputerze bez klucza API i bez opłat, a napisy go nie opuszczają. Przy pierwszym uruchomieniu aplikacja proponuje rozmiar pasujący do pamięci graficznej.
 
-**Online:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys) i usługi zgodne z OpenAI (OpenRouter, Ollama, vLLM i inne) działają z własnym kluczem API. MyMemory nie wymaga klucza. Jest darmowe, z dziennym limitem.
+| Model                     | Rozmiar | Zalecana pamięć graficzna | Zalecany RAM |
+| ------------------------- | ------: | ------------------------- | ------------ |
+| Hy-MT3 1.8B Q4 (domyślny) | 1,35 GB | 2 GB                      | 4 GB         |
+| Hy-MT3 1.8B Q8            | 1,91 GB | 4 GB                      | 4 GB         |
+| Hy-MT3 7B Q4              | 4,62 GB | 6 GB                      | 8 GB         |
+| Hy-MT3 7B Q6              | 6,16 GB | 8 GB                      | 12 GB        |
+| Hy-MT3 7B Q8              | 8,73 GB | 12 GB                     | 16 GB        |
+| Hy-MT3 30B-A3B IQ2        | 13,1 GB | 16 GB                     | 16 GB        |
+| Hy-MT3 30B-A3B Q4         | 19,5 GB | 24 GB                     | 32 GB        |
+| Hy-MT3 30B-A3B Q8         | 32,8 GB | 36 GB                     | 48 GB        |
 
-<details>
-<summary>Rozmiary modeli Hy-MT3 i zalecana pamięć</summary>
+Karta NVIDIA z zapasem pamięci tłumaczy naraz do 16 grup napisów.
 
-| Model                     | Rozmiar | Pamięć graficzna | RAM   |
-| ------------------------- | ------: | ---------------- | ----- |
-| Hy-MT3 1.8B Q4 (domyślny) | 1,35 GB | 2 GB             | 4 GB  |
-| Hy-MT3 1.8B Q8            | 1,91 GB | 4 GB             | 4 GB  |
-| Hy-MT3 7B Q4              | 4,62 GB | 6 GB             | 8 GB  |
-| Hy-MT3 7B Q6              | 6,16 GB | 8 GB             | 12 GB |
-| Hy-MT3 7B Q8              | 8,73 GB | 12 GB            | 16 GB |
-| Hy-MT3 30B-A3B IQ2        | 13,1 GB | 16 GB            | 16 GB |
-| Hy-MT3 30B-A3B Q4         | 19,5 GB | 24 GB            | 32 GB |
-| Hy-MT3 30B-A3B Q8         | 32,8 GB | 36 GB            | 48 GB |
+Możesz też użyć tłumacza online.
 
-</details>
+| Tłumacz online         | Klucz API | Koszt             | Uwagi                                                                       |
+| ---------------------- | --------- | ----------------- | --------------------------------------------------------------------------- |
+| MyMemory               | Nie       | Darmowy           | Dzienny limit                                                               |
+| DeepL                  | Tak       | Zależny od planu  | Obowiązują limity konta                                                     |
+| OpenAI                 | Tak       | Płatny            | Wybór modelu                                                                |
+| Gemini                 | Tak       | Zależny od modelu | Wybór modelu ([pobierz klucz](https://aistudio.google.com/app/apikey))      |
+| Claude                 | Tak       | Płatny            | Wybór modelu ([pobierz klucz](https://console.anthropic.com/settings/keys)) |
+| Usługi zgodne z OpenAI | Tak       | Zależny od usługi | OpenRouter, Ollama, vLLM i inne                                             |
 
-<details>
-<summary>Wyniki Hy-MT3 w benchmarkach opublikowane przez Tencent</summary>
+### Jakość tłumaczenia
 
 ![Oficjalne wyniki benchmarków Tencent Hy-MT3](../assets/hy-mt3-benchmark.pl.png)
 
 Źródło: [raport Tencent Hy-MT3, tabele 2 i 3](https://arxiv.org/html/2611.27673v2#S3.T2). To wyniki modelu, a nie pomiar Cueaxis.
-
-</details>
 
 ## Obsługa języków
 

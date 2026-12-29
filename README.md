@@ -38,49 +38,52 @@ Cueaxis makes new subtitles from the sound. It does not extract subtitle tracks 
 
 ## Speech recognition models
 
-You need one of them. The app downloads it when you choose it.
+You need one of them. The app downloads it when you choose it. For the [14 languages](#language-support) Cohere supports, we recommend Cohere Transcribe 2, which also hears quiet speech well. For any other language, or when you don't know the language, choose Whisper large-v3-turbo.
 
-| Model                                    | Download | Recommended graphics memory | Notes                               |
-| ---------------------------------------- | -------: | --------------------------- | ----------------------------------- |
-| Whisper large-v3-turbo                   |  1.62 GB | 2 GB                        | Best all-round                      |
-| Whisper large-v3                         |  3.10 GB | 4 GB                        | More accurate, slower               |
-| Whisper small                            |   488 MB | 1 GB                        | For slower PCs                      |
-| Cohere Transcribe 2 (Windows)            |  1.52 GB | 3 GB                        | Fast; try it for quiet dialogue     |
-| Cohere Transcribe 2 Nano (Windows)       |   339 MB | 1 GB                        | Very fast, for PCs with less memory |
-| Sync-focused: Whisper large-v2 (Windows) |  4.51 GB | 4.5 GB, or 3 GB on Lite     | When subtitles drift out of time    |
+| Model                                    | Download | Recommended graphics memory | Notes                                             |
+| ---------------------------------------- | -------: | --------------------------- | ------------------------------------------------- |
+| Cohere Transcribe 2 (Windows)            |  1.52 GB | 3 GB                        | Fast, more accurate than Turbo, 14 languages      |
+| Cohere Transcribe 2 Nano (Windows)       |   339 MB | 1 GB                        | Very fast, for PCs with less memory, 14 languages |
+| Whisper large-v3-turbo                   |  1.62 GB | 2 GB                        | Fast, for any language                            |
+| Whisper large-v3                         |  3.10 GB | 4 GB                        | More accurate than Turbo, slower                  |
+| Whisper small                            |   488 MB | 1 GB                        | For slower PCs                                    |
+| Sync-focused: Whisper large-v2 (Windows) |  4.51 GB | 4.5 GB, or 3 GB on Lite     | When subtitles drift out of time                  |
 
 Whisper medium (1.53 GB), base (148 MB) and tiny (77.7 MB) are available too. Cohere also downloads its engine once (38 MB). The sync models use CUDA or the CPU, and only the CPU on RTX 50 cards.
 
 ## Translation engines
 
-**On your PC:** Hy-MT3 translates without an API key or any cost, and the subtitles never leave the PC. Setup recommends the size that fits your graphics memory. An NVIDIA card with memory to spare translates up to 16 groups of subtitles at once.
+**Hy-MT3** translates on your PC without an API key or any cost, and the subtitles never leave it. Setup recommends the size that fits your graphics memory.
 
-**Online:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys) and OpenAI-compatible services (OpenRouter, Ollama, vLLM and others) work with your own API key. MyMemory needs no key. It is free, with a daily limit.
+| Model                    | Download | Recommended graphics memory | Recommended RAM |
+| ------------------------ | -------: | --------------------------- | --------------- |
+| Hy-MT3 1.8B Q4 (default) |  1.35 GB | 2 GB                        | 4 GB            |
+| Hy-MT3 1.8B Q8           |  1.91 GB | 4 GB                        | 4 GB            |
+| Hy-MT3 7B Q4             |  4.62 GB | 6 GB                        | 8 GB            |
+| Hy-MT3 7B Q6             |  6.16 GB | 8 GB                        | 12 GB           |
+| Hy-MT3 7B Q8             |  8.73 GB | 12 GB                       | 16 GB           |
+| Hy-MT3 30B-A3B IQ2       |  13.1 GB | 16 GB                       | 16 GB           |
+| Hy-MT3 30B-A3B Q4        |  19.5 GB | 24 GB                       | 32 GB           |
+| Hy-MT3 30B-A3B Q8        |  32.8 GB | 36 GB                       | 48 GB           |
 
-<details>
-<summary>Hy-MT3 sizes and recommended memory</summary>
+An NVIDIA card with memory to spare translates up to 16 groups of subtitles at once.
 
-| Model                    | Download | Graphics memory | RAM   |
-| ------------------------ | -------: | --------------- | ----- |
-| Hy-MT3 1.8B Q4 (default) |  1.35 GB | 2 GB            | 4 GB  |
-| Hy-MT3 1.8B Q8           |  1.91 GB | 4 GB            | 4 GB  |
-| Hy-MT3 7B Q4             |  4.62 GB | 6 GB            | 8 GB  |
-| Hy-MT3 7B Q6             |  6.16 GB | 8 GB            | 12 GB |
-| Hy-MT3 7B Q8             |  8.73 GB | 12 GB           | 16 GB |
-| Hy-MT3 30B-A3B IQ2       |  13.1 GB | 16 GB           | 16 GB |
-| Hy-MT3 30B-A3B Q4        |  19.5 GB | 24 GB           | 32 GB |
-| Hy-MT3 30B-A3B Q8        |  32.8 GB | 36 GB           | 48 GB |
+You can also use an online translator.
 
-</details>
+| Online translator          | API key | Cost       | Notes                                                                       |
+| -------------------------- | ------- | ---------- | --------------------------------------------------------------------------- |
+| MyMemory                   | No      | Free       | Daily limit                                                                 |
+| DeepL                      | Yes     | By plan    | Account limits apply                                                        |
+| OpenAI                     | Yes     | Paid       | Choice of models                                                            |
+| Gemini                     | Yes     | By model   | Choice of models ([get a key](https://aistudio.google.com/app/apikey))      |
+| Claude                     | Yes     | Paid       | Choice of models ([get a key](https://console.anthropic.com/settings/keys)) |
+| OpenAI-compatible services | Yes     | By service | OpenRouter, Ollama, vLLM and others                                         |
 
-<details>
-<summary>Hy-MT3 benchmark results published by Tencent</summary>
+### Translation quality
 
 ![Tencent Hy-MT3 official benchmark figures](assets/hy-mt3-benchmark.png)
 
 From [Tencent's Hy-MT3 report, Tables 2 and 3](https://arxiv.org/html/2611.27673v2#S3.T2). They measure the model, not Cueaxis.
-
-</details>
 
 ## Language support
 

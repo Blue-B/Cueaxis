@@ -43,49 +43,52 @@ Cueaxis 根据声音生成新字幕，不会提取视频自带的字幕，也不
 
 ## 语音识别模型
 
-只需要一个。选择后，应用会自动下载。
+只需要一个。选择后，应用会自动下载。如果是 Cohere 支持的 [14 种语言](#语言支持)，推荐 Cohere Transcribe 2，它也能很好地识别轻声。其他语言，或不确定是什么语言时，请选择 Whisper large-v3-turbo。
 
-| 模型                                  |    大小 | 建议显存              | 备注                     |
-| ------------------------------------- | ------: | --------------------- | ------------------------ |
-| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 综合最均衡               |
-| Whisper large-v3                      | 3.10 GB | 4 GB                  | 更准确，但较慢           |
-| Whisper small                         |  488 MB | 1 GB                  | 适合较慢的电脑           |
-| Cohere Transcribe 2（Windows）        | 1.52 GB | 3 GB                  | 快，适合轻声对白         |
-| Cohere Transcribe 2 Nano（Windows）   |  339 MB | 1 GB                  | 很快，适合内存较小的电脑 |
-| 同步专用：Whisper large-v2（Windows） | 4.51 GB | 4.5 GB，轻量模式 3 GB | 字幕时间偏移时使用       |
+| 模型                                  |    大小 | 建议显存              | 备注                                |
+| ------------------------------------- | ------: | --------------------- | ----------------------------------- |
+| Cohere Transcribe 2（Windows）        | 1.52 GB | 3 GB                  | 快，比 Turbo 更准确，14 种语言      |
+| Cohere Transcribe 2 Nano（Windows）   |  339 MB | 1 GB                  | 很快，适合内存较小的电脑，14 种语言 |
+| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 快，不限语言                        |
+| Whisper large-v3                      | 3.10 GB | 4 GB                  | 比 Turbo 更准确，但较慢             |
+| Whisper small                         |  488 MB | 1 GB                  | 适合较慢的电脑                      |
+| 同步专用：Whisper large-v2（Windows） | 4.51 GB | 4.5 GB，轻量模式 3 GB | 字幕时间偏移时使用                  |
 
 还可以选择 Whisper medium（1.53 GB）、base（148 MB）和 tiny（77.7 MB）。Cohere 还需下载一次引擎（38 MB）。同步专用模型使用 CUDA 或 CPU，在 RTX 50 系列显卡上只使用 CPU。
 
 ## 翻译引擎
 
-**在本机：** 用 Hy-MT3 翻译，不需要 API 密钥，也没有费用，字幕不会离开电脑。首次设置时会推荐适合你显存的大小。显存充足的 NVIDIA 显卡最多可同时翻译 16 组字幕。
+**Hy-MT3** 在你的电脑上翻译，不需要 API 密钥，也没有费用，字幕不会离开电脑。首次设置时会推荐适合你显存的大小。
 
-**在线：** DeepL、OpenAI、[Gemini](https://aistudio.google.com/app/apikey)、[Claude](https://console.anthropic.com/settings/keys) 以及兼容 OpenAI 的服务（OpenRouter、Ollama、vLLM 等）使用你自己的 API 密钥。MyMemory 无需密钥，可免费使用，但有每日限额。
+| 模型                   |    大小 | 建议显存 | 建议内存 |
+| ---------------------- | ------: | -------- | -------- |
+| Hy-MT3 1.8B Q4（默认） | 1.35 GB | 2 GB     | 4 GB     |
+| Hy-MT3 1.8B Q8         | 1.91 GB | 4 GB     | 4 GB     |
+| Hy-MT3 7B Q4           | 4.62 GB | 6 GB     | 8 GB     |
+| Hy-MT3 7B Q6           | 6.16 GB | 8 GB     | 12 GB    |
+| Hy-MT3 7B Q8           | 8.73 GB | 12 GB    | 16 GB    |
+| Hy-MT3 30B-A3B IQ2     | 13.1 GB | 16 GB    | 16 GB    |
+| Hy-MT3 30B-A3B Q4      | 19.5 GB | 24 GB    | 32 GB    |
+| Hy-MT3 30B-A3B Q8      | 32.8 GB | 36 GB    | 48 GB    |
 
-<details>
-<summary>Hy-MT3 各模型的大小、建议显存和内存</summary>
+显存充足的 NVIDIA 显卡最多可同时翻译 16 组字幕。
 
-| 模型                   |    大小 | 显存  | 内存  |
-| ---------------------- | ------: | ----- | ----- |
-| Hy-MT3 1.8B Q4（默认） | 1.35 GB | 2 GB  | 4 GB  |
-| Hy-MT3 1.8B Q8         | 1.91 GB | 4 GB  | 4 GB  |
-| Hy-MT3 7B Q4           | 4.62 GB | 6 GB  | 8 GB  |
-| Hy-MT3 7B Q6           | 6.16 GB | 8 GB  | 12 GB |
-| Hy-MT3 7B Q8           | 8.73 GB | 12 GB | 16 GB |
-| Hy-MT3 30B-A3B IQ2     | 13.1 GB | 16 GB | 16 GB |
-| Hy-MT3 30B-A3B Q4      | 19.5 GB | 24 GB | 32 GB |
-| Hy-MT3 30B-A3B Q8      | 32.8 GB | 36 GB | 48 GB |
+也可以使用在线翻译。
 
-</details>
+| 在线翻译           | API 密钥 | 费用       | 备注                                                                  |
+| ------------------ | -------- | ---------- | --------------------------------------------------------------------- |
+| MyMemory           | 不需要   | 免费       | 有每日限额                                                            |
+| DeepL              | 需要     | 因套餐而异 | 受账户限额限制                                                        |
+| OpenAI             | 需要     | 付费       | 可选择模型                                                            |
+| Gemini             | 需要     | 因模型而异 | 可选择模型（[获取密钥](https://aistudio.google.com/app/apikey)）      |
+| Claude             | 需要     | 付费       | 可选择模型（[获取密钥](https://console.anthropic.com/settings/keys)） |
+| 兼容 OpenAI 的服务 | 需要     | 因服务而异 | OpenRouter、Ollama、vLLM 等                                           |
 
-<details>
-<summary>Tencent 公布的 Hy-MT3 基准测试结果</summary>
+### 翻译质量
 
 ![Tencent Hy-MT3 官方基准结果](../assets/hy-mt3-benchmark.zh.png)
 
 来源：[Tencent Hy-MT3 报告表 2 和表 3](https://arxiv.org/html/2611.27673v2#S3.T2)。这是模型的得分，并非对 Cueaxis 的测试。
-
-</details>
 
 ## 语言支持
 
