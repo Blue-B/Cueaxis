@@ -16,16 +16,16 @@
 ## 主な機能
 
 - **文字起こし:** MP4、MKV、WebM、MP3、M4A、FLAC、WAV などを Whisper で文字起こしします。Windows では Cohere Transcribe 2 も使えます。
-- **翻訳:** Hy-MT3 を使って PC 上で翻訳するか、自分のキーでオンライン翻訳サービスを使います。手元の SRT も翻訳できます。
-- **スタジオ:** 字幕を動画と並べて直し、タイミングを合わせて書き出します。動画への焼き込み、オン・オフできる字幕、SRT・VTT・ASS に対応します。
-- **2 つの言語が混ざった動画:** **自動** なら両方の言語を文字起こししてから翻訳します(グラフィックカードを使う Whisper、Cohere)。
+- **翻訳:** Hy-MT3 を使って PC 上で翻訳するか、自分の API キーでオンライン翻訳サービスを使います。手元の SRT も翻訳できます。
+- **スタジオ:** 動画を見ながら字幕を直し、タイミングを合わせます。動画への焼き込み、オン・オフできる字幕、SRT・VTT・ASS での保存に対応します。
+- **2 つの言語が混ざった動画:** 文字起こしの言語が **自動** なら、両方の言語を文字起こししてから翻訳します(グラフィックカードを使う Whisper、Cohere)。
 - **聞き逃しの再確認:** 小さな声や音楽に埋もれた声をもう一度探します(Windows)。
 - **話者交代の表示:** 話す人が変わると字幕の先頭に `-` を付けます。名前は表示しません(実験的機能、Windows x64、290 MB)。
 - 複数ファイルの連続処理、リアルタイムの進捗、処理履歴、自動更新。
 
-![Cueaxis スタジオ: 動画、字幕リスト、音の波形が出るタイムライン](../assets/hero/studio.webp)
-
 Cueaxis は音声から新しい字幕を作ります。動画に入っている字幕の抽出や、画面の文字の読み取り(OCR)は行いません。
+
+![Cueaxis スタジオ: 動画、字幕リスト、音の波形が出るタイムライン](../assets/hero/studio.webp)
 
 ## はじめに
 
@@ -35,31 +35,35 @@ Cueaxis は音声から新しい字幕を作ります。動画に入っている
 4. **翻訳先の言語** で必要な言語にチェックを入れます。原文の字幕だけなら **エンジン → 翻訳 → 翻訳しない** を選びます。
 5. **字幕を作成** をクリックします。完了したら **出力** の **フォルダーで表示** から `.srt` ファイルを開けます。
 
-Python や CUDA Toolkit は不要です。NVIDIA 搭載機では GPU 高速化パック (1.02 GB) を一度だけダウンロードし、それまでは Vulkan か CPU を使います。SRT ファイルは音声認識モデルなしで、追加して言語を選ぶだけで翻訳できます。
+**グラフィックカード:** Python や CUDA Toolkit は不要です。NVIDIA 搭載機では GPU 高速化パック (1.02 GB) を一度だけダウンロードし、それまでは Vulkan か CPU を使います。
 
-字幕は動画と同じフォルダーに保存されます。英語の `video.mp4` を日本語と中国語に翻訳すると、`video.srt` (一覧で上にある日本語)、`video.zh.srt`、原文の `video.en.srt` ができます。保存先や、同名ファイルがあるときの動作は **設定 → 出力とダウンロード** で変えられます。
+**SRT ファイル:** 追加して言語を選ぶだけで翻訳できます。音声認識モデルは不要です。
+
+**保存先:** 動画と同じフォルダーです。英語の `video.mp4` を日本語と中国語に翻訳すると、`video.srt` (一覧で上にある日本語)、`video.zh.srt`、原文の `video.en.srt` ができます。保存先や、同名ファイルがあるときの動作は **設定 → 出力とダウンロード** で変えられます。
 
 ## 音声認識モデル
 
 必要なのは 1 つだけです。選ぶとアプリがダウンロードします。
 
-| モデル                               |    容量 | VRAM                  | 備考                             |
+| モデル                               |    容量 | 推奨 VRAM             | 備考                             |
 | ------------------------------------ | ------: | --------------------- | -------------------------------- |
 | Whisper large-v3-turbo               | 1.62 GB | 2 GB                  | 総合的に最も無難                 |
 | Whisper large-v3                     | 3.10 GB | 4 GB                  | より正確だが低速                 |
-| Whisper medium                       | 1.53 GB | 2 GB                  |                                  |
 | Whisper small                        |  488 MB | 1 GB                  | 性能の低い PC 向け               |
-| Whisper base                         |  148 MB | 1 GB                  |                                  |
-| Whisper tiny                         | 77.7 MB | 1 GB                  | 最速、精度は基本レベル           |
 | Cohere Transcribe 2 (Windows)        | 1.52 GB | 3 GB                  | 高速。小さな声に                 |
 | Cohere Transcribe 2 Nano (Windows)   |  339 MB | 1 GB                  | 非常に高速。メモリの少ない PC に |
 | 同期特化: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB、ライトは 3 GB | 字幕のタイミングがずれるとき     |
 
-Cohere ではエンジン (38 MB) も一度だけダウンロードします。同期特化モデルは CUDA か CPU で動き、RTX 50 シリーズでは CPU で動きます。
+Whisper medium (1.53 GB)、base (148 MB)、tiny (77.7 MB) も選べます。Cohere ではエンジン (38 MB) も一度だけダウンロードします。同期特化モデルは CUDA か CPU を使い、RTX 50 シリーズでは CPU だけを使います。
 
 ## 翻訳エンジン
 
-**Hy-MT3** は PC 上で翻訳します。キーも料金も不要で、字幕が PC の外に出ることはありません。初回設定で VRAM に合ったサイズが提案されます。
+**PC 上で:** Hy-MT3 で翻訳します。API キーも料金も不要で、字幕が PC の外に出ることはありません。初回設定で VRAM に合ったサイズが提案されます。メモリに余裕のある NVIDIA グラフィックカードでは、字幕を最大 16 グループ同時に翻訳します。
+
+**オンライン:** DeepL、OpenAI、[Gemini](https://aistudio.google.com/app/apikey)、[Claude](https://console.anthropic.com/settings/keys)、OpenAI 互換サービス (OpenRouter、Ollama、vLLM など) は自分の API キーで使います。MyMemory はキーなしで無料で使えますが、1 日の上限があります。
+
+<details>
+<summary>Hy-MT3 のモデル別の容量と推奨メモリ</summary>
 
 | モデル                |    容量 | VRAM  | RAM   |
 | --------------------- | ------: | ----- | ----- |
@@ -72,9 +76,7 @@ Cohere ではエンジン (38 MB) も一度だけダウンロードします。�
 | Hy-MT3 30B-A3B Q4     | 19.5 GB | 24 GB | 32 GB |
 | Hy-MT3 30B-A3B Q8     | 32.8 GB | 36 GB | 48 GB |
 
-メモリに余裕のある NVIDIA グラフィックカードでは、字幕を最大 16 グループ同時に翻訳します。設定は不要です。PC で初めて使うときやドライバーの更新後は、数分長くかかることがあります。
-
-**オンライン:** DeepL、OpenAI、[Gemini](https://aistudio.google.com/app/apikey)、[Claude](https://console.anthropic.com/settings/keys)、OpenAI 互換サービス (OpenRouter、Ollama、vLLM など) は自分のキーで使います。MyMemory はキーなしで使えます (無料、1 日の上限あり)。
+</details>
 
 <details>
 <summary>Tencent が公開した Hy-MT3 のベンチマーク結果</summary>
@@ -85,13 +87,12 @@ Cohere ではエンジン (38 MB) も一度だけダウンロードします。�
 
 </details>
 
-VRAM と RAM は推奨値で、実際の使用量とは異なる場合があります。
-
 ## 言語サポート
 
-- **音声:** Whisper は言語を自動で検出し、17 言語から手動で選ぶこともできます。Cohere は韓国語、英語、日本語、中国語、ベトナム語、アラビア語、フランス語、ドイツ語、スペイン語、ポルトガル語、イタリア語、オランダ語、ギリシャ語、ポーランド語の 14 言語に対応します。それ以外の言語は、インストール済みの Whisper (Small 以上) が引き継いで文字起こしします。
-- **翻訳先の 15 言語:** ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
-- **アプリの表示:** 韓国語、英語、日本語、中国語、ポーランド語
+- **Whisper:** 言語を自動で検出します。17 言語から手動で選ぶこともできます。
+- **Cohere:** 韓国語、英語、日本語、中国語、ベトナム語、アラビア語、フランス語、ドイツ語、スペイン語、ポルトガル語、イタリア語、オランダ語、ギリシャ語、ポーランド語 (14 言語)。それ以外の言語は、インストール済みの Whisper (Small 以上) が引き継いで文字起こしします。
+- **翻訳:** 韓国語、英語、日本語、中国語、スペイン語、フランス語、ドイツ語、イタリア語、ポルトガル語、ロシア語、ハンガリー語、アラビア語、ポーランド語、トルコ語、ペルシア語 (15 言語)。
+- **アプリの表示:** 韓国語、英語、日本語、中国語、ポーランド語。
 
 ## データの扱い
 
@@ -131,7 +132,7 @@ Cueaxis をより良くしてくれるすべての方に感謝します。
 
 ## 支援
 
-Cueaxis が時間の節約になったら、支援はバグ修正と新機能の開発に役立ちます。
+Cueaxis が役に立ったら、ご支援をお願いします。バグ修正と新機能の開発に使います。
 
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/Blue-B) [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000)](https://buymeacoffee.com/beckycode7h) [![PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/ncp/payment/ZEWFKDX595ESJ)
 

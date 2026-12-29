@@ -11,16 +11,16 @@
 ## 주요 기능
 
 - **받아쓰기:** MP4, MKV, WebM, MP3, M4A, FLAC, WAV 등을 Whisper로 받아씁니다. Windows에서는 Cohere Transcribe 2도 쓸 수 있습니다.
-- **번역:** Hy-MT3로 내 PC에서 번역하거나, 내 키로 온라인 번역기를 씁니다. 갖고 있는 SRT 파일도 번역할 수 있습니다.
-- **스튜디오:** 자막을 영상과 나란히 놓고 고치고, 싱크를 맞추고, 내보냅니다. 영상에 새기거나, 켜고 끄는 자막으로 넣거나, SRT·VTT·ASS로 저장할 수 있습니다.
-- **두 언어가 섞인 영상:** **자동**이면 두 언어를 모두 받아쓴 뒤 번역합니다(그래픽카드를 쓰는 Whisper, Cohere).
+- **번역:** Hy-MT3로 내 PC에서 번역하거나, 내 API 키로 온라인 번역기를 씁니다. 갖고 있는 SRT 파일도 번역할 수 있습니다.
+- **스튜디오:** 영상을 보면서 자막을 고치고 싱크를 맞춥니다. 영상에 새기거나, 켜고 끄는 자막으로 넣거나, SRT·VTT·ASS로 저장할 수 있습니다.
+- **두 언어가 섞인 영상:** 받아쓰기 언어가 **자동**이면 두 언어를 모두 받아쓴 뒤 번역합니다(그래픽카드를 쓰는 Whisper, Cohere).
 - **놓친 말 다시 찾기:** 작은 목소리나 음악에 묻힌 말을 한 번 더 찾습니다(Windows).
 - **화자 표시:** 말하는 사람이 바뀌면 자막 앞에 `-`를 붙입니다. 이름은 표시하지 않습니다(실험 기능, Windows x64, 290 MB).
 - 여러 파일 이어서 처리, 실시간 진행률, 작업 기록, 자동 업데이트.
 
-![Cueaxis 스튜디오: 영상, 자막 목록, 소리 모양이 보이는 시간줄](../assets/hero/studio.ko.webp)
-
 Cueaxis는 소리를 듣고 새 자막을 만듭니다. 영상에 들어 있는 자막을 꺼내거나 화면의 글자를 읽지는 않습니다(OCR 아님).
+
+![Cueaxis 스튜디오: 영상, 자막 목록, 소리 모양이 보이는 시간줄](../assets/hero/studio.ko.webp)
 
 ## 시작하기
 
@@ -30,31 +30,35 @@ Cueaxis는 소리를 듣고 새 자막을 만듭니다. 영상에 들어 있는 
 4. **번역할 언어**에서 원하는 언어를 체크합니다. 원문 자막만 필요하면 **엔진 → 번역 → 번역 안 함**을 고릅니다.
 5. **자막 만들기**를 누릅니다. 끝나면 **결과 파일**의 **폴더에서 보기**로 `.srt` 파일을 찾습니다.
 
-Python이나 CUDA Toolkit은 필요 없습니다. NVIDIA 그래픽카드가 있으면 가속 팩(1.02 GB)을 한 번 받고, 그동안은 Vulkan이나 CPU를 씁니다. SRT 파일은 음성 인식 모델 없이 추가하고 언어만 고르면 번역됩니다.
+**그래픽카드:** Python이나 CUDA Toolkit은 필요 없습니다. NVIDIA 그래픽카드가 있으면 가속 팩(1.02 GB)을 한 번 받고, 그동안은 Vulkan이나 CPU를 씁니다.
 
-자막은 영상과 같은 폴더에 저장됩니다. 영어 `video.mp4`를 한국어와 일본어로 번역하면 `video.srt`(목록에서 맨 위인 한국어), `video.ja.srt`, 원문인 `video.en.srt`가 생깁니다. 저장 폴더와 같은 이름의 파일이 있을 때의 처리는 **설정 → 출력과 모델 받기**에서 바꿉니다.
+**SRT 파일:** 넣고 언어만 고르면 번역됩니다. 음성 인식 모델은 필요 없습니다.
+
+**저장 위치:** 영상과 같은 폴더입니다. 영어 `video.mp4`를 한국어와 일본어로 번역하면 `video.srt`(목록에서 맨 위인 한국어), `video.ja.srt`, 원문인 `video.en.srt`가 생깁니다. 저장 폴더나, 같은 이름의 파일이 있을 때 할 일은 **설정 → 출력과 모델 받기**에서 바꿉니다.
 
 ## 음성 인식 모델
 
 하나만 있으면 됩니다. 고르면 앱이 받습니다.
 
-| 모델                                  |    용량 | 그래픽 메모리         | 비고                      |
-| ------------------------------------- | ------: | --------------------- | ------------------------- |
-| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 가장 무난함               |
-| Whisper large-v3                      | 3.10 GB | 4 GB                  | 더 정확하지만 느림        |
-| Whisper medium                        | 1.53 GB | 2 GB                  |                           |
-| Whisper small                         |  488 MB | 1 GB                  | 느린 PC용                 |
-| Whisper base                          |  148 MB | 1 GB                  |                           |
-| Whisper tiny                          | 77.7 MB | 1 GB                  | 가장 빠름, 기본 수준      |
-| Cohere Transcribe 2 (Windows)         | 1.52 GB | 3 GB                  | 빠름, 작은 목소리에 추천  |
-| Cohere Transcribe 2 Nano (Windows)    |  339 MB | 1 GB                  | 매우 빠름, 메모리 적은 PC |
-| 싱크 특화: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB, 라이트는 3 GB | 자막 시간이 밀릴 때       |
+| 모델                                  |    용량 | 권장 그래픽 메모리    | 비고                          |
+| ------------------------------------- | ------: | --------------------- | ----------------------------- |
+| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 가장 무난함                   |
+| Whisper large-v3                      | 3.10 GB | 4 GB                  | 더 정확하지만 느림            |
+| Whisper small                         |  488 MB | 1 GB                  | 느린 PC용                     |
+| Cohere Transcribe 2 (Windows)         | 1.52 GB | 3 GB                  | 빠름, 작은 목소리에 추천      |
+| Cohere Transcribe 2 Nano (Windows)    |  339 MB | 1 GB                  | 매우 빠름, 메모리가 적은 PC용 |
+| 싱크 특화: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB, 라이트는 3 GB | 자막 시간이 밀릴 때           |
 
-Cohere는 엔진(38 MB)을 한 번 더 받습니다. 싱크 특화 모델은 CUDA나 CPU로 돌고, RTX 50 시리즈에서는 CPU로 돕니다.
+Whisper medium(1.53 GB), base(148 MB), tiny(77.7 MB)도 고를 수 있습니다. Cohere는 엔진(38 MB)을 한 번 더 받습니다. 싱크 특화 모델은 CUDA나 CPU를 쓰고, RTX 50 시리즈에서는 CPU만 씁니다.
 
 ## 번역 엔진
 
-**Hy-MT3**는 내 PC에서 번역합니다. 키와 요금이 필요 없고 자막이 PC 밖으로 나가지 않습니다. 처음 설정할 때 그래픽 메모리에 맞는 크기를 추천합니다.
+**내 PC에서:** Hy-MT3로 번역합니다. API 키도 요금도 필요 없고, 자막이 PC 밖으로 나가지 않습니다. 처음 설정할 때 그래픽 메모리에 맞는 크기를 추천합니다. NVIDIA 그래픽카드에 메모리가 넉넉하면 자막을 최대 16묶음까지 동시에 번역합니다.
+
+**온라인:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys), OpenAI 호환 서비스(OpenRouter, Ollama, vLLM 등)는 내 API 키로 씁니다. MyMemory는 키 없이 무료로 쓸 수 있지만 하루 한도가 있습니다.
+
+<details>
+<summary>Hy-MT3 모델별 용량과 권장 메모리</summary>
 
 | 모델                  |    용량 | 그래픽 메모리 | RAM   |
 | --------------------- | ------: | ------------- | ----- |
@@ -67,9 +71,7 @@ Cohere는 엔진(38 MB)을 한 번 더 받습니다. 싱크 특화 모델은 CUD
 | Hy-MT3 30B-A3B Q4     | 19.5 GB | 24 GB         | 32 GB |
 | Hy-MT3 30B-A3B Q8     | 32.8 GB | 36 GB         | 48 GB |
 
-메모리가 넉넉한 NVIDIA 그래픽카드에서는 자막을 최대 16묶음까지 동시에 번역합니다. 따로 설정할 것은 없습니다. PC에서 처음 쓸 때나 드라이버를 업데이트한 뒤에는 몇 분 더 걸릴 수 있습니다.
-
-**온라인:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys), OpenAI 호환 서비스(OpenRouter, Ollama, vLLM 등)는 내 키로 쓰고, MyMemory는 키 없이 씁니다(무료, 하루 한도 있음).
+</details>
 
 <details>
 <summary>Tencent가 공개한 Hy-MT3 벤치마크 결과</summary>
@@ -80,13 +82,12 @@ Cohere는 엔진(38 MB)을 한 번 더 받습니다. 싱크 특화 모델은 CUD
 
 </details>
 
-메모리는 권장값이며 실제 사용량과 다를 수 있습니다.
-
 ## 언어 지원
 
-- **음성:** Whisper는 언어를 자동으로 감지하고, 17개 중에서 직접 고를 수도 있습니다. Cohere는 한국어, 영어, 일본어, 중국어, 베트남어, 아랍어, 프랑스어, 독일어, 스페인어, 포르투갈어, 이탈리아어, 네덜란드어, 그리스어, 폴란드어 14개를 알아듣습니다. 그 밖의 언어는 설치된 Whisper(Small 이상)로 이어서 받아씁니다.
-- **번역할 수 있는 언어 15개:** ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
-- **앱 화면:** 한국어, 영어, 일본어, 중국어, 폴란드어
+- **Whisper:** 언어를 자동으로 감지합니다. 17개 중에서 직접 고를 수도 있습니다.
+- **Cohere:** 한국어, 영어, 일본어, 중국어, 베트남어, 아랍어, 프랑스어, 독일어, 스페인어, 포르투갈어, 이탈리아어, 네덜란드어, 그리스어, 폴란드어(14개). 그 밖의 언어는 설치된 Whisper(Small 이상)로 이어서 받아씁니다.
+- **번역:** 한국어, 영어, 일본어, 중국어, 스페인어, 프랑스어, 독일어, 이탈리아어, 포르투갈어, 러시아어, 헝가리어, 아랍어, 폴란드어, 터키어, 페르시아어(15개).
+- **앱 화면:** 한국어, 영어, 일본어, 중국어, 폴란드어.
 
 ## 내 데이터
 
@@ -126,7 +127,7 @@ Cueaxis를 함께 만들어 주시는 모든 분께 감사합니다.
 
 ## 후원
 
-Cueaxis가 시간을 아껴 줬다면, 후원은 버그 수정과 새 기능에 쓰입니다.
+Cueaxis가 도움이 됐다면 후원해 주세요. 버그 수정과 새 기능 개발에 쓰입니다.
 
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/Blue-B) [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000)](https://buymeacoffee.com/beckycode7h) [![PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/ncp/payment/ZEWFKDX595ESJ)
 

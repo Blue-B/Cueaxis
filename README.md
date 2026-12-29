@@ -10,17 +10,17 @@ Turn video or audio into SRT subtitles on your own computer, and translate them 
 
 ## Features
 
-- **Transcription** of MP4, MKV, WebM, MP3, M4A, FLAC, WAV and more with Whisper or, on Windows, Cohere Transcribe 2.
-- **Translation** on your PC with Hy-MT3, or online with your own key. SRT files you already have can be translated too.
-- **Studio:** correct the subtitles beside their video, get them in sync and export them, burned into the video, as a track that can be switched on and off, or as SRT, VTT or ASS.
-- **Two languages in one video:** on **Auto**, both are transcribed and then translated (Whisper on a graphics card, Cohere).
-- **Missed speech** is looked for again on Windows, such as quiet speech and speech over music.
-- **Speaker changes** can be marked with `-`, without names (experimental, Windows x64, 290 MB).
-- Queue, live progress, job history and automatic updates.
-
-![Cueaxis Studio: the video, the list of subtitles and a timeline with the sound](assets/hero/studio.webp)
+- **Transcription:** MP4, MKV, WebM, MP3, M4A, FLAC, WAV and more, with Whisper or, on Windows, Cohere Transcribe 2.
+- **Translation:** on your PC with Hy-MT3, or online with your own API key. SRT files you already have can be translated too.
+- **Studio:** correct the subtitles and their timing while you watch the video. Then burn them in, add them as a track that can be switched on and off, or save them as SRT, VTT or ASS.
+- **Two languages in one video:** with the transcription language on **Auto**, both are transcribed and then translated (Whisper on a graphics card, Cohere).
+- **Missed speech:** the app looks a second time for quiet speech and speech under music (Windows).
+- **Speaker changes:** a `-` before the line when another person speaks, without names (experimental, Windows x64, 290 MB).
+- Several files in a row, live progress, job history and automatic updates.
 
 Cueaxis makes new subtitles from the sound. It does not extract subtitle tracks or read text in the picture (no OCR).
+
+![Cueaxis Studio: the video, the list of subtitles and a timeline with the sound](assets/hero/studio.webp)
 
 ## Getting started
 
@@ -30,31 +30,35 @@ Cueaxis makes new subtitles from the sound. It does not extract subtitle tracks 
 4. Under **Translate into**, tick the languages you want. For the original subtitles only, choose **Engine → Translation → No translation**.
 5. Click **Create subtitles**. **Show in folder** under **Output** takes you to the `.srt` files.
 
-You don't need Python or the CUDA Toolkit. On NVIDIA PCs the app downloads a GPU pack once (1.02 GB) and uses Vulkan or the CPU until it is there. An SRT file needs no speech model: add it and choose a language.
+**Graphics card:** you don't need Python or the CUDA Toolkit. On NVIDIA PCs the app downloads a GPU pack once (1.02 GB) and uses Vulkan or the CPU until it is there.
 
-Files are saved next to the video. Translating an English `video.mp4` into Korean and Japanese gives `video.srt` (Korean, the first in the list), `video.ja.srt` and the original as `video.en.srt`. The folder, and what happens to files that already exist, are in **Settings → Output and downloads**.
+**SRT files:** add one and choose a language to translate it. This needs no speech model.
+
+**Where files go:** next to the video. Translating an English `video.mp4` into Korean and Japanese gives `video.srt` (Korean, the first in the list), `video.ja.srt` and the original as `video.en.srt`. You can change the folder, and what happens when a file already exists, in **Settings → Output and downloads**.
 
 ## Speech recognition models
 
 You need one of them. The app downloads it when you choose it.
 
-| Model                                    | Download | Graphics memory         | Notes                               |
-| ---------------------------------------- | -------: | ----------------------- | ----------------------------------- |
-| Whisper large-v3-turbo                   |  1.62 GB | 2 GB                    | Best all-round                      |
-| Whisper large-v3                         |  3.10 GB | 4 GB                    | More accurate, slower               |
-| Whisper medium                           |  1.53 GB | 2 GB                    |                                     |
-| Whisper small                            |   488 MB | 1 GB                    | For slower PCs                      |
-| Whisper base                             |   148 MB | 1 GB                    |                                     |
-| Whisper tiny                             |  77.7 MB | 1 GB                    | Fastest, basic                      |
-| Cohere Transcribe 2 (Windows)            |  1.52 GB | 3 GB                    | Fast; try it for quiet dialogue     |
-| Cohere Transcribe 2 Nano (Windows)       |   339 MB | 1 GB                    | Very fast, for PCs with less memory |
-| Sync-focused: Whisper large-v2 (Windows) |  4.51 GB | 4.5 GB, or 3 GB on Lite | When subtitles drift out of time    |
+| Model                                    | Download | Recommended graphics memory | Notes                               |
+| ---------------------------------------- | -------: | --------------------------- | ----------------------------------- |
+| Whisper large-v3-turbo                   |  1.62 GB | 2 GB                        | Best all-round                      |
+| Whisper large-v3                         |  3.10 GB | 4 GB                        | More accurate, slower               |
+| Whisper small                            |   488 MB | 1 GB                        | For slower PCs                      |
+| Cohere Transcribe 2 (Windows)            |  1.52 GB | 3 GB                        | Fast; try it for quiet dialogue     |
+| Cohere Transcribe 2 Nano (Windows)       |   339 MB | 1 GB                        | Very fast, for PCs with less memory |
+| Sync-focused: Whisper large-v2 (Windows) |  4.51 GB | 4.5 GB, or 3 GB on Lite     | When subtitles drift out of time    |
 
-Cohere also downloads its engine once (38 MB). The sync models run on CUDA or the CPU; on RTX 50 cards they run on the CPU.
+Whisper medium (1.53 GB), base (148 MB) and tiny (77.7 MB) are available too. Cohere also downloads its engine once (38 MB). The sync models use CUDA or the CPU, and only the CPU on RTX 50 cards.
 
 ## Translation engines
 
-**Hy-MT3** translates on your PC: no key, no cost, and the text stays there. Setup picks the size that fits your graphics memory.
+**On your PC:** Hy-MT3 translates without an API key or any cost, and the subtitles never leave the PC. Setup recommends the size that fits your graphics memory. An NVIDIA card with memory to spare translates up to 16 groups of subtitles at once.
+
+**Online:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys) and OpenAI-compatible services (OpenRouter, Ollama, vLLM and others) work with your own API key. MyMemory needs no key. It is free, with a daily limit.
+
+<details>
+<summary>Hy-MT3 sizes and recommended memory</summary>
 
 | Model                    | Download | Graphics memory | RAM   |
 | ------------------------ | -------: | --------------- | ----- |
@@ -67,9 +71,7 @@ Cohere also downloads its engine once (38 MB). The sync models run on CUDA or th
 | Hy-MT3 30B-A3B Q4        |  19.5 GB | 24 GB           | 32 GB |
 | Hy-MT3 30B-A3B Q8        |  32.8 GB | 36 GB           | 48 GB |
 
-An NVIDIA card with memory to spare translates up to 16 groups of subtitles at once; there is nothing to set. The first run on a PC, or after a driver update, can take a few minutes longer.
-
-**Online:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys) or any OpenAI-compatible service (OpenRouter, Ollama, vLLM and others) with your own key, or MyMemory without one (free, daily limit).
+</details>
 
 <details>
 <summary>Hy-MT3 benchmark results published by Tencent</summary>
@@ -80,13 +82,12 @@ From [Tencent's Hy-MT3 report, Tables 2 and 3](https://arxiv.org/html/2611.27673
 
 </details>
 
-Memory sizes are recommendations, not exact use.
-
 ## Language support
 
-- **Speech:** Whisper detects the language, or you choose one of 17. Cohere knows 14: Korean, English, Japanese, Chinese, Vietnamese, Arabic, French, German, Spanish, Portuguese, Italian, Dutch, Greek and Polish. For any other language, an installed Whisper model takes over (small or larger).
-- **Translation into 15 languages:** ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
-- **App:** Korean, English, Japanese, Chinese and Polish
+- **Whisper:** detects the language by itself. You can also choose one of 17.
+- **Cohere:** Korean, English, Japanese, Chinese, Vietnamese, Arabic, French, German, Spanish, Portuguese, Italian, Dutch, Greek and Polish (14). For any other language, an installed Whisper model takes over (Small or larger).
+- **Translation:** Korean, English, Japanese, Chinese, Spanish, French, German, Italian, Portuguese, Russian, Hungarian, Arabic, Polish, Turkish and Persian (15).
+- **App:** Korean, English, Japanese, Chinese and Polish.
 
 ## Your data
 

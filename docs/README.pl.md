@@ -15,17 +15,17 @@ Twórz napisy SRT z filmów i nagrań na swoim komputerze i tłumacz je offline.
 
 ## Funkcje
 
-- **Transkrypcja** plików MP4, MKV, WebM, MP3, M4A, FLAC, WAV i innych za pomocą Whisper, a w Windows także Cohere Transcribe 2.
-- **Tłumaczenie** na komputerze z Hy-MT3 albo online z własnym kluczem. Można też tłumaczyć gotowe pliki SRT.
-- **Studio:** popraw napisy obok filmu, zsynchronizuj je i wyeksportuj: wypalone w obrazie, jako ścieżkę do włączania i wyłączania albo jako SRT, VTT lub ASS.
-- **Dwa języki w jednym filmie:** przy ustawieniu **Automatycznie** oba są zapisywane, a potem tłumaczone (Whisper na karcie graficznej, Cohere).
-- **Pominięta mowa** jest w Windows wyszukiwana ponownie, na przykład cicha lub na tle muzyki.
-- **Zmiany mówcy** można oznaczać znakiem `-`, bez imion (funkcja eksperymentalna, Windows x64, 290 MB).
-- Kolejka, postęp na żywo, historia zadań i automatyczne aktualizacje.
-
-![Cueaxis Studio: film, lista napisów i oś czasu z dźwiękiem](../assets/hero/studio.webp)
+- **Transkrypcja:** pliki MP4, MKV, WebM, MP3, M4A, FLAC, WAV i inne, za pomocą Whisper, a w Windows także Cohere Transcribe 2.
+- **Tłumaczenie:** na komputerze z Hy-MT3 albo online z własnym kluczem API. Można też tłumaczyć gotowe pliki SRT.
+- **Studio:** poprawiaj napisy i ich czas, oglądając film. Potem wypal je w obrazie, dodaj jako ścieżkę do włączania i wyłączania albo zapisz jako SRT, VTT lub ASS.
+- **Dwa języki w jednym filmie:** gdy język transkrypcji to **Automatycznie**, oba są zapisywane, a potem tłumaczone (Whisper na karcie graficznej, Cohere).
+- **Pominięta mowa:** aplikacja drugi raz szuka cichej mowy i mowy na tle muzyki (Windows).
+- **Zmiany mówcy:** znak `-` przed linią, gdy zaczyna mówić ktoś inny, bez imion (funkcja eksperymentalna, Windows x64, 290 MB).
+- Kilka plików po kolei, postęp na żywo, historia zadań i automatyczne aktualizacje.
 
 Cueaxis tworzy nowe napisy z dźwięku. Nie wyciąga ścieżek napisów z pliku ani nie czyta tekstu z obrazu (bez OCR).
+
+![Cueaxis Studio: film, lista napisów i oś czasu z dźwiękiem](../assets/hero/studio.webp)
 
 ## Pierwsze kroki
 
@@ -35,31 +35,35 @@ Cueaxis tworzy nowe napisy z dźwięku. Nie wyciąga ścieżek napisów z pliku 
 4. W polu **Tłumacz na** zaznacz potrzebne języki. Jeśli chcesz tylko oryginalne napisy, wybierz **Silnik → Tłumaczenie → Bez tłumaczenia**.
 5. Kliknij **Utwórz napisy**. W sekcji **Wynik** przycisk **Pokaż w folderze** otwiera pliki `.srt`.
 
-Python ani CUDA Toolkit nie są potrzebne. Na komputerach z kartą NVIDIA aplikacja raz pobiera pakiet przyspieszenia GPU (1,02 GB), a do tego czasu używa Vulkan lub CPU. Plik SRT nie wymaga modelu rozpoznawania mowy: dodaj go i wybierz język.
+**Karta graficzna:** Python ani CUDA Toolkit nie są potrzebne. Na komputerach z kartą NVIDIA aplikacja raz pobiera pakiet przyspieszenia GPU (1,02 GB), a do tego czasu używa Vulkan lub CPU.
 
-Napisy trafiają do folderu filmu. Tłumaczenie angielskiego `video.mp4` na polski i turecki daje `video.srt` (polski, pierwszy na liście), `video.tr.srt` i oryginał `video.en.srt`. Folder i zachowanie wobec istniejących plików zmienisz w **Ustawienia → Wyjście i pobieranie**.
+**Pliki SRT:** dodaj plik i wybierz język, aby go przetłumaczyć. Model rozpoznawania mowy nie jest potrzebny.
+
+**Miejsce zapisu:** folder filmu. Tłumaczenie angielskiego `video.mp4` na polski i turecki daje `video.srt` (polski, pierwszy na liście), `video.tr.srt` i oryginał `video.en.srt`. Folder i zachowanie wobec istniejących plików zmienisz w **Ustawienia → Wyjście i pobieranie**.
 
 ## Modele rozpoznawania mowy
 
 Wystarczy jeden. Aplikacja pobiera go po wybraniu.
 
-| Model                                          | Rozmiar | Pamięć graficzna   | Uwagi                                        |
-| ---------------------------------------------- | ------: | ------------------ | -------------------------------------------- |
-| Whisper large-v3-turbo                         | 1,62 GB | 2 GB               | Najlepszy ogólnie                            |
-| Whisper large-v3                               | 3,10 GB | 4 GB               | Dokładniejszy, wolniejszy                    |
-| Whisper medium                                 | 1,53 GB | 2 GB               |                                              |
-| Whisper small                                  |  488 MB | 1 GB               | Do wolniejszych komputerów                   |
-| Whisper base                                   |  148 MB | 1 GB               |                                              |
-| Whisper tiny                                   | 77,7 MB | 1 GB               | Najszybszy, podstawowy                       |
-| Cohere Transcribe 2 (Windows)                  | 1,52 GB | 3 GB               | Szybki, do cichych dialogów                  |
-| Cohere Transcribe 2 Nano (Windows)             |  339 MB | 1 GB               | Bardzo szybki, przy mniejszej ilości pamięci |
-| Pod synchronizację: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB, Lekki 3 GB | Gdy napisy rozmijają się z dźwiękiem         |
+| Model                                          | Rozmiar | Zalecana pamięć graficzna | Uwagi                                        |
+| ---------------------------------------------- | ------: | ------------------------- | -------------------------------------------- |
+| Whisper large-v3-turbo                         | 1,62 GB | 2 GB                      | Najlepszy ogólnie                            |
+| Whisper large-v3                               | 3,10 GB | 4 GB                      | Dokładniejszy, wolniejszy                    |
+| Whisper small                                  |  488 MB | 1 GB                      | Do wolniejszych komputerów                   |
+| Cohere Transcribe 2 (Windows)                  | 1,52 GB | 3 GB                      | Szybki, do cichych dialogów                  |
+| Cohere Transcribe 2 Nano (Windows)             |  339 MB | 1 GB                      | Bardzo szybki, przy mniejszej ilości pamięci |
+| Pod synchronizację: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB, Lekki 3 GB        | Gdy napisy rozmijają się z dźwiękiem         |
 
-Cohere pobiera też raz swój silnik (38 MB). Modele pod synchronizację działają na CUDA lub CPU, a na kartach z serii RTX 50 na CPU.
+Dostępne są też Whisper medium (1,53 GB), base (148 MB) i tiny (77,7 MB). Cohere pobiera też raz swój silnik (38 MB). Modele pod synchronizację używają CUDA lub CPU, a na kartach z serii RTX 50 tylko CPU.
 
 ## Silniki tłumaczeń
 
-**Hy-MT3** tłumaczy na twoim komputerze: bez klucza, bez opłat, a tekst go nie opuszcza. Przy pierwszym uruchomieniu aplikacja proponuje rozmiar pasujący do pamięci graficznej.
+**Na komputerze:** Hy-MT3 tłumaczy bez klucza API i bez opłat, a napisy nie opuszczają komputera. Przy pierwszym uruchomieniu aplikacja proponuje rozmiar pasujący do pamięci graficznej. Karta NVIDIA z zapasem pamięci tłumaczy naraz do 16 grup napisów.
+
+**Online:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys) i usługi zgodne z OpenAI (OpenRouter, Ollama, vLLM i inne) działają z własnym kluczem API. MyMemory nie wymaga klucza. Jest darmowe, z dziennym limitem.
+
+<details>
+<summary>Rozmiary modeli Hy-MT3 i zalecana pamięć</summary>
 
 | Model                     | Rozmiar | Pamięć graficzna | RAM   |
 | ------------------------- | ------: | ---------------- | ----- |
@@ -72,9 +76,7 @@ Cohere pobiera też raz swój silnik (38 MB). Modele pod synchronizację działa
 | Hy-MT3 30B-A3B Q4         | 19,5 GB | 24 GB            | 32 GB |
 | Hy-MT3 30B-A3B Q8         | 32,8 GB | 36 GB            | 48 GB |
 
-Karta NVIDIA z zapasem pamięci tłumaczy naraz do 16 grup napisów; nie trzeba nic ustawiać. Pierwsze użycie na danym komputerze lub po aktualizacji sterownika może potrwać kilka minut dłużej.
-
-**Online:** DeepL, OpenAI, [Gemini](https://aistudio.google.com/app/apikey), [Claude](https://console.anthropic.com/settings/keys) i usługi zgodne z OpenAI (OpenRouter, Ollama, vLLM i inne) z własnym kluczem oraz MyMemory bez klucza (darmowe, z dziennym limitem).
+</details>
 
 <details>
 <summary>Wyniki Hy-MT3 w benchmarkach opublikowane przez Tencent</summary>
@@ -85,13 +87,12 @@ Karta NVIDIA z zapasem pamięci tłumaczy naraz do 16 grup napisów; nie trzeba 
 
 </details>
 
-Podane ilości pamięci to zalecenia, a nie dokładne zużycie.
-
 ## Obsługa języków
 
-- **Mowa:** Whisper sam wykrywa język albo wybierasz jeden z 17. Cohere zna 14: koreański, angielski, japoński, chiński, wietnamski, arabski, francuski, niemiecki, hiszpański, portugalski, włoski, niderlandzki, grecki i polski. Inne języki przejmuje zainstalowany model Whisper (Small lub większy).
-- **Tłumaczenie na 15 języków:** ko, en, ja, zh, es, fr, de, it, pt, ru, hu, ar, pl, tr, fa
-- **Aplikacja:** koreański, angielski, japoński, chiński i polski
+- **Whisper:** sam wykrywa język. Możesz też wybrać jeden z 17.
+- **Cohere:** koreański, angielski, japoński, chiński, wietnamski, arabski, francuski, niemiecki, hiszpański, portugalski, włoski, niderlandzki, grecki i polski (14). Inne języki przejmuje zainstalowany model Whisper (Small lub większy).
+- **Tłumaczenie:** koreański, angielski, japoński, chiński, hiszpański, francuski, niemiecki, włoski, portugalski, rosyjski, węgierski, arabski, polski, turecki i perski (15).
+- **Aplikacja:** koreański, angielski, japoński, chiński i polski.
 
 ## Twoje dane
 
@@ -131,7 +132,7 @@ Dziękujemy wszystkim, którzy pomagają ulepszać Cueaxis.
 
 ## Wsparcie
 
-Jeśli Cueaxis oszczędza ci czas, wsparcie pomaga w poprawkach błędów i nowych funkcjach.
+Jeśli Cueaxis oszczędza ci czas, możesz wesprzeć poprawki błędów i nowe funkcje.
 
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/Blue-B) [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000)](https://buymeacoffee.com/beckycode7h) [![PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/ncp/payment/ZEWFKDX595ESJ)
 
