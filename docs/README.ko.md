@@ -40,14 +40,14 @@ Cueaxis는 소리를 듣고 새 자막을 만듭니다. 영상에 들어 있는 
 
 하나만 있으면 됩니다. 고르면 앱이 받습니다. Cohere가 지원하는 [14개 언어](#언어-지원)라면 작은 목소리도 잘 잡는 Cohere Transcribe 2를 추천합니다. 다른 언어이거나 어떤 언어인지 모르면 Whisper large-v3-turbo를 고르세요.
 
-| 모델                                  |    용량 | 권장 그래픽 메모리    | 비고                                     |
-| ------------------------------------- | ------: | --------------------- | ---------------------------------------- |
-| Cohere Transcribe 2 (Windows)         | 1.52 GB | 3 GB                  | 빠름, Turbo보다 정확함, 14개 언어        |
-| Cohere Transcribe 2 Nano (Windows)    |  339 MB | 1 GB                  | 매우 빠름, 메모리가 적은 PC용, 14개 언어 |
-| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 빠름, 언어를 가리지 않음                 |
-| Whisper large-v3                      | 3.10 GB | 4 GB                  | Turbo보다 정확하지만 느림                |
-| Whisper small                         |  488 MB | 1 GB                  | 느린 PC용                                |
-| 싱크 특화: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB, 라이트는 3 GB | 자막 시간이 밀릴 때                      |
+| 모델                                  |    용량 | 권장 그래픽 메모리    | 비고                          |
+| ------------------------------------- | ------: | --------------------- | ----------------------------- |
+| Cohere Transcribe 2 (Windows)         | 1.52 GB | 3 GB                  | 빠름, Turbo보다 정확함        |
+| Cohere Transcribe 2 Nano (Windows)    |  339 MB | 1 GB                  | 매우 빠름, 메모리가 적은 PC용 |
+| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 빠름, 언어를 가리지 않음      |
+| Whisper large-v3                      | 3.10 GB | 4 GB                  | Turbo보다 정확하지만 느림     |
+| Whisper small                         |  488 MB | 1 GB                  | 느린 PC용                     |
+| 싱크 특화: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB, 라이트는 3 GB | 자막 시간이 밀릴 때           |
 
 Whisper medium(1.53 GB), base(148 MB), tiny(77.7 MB)도 고를 수 있습니다. Cohere는 엔진(38 MB)을 한 번 더 받습니다. 싱크 특화 모델은 CUDA나 CPU를 쓰고, RTX 50 시리즈에서는 CPU만 씁니다.
 

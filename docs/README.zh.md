@@ -45,14 +45,14 @@ Cueaxis 根据声音生成新字幕，不会提取视频自带的字幕，也不
 
 只需要一个。选择后，应用会自动下载。如果是 Cohere 支持的 [14 种语言](#语言支持)，推荐 Cohere Transcribe 2，它也能很好地识别轻声。其他语言，或不确定是什么语言时，请选择 Whisper large-v3-turbo。
 
-| 模型                                  |    大小 | 建议显存              | 备注                                |
-| ------------------------------------- | ------: | --------------------- | ----------------------------------- |
-| Cohere Transcribe 2（Windows）        | 1.52 GB | 3 GB                  | 快，比 Turbo 更准确，14 种语言      |
-| Cohere Transcribe 2 Nano（Windows）   |  339 MB | 1 GB                  | 很快，适合内存较小的电脑，14 种语言 |
-| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 快，不限语言                        |
-| Whisper large-v3                      | 3.10 GB | 4 GB                  | 比 Turbo 更准确，但较慢             |
-| Whisper small                         |  488 MB | 1 GB                  | 适合较慢的电脑                      |
-| 同步专用：Whisper large-v2（Windows） | 4.51 GB | 4.5 GB，轻量模式 3 GB | 字幕时间偏移时使用                  |
+| 模型                                  |    大小 | 建议显存              | 备注                     |
+| ------------------------------------- | ------: | --------------------- | ------------------------ |
+| Cohere Transcribe 2（Windows）        | 1.52 GB | 3 GB                  | 快，比 Turbo 更准确      |
+| Cohere Transcribe 2 Nano（Windows）   |  339 MB | 1 GB                  | 很快，适合内存较小的电脑 |
+| Whisper large-v3-turbo                | 1.62 GB | 2 GB                  | 快，不限语言             |
+| Whisper large-v3                      | 3.10 GB | 4 GB                  | 比 Turbo 更准确，但较慢  |
+| Whisper small                         |  488 MB | 1 GB                  | 适合较慢的电脑           |
+| 同步专用：Whisper large-v2（Windows） | 4.51 GB | 4.5 GB，轻量模式 3 GB | 字幕时间偏移时使用       |
 
 还可以选择 Whisper medium（1.53 GB）、base（148 MB）和 tiny（77.7 MB）。Cohere 还需下载一次引擎（38 MB）。同步专用模型使用 CUDA 或 CPU，在 RTX 50 系列显卡上只使用 CPU。
 

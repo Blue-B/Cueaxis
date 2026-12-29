@@ -45,14 +45,14 @@ Cueaxis は音声から新しい字幕を作ります。動画に入っている
 
 必要なのは 1 つだけです。選ぶとアプリがダウンロードします。Cohere が対応する [14 言語](#言語サポート)なら、小さな声もよく聞き取る Cohere Transcribe 2 がおすすめです。それ以外の言語や、言語が分からないときは Whisper large-v3-turbo を選んでください。
 
-| モデル                               |    容量 | 推奨 VRAM             | 備考                                        |
-| ------------------------------------ | ------: | --------------------- | ------------------------------------------- |
-| Cohere Transcribe 2 (Windows)        | 1.52 GB | 3 GB                  | 高速、Turbo より正確、14 言語               |
-| Cohere Transcribe 2 Nano (Windows)   |  339 MB | 1 GB                  | 非常に高速、メモリの少ない PC 向け、14 言語 |
-| Whisper large-v3-turbo               | 1.62 GB | 2 GB                  | 高速、言語を選ばない                        |
-| Whisper large-v3                     | 3.10 GB | 4 GB                  | Turbo より正確だが低速                      |
-| Whisper small                        |  488 MB | 1 GB                  | 性能の低い PC 向け                          |
-| 同期特化: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB、ライトは 3 GB | 字幕のタイミングがずれるとき                |
+| モデル                               |    容量 | 推奨 VRAM            | 備考                   |
+| ------------------------------------ | ------: | -------------------- | ---------------------- |
+| Cohere Transcribe 2 (Windows)        | 1.52 GB | 3 GB                 | 高速、Turbo より正確   |
+| Cohere Transcribe 2 Nano (Windows)   |  339 MB | 1 GB                 | 非常に高速、省メモリ   |
+| Whisper large-v3-turbo               | 1.62 GB | 2 GB                 | 高速、言語を選ばない   |
+| Whisper large-v3                     | 3.10 GB | 4 GB                 | Turbo より正確だが低速 |
+| Whisper small                        |  488 MB | 1 GB                 | 性能の低い PC 向け     |
+| 同期特化: Whisper large-v2 (Windows) | 4.51 GB | 4.5 GB (ライト 3 GB) | 字幕がずれるとき       |
 
 Whisper medium (1.53 GB)、base (148 MB)、tiny (77.7 MB) も選べます。Cohere ではエンジン (38 MB) も一度だけダウンロードします。同期特化モデルは CUDA か CPU を使い、RTX 50 シリーズでは CPU だけを使います。
 

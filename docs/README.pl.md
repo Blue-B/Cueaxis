@@ -45,14 +45,14 @@ Cueaxis tworzy nowe napisy z dźwięku. Nie wyciąga ścieżek napisów z pliku 
 
 Wystarczy jeden. Aplikacja pobiera go po wybraniu. Dla [14 języków](#obsługa-języków) obsługiwanych przez Cohere polecamy Cohere Transcribe 2, który dobrze słyszy też cichą mowę. Dla innych języków, albo gdy nie znasz języka, wybierz Whisper large-v3-turbo.
 
-| Model                                          | Rozmiar | Zalecana pamięć graficzna | Uwagi                                                    |
-| ---------------------------------------------- | ------: | ------------------------- | -------------------------------------------------------- |
-| Cohere Transcribe 2 (Windows)                  | 1,52 GB | 3 GB                      | Szybki, dokładniejszy niż Turbo, 14 języków              |
-| Cohere Transcribe 2 Nano (Windows)             |  339 MB | 1 GB                      | Bardzo szybki, przy mniejszej ilości pamięci, 14 języków |
-| Whisper large-v3-turbo                         | 1,62 GB | 2 GB                      | Szybki, do każdego języka                                |
-| Whisper large-v3                               | 3,10 GB | 4 GB                      | Dokładniejszy niż Turbo, wolniejszy                      |
-| Whisper small                                  |  488 MB | 1 GB                      | Do wolniejszych komputerów                               |
-| Pod synchronizację: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB, Lekki 3 GB        | Gdy napisy rozmijają się z dźwiękiem                     |
+| Model                                      | Rozmiar | Zalecany VRAM       | Uwagi                               |
+| ------------------------------------------ | ------: | ------------------- | ----------------------------------- |
+| Cohere Transcribe 2 (Windows)              | 1,52 GB | 3 GB                | Szybki, dokładniejszy niż Turbo     |
+| Cohere Transcribe 2 Nano (Windows)         |  339 MB | 1 GB                | Bardzo szybki, mało pamięci         |
+| Whisper large-v3-turbo                     | 1,62 GB | 2 GB                | Szybki, do każdego języka           |
+| Whisper large-v3                           | 3,10 GB | 4 GB                | Dokładniejszy niż Turbo, wolniejszy |
+| Whisper small                              |  488 MB | 1 GB                | Do wolniejszych komputerów          |
+| Synchronizacja: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB (Lekki 3 GB) | Gdy napisy się rozjeżdżają          |
 
 Dostępne są też Whisper medium (1,53 GB), base (148 MB) i tiny (77,7 MB). Cohere pobiera też raz swój silnik (38 MB). Modele pod synchronizację używają CUDA lub CPU, a na kartach z serii RTX 50 tylko CPU.
 
@@ -60,16 +60,16 @@ Dostępne są też Whisper medium (1,53 GB), base (148 MB) i tiny (77,7 MB). Coh
 
 **Hy-MT3** tłumaczy na twoim komputerze bez klucza API i bez opłat, a napisy go nie opuszczają. Przy pierwszym uruchomieniu aplikacja proponuje rozmiar pasujący do pamięci graficznej.
 
-| Model                     | Rozmiar | Zalecana pamięć graficzna | Zalecany RAM |
-| ------------------------- | ------: | ------------------------- | ------------ |
-| Hy-MT3 1.8B Q4 (domyślny) | 1,35 GB | 2 GB                      | 4 GB         |
-| Hy-MT3 1.8B Q8            | 1,91 GB | 4 GB                      | 4 GB         |
-| Hy-MT3 7B Q4              | 4,62 GB | 6 GB                      | 8 GB         |
-| Hy-MT3 7B Q6              | 6,16 GB | 8 GB                      | 12 GB        |
-| Hy-MT3 7B Q8              | 8,73 GB | 12 GB                     | 16 GB        |
-| Hy-MT3 30B-A3B IQ2        | 13,1 GB | 16 GB                     | 16 GB        |
-| Hy-MT3 30B-A3B Q4         | 19,5 GB | 24 GB                     | 32 GB        |
-| Hy-MT3 30B-A3B Q8         | 32,8 GB | 36 GB                     | 48 GB        |
+| Model                     | Rozmiar | Zalecany VRAM | Zalecany RAM |
+| ------------------------- | ------: | ------------- | ------------ |
+| Hy-MT3 1.8B Q4 (domyślny) | 1,35 GB | 2 GB          | 4 GB         |
+| Hy-MT3 1.8B Q8            | 1,91 GB | 4 GB          | 4 GB         |
+| Hy-MT3 7B Q4              | 4,62 GB | 6 GB          | 8 GB         |
+| Hy-MT3 7B Q6              | 6,16 GB | 8 GB          | 12 GB        |
+| Hy-MT3 7B Q8              | 8,73 GB | 12 GB         | 16 GB        |
+| Hy-MT3 30B-A3B IQ2        | 13,1 GB | 16 GB         | 16 GB        |
+| Hy-MT3 30B-A3B Q4         | 19,5 GB | 24 GB         | 32 GB        |
+| Hy-MT3 30B-A3B Q8         | 32,8 GB | 36 GB         | 48 GB        |
 
 Karta NVIDIA z zapasem pamięci tłumaczy naraz do 16 grup napisów.
 

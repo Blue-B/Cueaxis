@@ -40,14 +40,14 @@ Cueaxis makes new subtitles from the sound. It does not extract subtitle tracks 
 
 You need one of them. The app downloads it when you choose it. For the [14 languages](#language-support) Cohere supports, we recommend Cohere Transcribe 2, which also hears quiet speech well. For any other language, or when you don't know the language, choose Whisper large-v3-turbo.
 
-| Model                                    | Download | Recommended graphics memory | Notes                                             |
-| ---------------------------------------- | -------: | --------------------------- | ------------------------------------------------- |
-| Cohere Transcribe 2 (Windows)            |  1.52 GB | 3 GB                        | Fast, more accurate than Turbo, 14 languages      |
-| Cohere Transcribe 2 Nano (Windows)       |   339 MB | 1 GB                        | Very fast, for PCs with less memory, 14 languages |
-| Whisper large-v3-turbo                   |  1.62 GB | 2 GB                        | Fast, for any language                            |
-| Whisper large-v3                         |  3.10 GB | 4 GB                        | More accurate than Turbo, slower                  |
-| Whisper small                            |   488 MB | 1 GB                        | For slower PCs                                    |
-| Sync-focused: Whisper large-v2 (Windows) |  4.51 GB | 4.5 GB, or 3 GB on Lite     | When subtitles drift out of time                  |
+| Model                                    | Download | Recommended VRAM   | Notes                            |
+| ---------------------------------------- | -------: | ------------------ | -------------------------------- |
+| Cohere Transcribe 2 (Windows)            |  1.52 GB | 3 GB               | Fast, more accurate than Turbo   |
+| Cohere Transcribe 2 Nano (Windows)       |   339 MB | 1 GB               | Very fast, needs little memory   |
+| Whisper large-v3-turbo                   |  1.62 GB | 2 GB               | Fast, for any language           |
+| Whisper large-v3                         |  3.10 GB | 4 GB               | More accurate than Turbo, slower |
+| Whisper small                            |   488 MB | 1 GB               | For slower PCs                   |
+| Sync-focused: Whisper large-v2 (Windows) |  4.51 GB | 4.5 GB (Lite 3 GB) | When subtitles drift             |
 
 Whisper medium (1.53 GB), base (148 MB) and tiny (77.7 MB) are available too. Cohere also downloads its engine once (38 MB). The sync models use CUDA or the CPU, and only the CPU on RTX 50 cards.
 
@@ -55,16 +55,16 @@ Whisper medium (1.53 GB), base (148 MB) and tiny (77.7 MB) are available too. Co
 
 **Hy-MT3** translates on your PC without an API key or any cost, and the subtitles never leave it. Setup recommends the size that fits your graphics memory.
 
-| Model                    | Download | Recommended graphics memory | Recommended RAM |
-| ------------------------ | -------: | --------------------------- | --------------- |
-| Hy-MT3 1.8B Q4 (default) |  1.35 GB | 2 GB                        | 4 GB            |
-| Hy-MT3 1.8B Q8           |  1.91 GB | 4 GB                        | 4 GB            |
-| Hy-MT3 7B Q4             |  4.62 GB | 6 GB                        | 8 GB            |
-| Hy-MT3 7B Q6             |  6.16 GB | 8 GB                        | 12 GB           |
-| Hy-MT3 7B Q8             |  8.73 GB | 12 GB                       | 16 GB           |
-| Hy-MT3 30B-A3B IQ2       |  13.1 GB | 16 GB                       | 16 GB           |
-| Hy-MT3 30B-A3B Q4        |  19.5 GB | 24 GB                       | 32 GB           |
-| Hy-MT3 30B-A3B Q8        |  32.8 GB | 36 GB                       | 48 GB           |
+| Model                    | Download | Recommended VRAM | Recommended RAM |
+| ------------------------ | -------: | ---------------- | --------------- |
+| Hy-MT3 1.8B Q4 (default) |  1.35 GB | 2 GB             | 4 GB            |
+| Hy-MT3 1.8B Q8           |  1.91 GB | 4 GB             | 4 GB            |
+| Hy-MT3 7B Q4             |  4.62 GB | 6 GB             | 8 GB            |
+| Hy-MT3 7B Q6             |  6.16 GB | 8 GB             | 12 GB           |
+| Hy-MT3 7B Q8             |  8.73 GB | 12 GB            | 16 GB           |
+| Hy-MT3 30B-A3B IQ2       |  13.1 GB | 16 GB            | 16 GB           |
+| Hy-MT3 30B-A3B Q4        |  19.5 GB | 24 GB            | 32 GB           |
+| Hy-MT3 30B-A3B Q8        |  32.8 GB | 36 GB            | 48 GB           |
 
 An NVIDIA card with memory to spare translates up to 16 groups of subtitles at once.
 
