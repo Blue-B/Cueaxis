@@ -45,14 +45,14 @@ Cueaxis tworzy nowe napisy z dźwięku. Nie wyciąga ścieżek napisów z pliku 
 
 Wystarczy jeden. Aplikacja pobiera go po wybraniu. Dla [14 języków](#obsługa-języków) obsługiwanych przez Cohere polecamy Cohere Transcribe 2, który dobrze słyszy też cichą mowę. Dla innych języków, albo gdy nie znasz języka, wybierz Whisper large-v3-turbo.
 
-| Model                                      | Rozmiar | Zalecany VRAM       | Uwagi                               |
-| ------------------------------------------ | ------: | ------------------- | ----------------------------------- |
-| Cohere Transcribe 2 (Windows)              | 1,52 GB | 3 GB                | Szybki, dokładniejszy niż Turbo     |
-| Cohere Transcribe 2 Nano (Windows)         |  339 MB | 1 GB                | Bardzo szybki, mało pamięci         |
-| Whisper large-v3-turbo                     | 1,62 GB | 2 GB                | Szybki, do każdego języka           |
-| Whisper large-v3                           | 3,10 GB | 4 GB                | Dokładniejszy niż Turbo, wolniejszy |
-| Whisper small                              |  488 MB | 1 GB                | Do wolniejszych komputerów          |
-| Synchronizacja: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB (Lekki 3 GB) | Gdy napisy się rozjeżdżają          |
+| Model                               | Rozmiar | Zalecany VRAM       | Uwagi                       |
+| ----------------------------------- | ------: | ------------------- | --------------------------- |
+| Cohere Transcribe 2 (Windows)       | 1,52 GB | 3 GB                | Dokładniejszy niż Turbo     |
+| Cohere Transcribe 2 Nano (Windows)  |  339 MB | 1 GB                | Bardzo szybki, mało pamięci |
+| Whisper large-v3-turbo              | 1,62 GB | 2 GB                | Szybki, do każdego języka   |
+| Whisper large-v3                    | 3,10 GB | 4 GB                | Dokładniejszy, wolniejszy   |
+| Whisper small                       |  488 MB | 1 GB                | Do słabszych PC             |
+| Synchro: Whisper large-v2 (Windows) | 4,51 GB | 4,5 GB (Lekki 3 GB) | Gdy napisy się rozchodzą    |
 
 Dostępne są też Whisper medium (1,53 GB), base (148 MB) i tiny (77,7 MB). Cohere pobiera też raz swój silnik (38 MB). Modele pod synchronizację używają CUDA lub CPU, a na kartach z serii RTX 50 tylko CPU.
 
