@@ -40,14 +40,14 @@ Cueaxis makes new subtitles from the sound. It does not extract subtitle tracks 
 
 You need one of them. The app downloads it when you choose it. For the [14 languages](#language-support) Cohere supports, we recommend Cohere Transcribe 2, which also hears quiet speech well. For any other language, or when you don't know the language, choose Whisper large-v3-turbo.
 
-| Model                                    | Download | Recommended VRAM   | Notes                            |
-| ---------------------------------------- | -------: | ------------------ | -------------------------------- |
-| Cohere Transcribe 2 (Windows)            |  1.52 GB | 3 GB               | Fast, more accurate than Turbo   |
-| Cohere Transcribe 2 Nano (Windows)       |   339 MB | 1 GB               | Very fast, needs little memory   |
-| Whisper large-v3-turbo                   |  1.62 GB | 2 GB               | Fast, for any language           |
-| Whisper large-v3                         |  3.10 GB | 4 GB               | More accurate than Turbo, slower |
-| Whisper small                            |   488 MB | 1 GB               | For slower PCs                   |
-| Sync-focused: Whisper large-v2 (Windows) |  4.51 GB | 4.5 GB (Lite 3 GB) | When subtitles drift             |
+| Model                              | Download | Recommended VRAM   | Notes                          |
+| ---------------------------------- | -------: | ------------------ | ------------------------------ |
+| Cohere Transcribe 2 (Windows)      |  1.52 GB | 3 GB               | More accurate than Turbo       |
+| Cohere Transcribe 2 Nano (Windows) |   339 MB | 1 GB               | Very fast, needs little memory |
+| Whisper large-v3-turbo             |  1.62 GB | 2 GB               | Fast, for any language         |
+| Whisper large-v3                   |  3.10 GB | 4 GB               | More accurate, slower          |
+| Whisper small                      |   488 MB | 1 GB               | For slower PCs                 |
+| Sync: Whisper large-v2 (Windows)   |  4.51 GB | 4.5 GB (Lite 3 GB) | When subtitles drift           |
 
 Whisper medium (1.53 GB), base (148 MB) and tiny (77.7 MB) are available too. Cohere also downloads its engine once (38 MB). The sync models use CUDA or the CPU, and only the CPU on RTX 50 cards.
 
