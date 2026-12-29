@@ -1341,6 +1341,22 @@ async function runVerifiedDownloader() {
       /SHA-256 verification failed/,
       'different bytes on main must be rejected'
     );
+    // Hugging Face names the hash in the redirect: a replaced file of the same size is refused before its bytes.
+    const { beforeRedirect } = await new Promise((resolve) =>
+      runDownload({
+        activeDownloads: new Set(),
+        axios: async (config) => (resolve(config), makeResponse(200, exact)),
+        url: 'https://huggingface.co/org/repo/resolve/main/model.gguf',
+        partialPath: path.join(dir, 'named-hash.bin'),
+        label: 'named-hash',
+        expectedSize: exact.length,
+        sha256: sha256(exact),
+      })
+    );
+    const offers = (etag) => () => beforeRedirect({}, { headers: { 'x-linked-etag': etag } });
+    assert.throws(offers(`"${'0'.repeat(64)}"`), /SHA-256 verification failed/);
+    for (const etag of [`"${sha256(exact)}"`, '"an-etag-that-is-no-hash"', undefined])
+      assert.doesNotThrow(offers(etag));
     // A whole-file answer of another size is refused at once, not downloaded again as a dropped connection.
     let sizedCalls = 0;
     await assert.rejects(
@@ -4055,6 +4071,12 @@ async function runModelResumeDiskSpace() {
     const stop = new AbortController();
     stop.abort(new Error('ABORTED: fixture stop'));
     await localTranslator.ensureModelIntegrity(model.id, stop.signal);
+    // A file from before the pin changed stays valid when the entry names its hash.
+    Object.assign(model, { sha256: digest(Buffer.from('new upload')), earlierSha256: digest(valid) });
+    await localTranslator.ensureModelIntegrity(model.id);
+    assert.ok(fs.existsSync(dest), 'an earlier upload must not be removed');
+    Object.assign(model, { sha256: digest(valid), earlierSha256: undefined });
+    await localTranslator.ensureModelIntegrity(model.id);
     fs.truncateSync(dest, valid.length - 1);
     assert.strictEqual(localTranslator.isModelInstalled(model.id), false, 'truncated model must not be installed');
     // Same size, wrong content: installed by size, so only the load-time hash can catch it.

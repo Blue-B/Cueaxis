@@ -3238,17 +3238,20 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
   const requested = String(device || 'auto').toLowerCase();
   const attempts = requested === 'cpu' ? [false] : requested === 'auto' ? [true, false] : [true];
 
+  // Auto also tries the GPU build on a PC without a usable GPU, where it runs on the CPU.
+  const runsOnGpu = (useGpu) => useGpu && vulkanState().available !== false;
   // sampleWav: the pieces of the language check; without it the whole file.
   const runOnce = (useGpu, sampleWav) =>
     new Promise((resolve, reject) => {
-      // Auto also tries the GPU build on a PC without a usable GPU, where it runs on the CPU.
-      if (!sampleWav && useGpu && durationSec > 0 && vulkanState().available !== false)
+      if (!sampleWav && runsOnGpu(useGpu) && durationSec > 0)
         startSpeakerRun(() => detectSpeakerTurnsInWav(wavPath, durationSec));
       const cwd = path.dirname(exePath);
       const args = buildCrispArgs(model, sampleWav || wavPath, outBase, lang, useGpu, cwd);
       sendToRenderer(
         'output-update',
-        sampleWav ? 'Checking the spoken language...\n' : `Starting Cohere Transcribe 2 (${useGpu ? 'GPU' : 'CPU'})\n`
+        sampleWav
+          ? 'Checking the spoken language...\n'
+          : `Starting Cohere Transcribe 2 (${runsOnGpu(useGpu) ? 'GPU' : 'CPU'})\n`
       );
       console.log(`[Cohere] ${exePath} ${args.join(' ')}`);
       const proc = spawn(exePath, args, {
@@ -3371,7 +3374,7 @@ async function runCohereExtraction(model, filePath, wavPath, language, device, s
       );
     // Only a run that produced its subtitles is measured; a stopped or failed one never gets here.
     cohereSpeed.recordRun(app.getPath('userData'), model, finishedRun.useGpu, durationSec, finishedRun.workSec);
-    lastRun = { ...lastRun, device: finishedRun.useGpu ? 'vulkan' : 'cpu', audioSec: durationSec }; // Vulkan build
+    lastRun = { ...lastRun, device: runsOnGpu(finishedRun.useGpu) ? 'vulkan' : 'cpu', audioSec: durationSec }; // Vulkan build
     sendExtractionProgress(100);
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });

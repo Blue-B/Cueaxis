@@ -30,7 +30,12 @@ async function runLocalFallbackTests() {
         const mode = gpu === false ? 'cpu' : 'auto';
         return {
           async dispose() {},
-          async loadModel({ modelPath, gpuLayers }) {
+          async loadModel({ modelPath, gpuLayers, metadataOverrides }) {
+            // Both loads (GPU and CPU) correct the end token of the 7B files, and leave the other models alone.
+            assert.strictEqual(
+              metadataOverrides?.tokenizer.ggml.eos_token_id,
+              modelPath.includes('7B') ? 127960 : undefined
+            );
             if (mode === 'auto')
               assert.strictEqual(gpuLayers?.fitContext?.contextSize, 2048, 'GPU layers must budget the 2048 context');
             const large = modelPath.includes('7B');

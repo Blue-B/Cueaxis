@@ -11,6 +11,9 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 
 ### Fixed
 
+- **Hy-MT3 7B Q4 and Q6 download again:** the third-party repository that hosts them replaced both files on December 27, 2026, so a download ran to the end (4.6 or 6.2 GB) and then failed the SHA-256 check. The app now pins the new files. If a file is replaced again, the download stops at the start instead of after gigabytes.
+- **Hy-MT3 7B Q4 and Q6 could cut a subtitle at “US$”:** the earlier files named “$” as the end of an answer. That number is all that differs in the new files, so models already on the PC are corrected when they are loaded and need no new download. Their SHA-256 is checked once more before the first translation.
+- **Cohere without a usable graphics card was shown as running on the GPU** in the Activity log, and counted that way in the statistics.
 - **Cohere on “Auto” refused files in languages it supports:** films with much noise or music under the speech could end with “does not seem to support the language spoken here”, although the same file worked once its language was chosen. A file now counts as unsupported only when a Whisper model hears such a language too. If none is installed, the base model (148 MB) is downloaded the first time a file is in doubt. Otherwise Cohere transcribes the whole file, with a line in the Activity log when the result looks doubtful.
 - **“Auto-retry failed items” and languages Cohere does not support:** such a file was tried three times and stopped for the same reason each time. It is no longer retried by itself; “Retry” still works.
 

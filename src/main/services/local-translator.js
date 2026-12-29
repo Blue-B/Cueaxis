@@ -90,12 +90,16 @@ const MODELS = {
     id: 'mt3-7b-q4',
     // Tencent's own Q4_K_M is 5.15 GB, too tight for 6 GB cards; this imatrix Q4_K_M of the same weights is 4.6 GB.
     repo: 'Xylolabs/Hy-MT3-7B-GGUF',
-    // The repo squashed its history again after 2026-12-07, which removed the earlier pinned revisions (issue #86);
-    // the files, sizes and SHA-256 are unchanged. The downloader falls back to `main` if this commit disappears too.
-    revision: 'd9df046d7a685680034a1d022b573090bf92d47d',
+    // The repo rewrites its history now and then, which removes the pinned revision (issue #86). The downloader falls
+    // back to `main` if this commit disappears too.
+    revision: '1db1d37ca97f86816ea9923d9e4b1d341cc4f77f',
     file: 'Hy-MT3-7B-Q4_K_M.gguf',
     sizeBytes: 4_624_650_688, // Hugging Face LFS metadata
-    sha256: 'c5087b43bfc6691a18e7087fb4bf415426bb3da4895c916a5981d9120f239738',
+    sha256: '4f3dfafca2940f1c4c397fde6ed6511ae8d6fda1b9fc2500495b65196e1722b1',
+    // Until December 27, 2026 the file named "$" as its end token, so an answer could stop at "US$". The new upload
+    // differs in that number only: an earlier file stays valid, and loadModel sets the number.
+    earlierSha256: 'c5087b43bfc6691a18e7087fb4bf415426bb3da4895c916a5981d9120f239738',
+    endToken: 127960,
     displayName: 'Hy-MT3 7B Q4',
     requirements: {
       vram: '6GB',
@@ -107,10 +111,12 @@ const MODELS = {
   'mt3-7b-q6': {
     id: 'mt3-7b-q6',
     repo: 'Xylolabs/Hy-MT3-7B-GGUF',
-    revision: 'd9df046d7a685680034a1d022b573090bf92d47d',
+    revision: '1db1d37ca97f86816ea9923d9e4b1d341cc4f77f',
     file: 'Hy-MT3-7B-Q6_K.gguf',
     sizeBytes: 6_164_484_544, // Hugging Face LFS metadata
-    sha256: '8c07340598c6967c60acce441b2df53343af7643e09a9078e8bf165dacb35a32',
+    sha256: '82a14932124af29fcf99e846a5034e31430d07463782a568050df7eeda885198',
+    earlierSha256: '8c07340598c6967c60acce441b2df53343af7643e09a9078e8bf165dacb35a32', // see 7B Q4
+    endToken: 127960,
     displayName: 'Hy-MT3 7B Q6',
     requirements: {
       vram: '8GB',
@@ -213,6 +219,11 @@ const LOCAL_OPERATION_TIMEOUT_MS = 3 * 60 * 1000;
 const LOCAL_LOAD_TIMEOUT_MS = 15 * 60 * 1000;
 // 한 줄이 두 번 연속 시간 초과면 원문을 남기고 넘어가지만, 이만큼 연달아 그러면 GPU가 멈춘 것으로 보고 중단한다.
 const LOCAL_TIMEOUT_STREAK_LIMIT = 3;
+
+function endTokenOverride(modelId) {
+  const { endToken } = MODELS[modelId];
+  return endToken && { tokenizer: { ggml: { eos_token_id: endToken } } };
+}
 
 function getModelUrl(modelId) {
   const m = MODELS[modelId];
@@ -887,7 +898,7 @@ async function ensureModelIntegrity(modelId, signal = null) {
     return;
   }
   const digest = await sha256File(modelPath, signal);
-  if (digest !== m.sha256) {
+  if (digest !== m.sha256 && digest !== m.earlierSha256) {
     // isModelInstalled only checks size, so a corrupt file would block every run and the download button.
     // Removing it lets the next run download the model again.
     try {
@@ -1110,6 +1121,7 @@ async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, si
         loadSignal: signal,
         gpuLayers: { fitContext: { contextSize: 2048 } },
         defaultContextFlashAttention: false,
+        metadataOverrides: endTokenOverride(modelId),
       });
     } catch (error) {
       // GPU 모드(auto, vulkan)에서 CUDA/VRAM 계열 실패면 같은 모델을 CPU로 1회 재시도한다.
@@ -1130,6 +1142,7 @@ async function loadModelUnlocked(device = 'auto', modelId = DEFAULT_MODEL_ID, si
           modelPath: getModelPath(modelId),
           loadSignal: signal,
           defaultContextFlashAttention: false,
+          metadataOverrides: endTokenOverride(modelId),
         });
       } catch (cpuError) {
         await disposeModel();

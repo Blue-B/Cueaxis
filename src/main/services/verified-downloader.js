@@ -135,6 +135,13 @@ async function downloadVerifiedFile({
           // Uncompressed bytes: sizes, ranges and the hash all count the file's own bytes (a gzip answer would not).
           headers: { 'Accept-Encoding': 'identity', ...(offset > 0 ? { Range: `bytes=${offset}-` } : {}) },
           validateStatus: () => true,
+          // Hugging Face names the file's SHA-256 before it sends the file: a file that was replaced on `main` ends here
+          // and not after gigabytes.
+          beforeRedirect: (_options, { headers }) => {
+            const offered = String(headers['x-linked-etag'] || '').replaceAll('"', '');
+            if (sha256 && /^[0-9a-f]{64}$/.test(offered) && offered !== sha256)
+              throw new Error(`${label}: SHA-256 verification failed (the server has another file)`);
+          },
         });
         const status = response.status;
         const isPartial = status === 206;
