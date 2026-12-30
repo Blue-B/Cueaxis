@@ -2,7 +2,9 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here.
 
-## [Unreleased]
+## [2.6.7] - 2026-12-31
+
+Hy-MT3 7B can be downloaded again, Cohere no longer refuses files in languages it supports, and an installed Whisper model takes over when it does not support one.
 
 ### Changed
 
