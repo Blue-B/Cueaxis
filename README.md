@@ -102,6 +102,15 @@ Settings, history, logs and models stay on your PC, in `%APPDATA%\Cueaxis`. Only
 
 The full list, where each file is, keeping the data next to the app, and uninstalling: [Your data and privacy](docs/PRIVACY.md#english). Data from WhisperSubTranslate, the old name of this app, moves over by itself on the first start.
 
+### Portable mode
+
+To keep settings, history, logs and models next to the app instead of in `%APPDATA%\Cueaxis`, create an empty folder named `portable-data` next to `Cueaxis.exe` and start the app again. There is no separate download.
+
+- Data you already have is not moved. To keep it, close Cueaxis and copy the contents of `%APPDATA%\Cueaxis` into `portable-data`.
+- The app does not update itself in this mode. Extract the new version to a new folder and move `portable-data` into it.
+- Settings and API keys are encrypted for your Windows account, so you have to enter them again on another PC.
+- Use a folder path with English letters only, such as `D:\Cueaxis`. Otherwise speech models may be saved in a different folder.
+
 ## Linux and source code
 
 There is no Linux download. Run the app from source with Node.js 22.12 or newer:

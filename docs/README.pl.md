@@ -107,6 +107,15 @@ Ustawienia, historia, logi i modele zostają na komputerze, w `%APPDATA%\Cueaxis
 
 Pełna lista wysyłanych danych, położenie plików, trzymanie danych razem z aplikacją i odinstalowanie: [Dane i prywatność](PRIVACY.md#polski). Dane z WhisperSubTranslate, czyli poprzedniej nazwy aplikacji, przenoszą się same przy pierwszym uruchomieniu.
 
+### Tryb przenośny
+
+Aby trzymać ustawienia, historię, logi i modele obok aplikacji zamiast w `%APPDATA%\Cueaxis`, utwórz obok `Cueaxis.exe` pusty folder o nazwie `portable-data` i uruchom aplikację ponownie. Nie trzeba pobierać osobnej wersji.
+
+- Istniejące dane nie są przenoszone. Aby je zachować, zamknij Cueaxis i skopiuj zawartość `%APPDATA%\Cueaxis` do `portable-data`.
+- W tym trybie aplikacja nie aktualizuje się sama. Rozpakuj nową wersję do nowego folderu i przenieś do niego `portable-data`.
+- Ustawienia i klucze API są szyfrowane dla Twojego konta Windows, więc na innym komputerze trzeba je wpisać ponownie.
+- Użyj ścieżki bez polskich znaków, na przykład `D:\Cueaxis`. W przeciwnym razie modele mowy mogą trafić do innego folderu.
+
 ## Linux i kod źródłowy
 
 Nie ma gotowej wersji dla Linuxa. Uruchom aplikację ze źródeł z Node.js 22.12 lub nowszym:
