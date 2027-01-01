@@ -1731,6 +1731,7 @@ async function run() {
       const results = {};
       const cases = {
         audio: 'Audio conversion failed (code: 1)',
+        ffmpeg: '[ERROR] ffmpeg not found!\nA file of the app is missing. Please download the app again.',
         missing: "ENOENT: no such file or directory, open 'x.mp4'",
         model: 'Failed to load model',
         memory: 'std::bad_alloc: out of memory',
@@ -1779,6 +1780,9 @@ async function run() {
       if (view[key].same || !view[key].detail)
         fail(`Error "${key}" is not mapped to a friendly line: ${JSON.stringify(view[key])}`);
     }
+    // The app's own ffmpeg is gone: the line must not blame the user's file.
+    if (!view.ffmpeg.text.includes('ffmpeg') || view.ffmpeg.text === view.audio.text)
+      fail(`A missing ffmpeg is reported as a damaged file: ${view.ffmpeg.text}`);
     if (view.unknown.same || view.unknown.detail !== 'zzz strange internal failure 0x1234')
       fail('Unknown error needs a generic line plus details');
     // Stop stays reachable while another file of the batch is running.

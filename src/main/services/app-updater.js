@@ -16,7 +16,7 @@ const axios = require('axios');
 const { isAllowedExternalUrl } = require('./external-urls');
 const { assertDownloadDiskSpace } = require('./disk-space');
 const { downloadVerifiedFile } = require('./verified-downloader');
-const { deltaUpdate } = require('./update-delta');
+const { deltaUpdate, restoreMissing } = require('./update-delta');
 const { requestRestartAfterSwap, restartMarkerFile, swapPhaseFile } = require('./update-swap-files');
 
 const CURRENT_VERSION = require('../../../package.json').version;
@@ -299,6 +299,15 @@ async function tryPartialUpdate(paths, release, signal) {
     console.warn('[Update] Partial update not possible, downloading the whole zip:', error.message);
     return false;
   }
+}
+
+// Gets the files of the running version that are gone from its folder from its own release.
+async function restoreAppFiles(onProgress, signal, appDir = path.dirname(process.execPath)) {
+  const base = `${UPDATE_TEST_ORIGIN || RELEASE_DOWNLOAD_BASE}/v${CURRENT_VERSION}`;
+  const list = { url: `${base}/${fileListName(CURRENT_VERSION)}`, responseType: 'json', timeout: 15000, signal };
+  const { data: manifest } = await guardedAxios(list);
+  const zipUrl = `${base}/${zipAssetName(CURRENT_VERSION)}`;
+  return restoreMissing({ appDir, manifest, zipUrl, get: guardedAxios, signal, onProgress });
 }
 
 async function runDownload() {
@@ -719,6 +728,7 @@ module.exports = {
   pickWindowsAssets,
   psLiteral,
   requestRestart,
+  restoreAppFiles,
   runDownload,
   runJob,
   _updater: updater,

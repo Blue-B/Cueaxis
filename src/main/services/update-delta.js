@@ -70,6 +70,37 @@ async function getRange(get, url, start, end, signal, responseType) {
   return response.data;
 }
 
+// One file of the release, taken out of the zip. The caller checks its hash.
+async function writeFromZip({ file, out, zipUrl, get, signal, progress }) {
+  if (file.size === 0) return fs.writeFileSync(out, '');
+  const body = await getRange(get, zipUrl, file.at, file.at + file.packed - 1, signal, 'stream');
+  body.on('data', (chunk) => progress(chunk.length));
+  await pipeline(body, ...(file.deflate ? [zlib.createInflateRaw()] : []), fs.createWriteStream(out), { signal });
+}
+
+// Puts files of the running version back that are gone from its folder (taken by an antivirus, or never unpacked).
+// A file that is there is left alone. Returns the paths put back.
+async function restoreMissing({ appDir, manifest, zipUrl, get, signal, onProgress }) {
+  manifest.files.forEach(checkEntry);
+  const local = (file) => path.join(appDir, ...file.path.split('/'));
+  const missing = manifest.files.filter((file) => !fs.existsSync(local(file)));
+  const total = missing.reduce((n, file) => n + file.packed, 0);
+  let fetched = 0;
+  const progress = (bytes) => onProgress(Math.min(99, Math.floor(((fetched += bytes) / Math.max(1, total)) * 100)));
+  for (const file of missing) {
+    const out = `${local(file)}.restore`;
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    try {
+      await writeFromZip({ file, out, zipUrl, get, signal, progress });
+      if ((await sha256File(out, signal)) !== file.sha256) throw new Error(`${file.path} does not match the file list`);
+      fs.renameSync(out, local(file));
+    } finally {
+      fs.rmSync(out, { force: true });
+    }
+  }
+  return missing.map((file) => file.path);
+}
+
 async function deltaUpdate({ appDir, dir, manifest, zipUrl, zipSize, rawUrl, get, signal, onProgress, assertSpace }) {
   const files = manifest?.files;
   const block = manifest?.block;
@@ -137,16 +168,12 @@ async function deltaUpdate({ appDir, dir, manifest, zipUrl, zipSize, rawUrl, get
       } finally {
         await handle.close();
       }
-    } else if (file.size === 0) {
-      fs.writeFileSync(out, '');
     } else {
-      const body = await getRange(get, zipUrl, file.at, file.at + file.packed - 1, signal, 'stream');
-      body.on('data', (chunk) => progress(chunk.length));
-      await pipeline(body, ...(file.deflate ? [zlib.createInflateRaw()] : []), fs.createWriteStream(out), { signal });
+      await writeFromZip({ file, out, zipUrl, get, signal, progress });
     }
     if ((await sha256File(out, signal)) !== file.sha256) throw new Error(`${file.path} does not match the file list`);
   }
   return { fetchBytes, files: plan.length, kept: plan.filter((step) => step.keep).length };
 }
 
-module.exports = { deltaUpdate };
+module.exports = { deltaUpdate, restoreMissing };

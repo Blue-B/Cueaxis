@@ -24,6 +24,7 @@ const { writeFileAtomic } = require('./file-safety');
 const { wordsToCues, cuesToSrt } = require('./word-cues');
 const cohereSpeed = require('./cohere-speed');
 const usageStats = require('./usage-stats');
+const { restoreAppFiles } = require('./app-updater');
 const { TimeLeft, recordAccuracy } = require('./time-left');
 const errLogger = require('./error-logger');
 const { modelDir, migrateModelFolders } = require('./data-folder');
@@ -869,6 +870,26 @@ async function awaitJobDownload(modelKey, alreadyRunning, run) {
   } finally {
     stopWaiters.delete(onStop);
     if (!alreadyRunning) jobDownloadKeys.delete(modelKey);
+  }
+}
+
+// A program the job starts can be gone from the app folder (taken by an antivirus, or never unpacked), and then every
+// file failed. They are downloaded again once per job; when that does not work, the error of the program names it.
+async function restoreAppPrograms(programs) {
+  if (!app.isPackaged || process.platform !== 'win32' || programs.every((file) => fs.existsSync(file))) return;
+  const show = (percent) => sendToRenderer('progress-update', { stage: 'app-files', percent });
+  const controller = new AbortController();
+  sendToRenderer('output-update', 'Files of the app are missing. Getting them again...\n');
+  show(0);
+  try {
+    const restored = await awaitJobDownload('app-files', true, () => restoreAppFiles(show, controller.signal));
+    console.log(`[App] put back: ${restored.join(', ')}`);
+  } catch (error) {
+    if (isUserStopped) throw error;
+    console.warn(`[App] could not put the missing files back: ${error.message}`);
+  } finally {
+    controller.abort();
+    show(null);
   }
 }
 
@@ -3509,6 +3530,8 @@ function extractSingleFileOnce(filePath, model, language, device, srtOutputOverr
         usingSafeTemp = false,
         wavReused = false;
       try {
+        await restoreAppPrograms([getFfmpegPath(), exePath]);
+        lastRun.startedAt = Date.now(); // a download is not transcription time
         const wavResult = await convertToWav(filePath);
         wavPath = wavResult.wavPath;
         usingSafeTemp = wavResult.usingSafeTemp;

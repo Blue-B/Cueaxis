@@ -7,6 +7,12 @@ All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are docu
 ### Changed
 
 - **Hy-MT3 7B Q4 and Q6 come from the project's own copy:** the files are the same as before, but they are now downloaded from [Cueaxis/Hy-MT3-7B-GGUF](https://huggingface.co/Cueaxis/Hy-MT3-7B-GGUF), so a change in the third-party repository can no longer break the download.
+- **7B Q4 is recommended for 8 GB graphics cards instead of 7B Q6:** Q6 fills such a card, so it translates one group of subtitles at a time. Q4 leaves room for four at once, and its publisher measured the same translation quality for both. An installed Q6 keeps working, and 10 GB cards still get Q6.
+
+### Fixed
+
+- **Files missing from the app folder (Windows):** when an antivirus had removed ffmpeg or whisper-cli, or the zip was not fully extracted, every file failed. The app now downloads the missing files of its own version again when a job starts, checks them and goes on.
+- **A missing or blocked ffmpeg was reported as a damaged video:** the message now names the real cause and what to do.
 
 ## [2.6.7] - 2026-12-31
 

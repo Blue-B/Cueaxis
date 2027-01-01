@@ -479,6 +479,11 @@ if (window?.electronAPI) {
     );
     window.electronAPI.onProgressUpdate((data) => {
       if (data?.stage === 'language-model') return noteLanguageModel(data);
+      if (data?.stage === 'app-files') {
+        const file = fileQueue[currentProcessingIndex];
+        if (data.percent === null) return clearDownloadPhase(file);
+        return setDownloadPhase(file, data.percent, I18N[currentUiLang].dlAppFiles(data.percent));
+      }
       if (!data || data.stage !== 'extracting' || typeof data.percent !== 'number') return;
       stopIndeterminate(); // 가짜 진행률 중지, 이제 실제 값이 주도
       setTimeLeft(data.timeLeftMs);

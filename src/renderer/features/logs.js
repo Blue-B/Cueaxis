@@ -683,6 +683,8 @@ const LOG_I18N = {
 const COHERE_LANGUAGE_WARNING =
   /^\[Warning\] "(.+)": the spoken language may be one Cohere does not support\. If the subtitles look wrong, choose the spoken language yourself or use a Whisper model for this file\.$/;
 
+const FFMPEG_NOT_STARTED = /ffmpeg not found|spawn [^\n]*ffmpeg/;
+
 // Cohere does not support the language of the file being processed, and an installed Whisper model goes on with it
 // (transcription.js extractSingleFile). The run panel keeps the model and the reason; the toast at the end repeats it.
 const WHISPER_HANDOVER = /^Cohere does not support this language\. Continuing with Whisper (\S+)$/;
@@ -873,6 +875,13 @@ const LOG_FROM_ENGLISH = [
     ja: '話されている言語を確認するための小さな Whisper モデルをダウンロード中…(初回のみ)',
     zh: '正在下载用于确认语音语言的小型 Whisper 模型…(仅首次)',
     pl: 'Pobieram mały model Whisper do sprawdzenia języka wypowiedzi… (tylko za pierwszym razem)',
+  },
+  {
+    re: /^Files of the app are missing\. Getting them again\.\.\.$/,
+    ko: '앱 파일이 빠져 있어서 다시 받는 중…',
+    ja: 'アプリのファイルが足りないため、もう一度ダウンロード中…',
+    zh: '应用文件缺失，正在重新下载…',
+    pl: 'Brakuje plików aplikacji, pobieram je ponownie…',
   },
   {
     re: /^Starting Cohere Transcribe 2 \((GPU|CPU)\)$/,
@@ -1234,6 +1243,8 @@ function getLocalizedErrorWithCommands(errorMessage) {
     return lang.errorCohereLanguage || errorMessage;
   if (/Cohere Transcribe does not seem to support the spoken language/.test(errorMessage))
     return lang.errorCohereHeardLanguage || errorMessage;
+  // The app's own ffmpeg is gone or blocked: nothing is wrong with the user's file.
+  if (FFMPEG_NOT_STARTED.test(errorMessage)) return lang.errorFfmpegMissing || errorMessage;
   if (/Audio conversion failed|ffmpeg/i.test(errorMessage)) return lang.errorAudioConvert || errorMessage;
   if (/ENOENT|no such file|File not found|does not exist/i.test(errorMessage)) {
     return lang.errorFileMissing || errorMessage;
@@ -1307,7 +1318,7 @@ const JOB_FAILURE_CODES = [
   [/\bError code: -?\d+/, 'WHISPER_EXIT'],
   [/incomplete\/truncated SRT/, 'SRT_TRUNCATED'],
   [/Segment \d+ (?:split timeout|creation failed)|second VAD failed|not a WAV file|WAV is not 16 kHz/, 'AUDIO_SPLIT'],
-  [/ffmpeg not found/, 'FFMPEG_MISSING'],
+  [FFMPEG_NOT_STARTED, 'FFMPEG_MISSING'],
   [/Audio conversion failed|ffmpeg/i, 'FFMPEG_FAILED'],
   [/Model not found/, 'MODEL_MISSING'],
   [/SRT file path missing/, 'SRT_PATH_MISSING'],
@@ -1352,7 +1363,7 @@ const ERROR_TITLE_KEYS = {
   SRT_TRUNCATED: 'errorTitleTranscription',
   SPEECH_MISSING: 'errorTitleNoSpeech',
   DIALOGUE_MISSING: 'errorTitleNoSpeech',
-  FFMPEG_MISSING: 'errorTitleAudio',
+  FFMPEG_MISSING: 'errorTitleEngineStart',
   FFMPEG_FAILED: 'errorTitleAudio',
   AUDIO_SPLIT: 'errorTitleAudio',
   FORMAT_UNSUPPORTED: 'errorTitleAudio',

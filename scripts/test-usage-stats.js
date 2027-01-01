@@ -46,6 +46,7 @@ function runJobFailureCodes(dir) {
     ['Faster-Whisper failed (exit 1)', 'FWXXL_FAILED'],
     ['Audio conversion failed (code: 1)', 'FFMPEG_FAILED'],
     ['[ERROR] ffmpeg not found!\nPlease install ffmpeg', 'FFMPEG_MISSING'],
+    ['spawn D:\\Cueaxis\\resources\\ffmpeg\\ffmpeg.exe UNKNOWN', 'FFMPEG_MISSING'],
     ['GPU memory shortage or driver issue', 'GPU_MEMORY'],
     ['Process terminated abnormally (possible memory shortage)', 'PROCESS_CRASH'],
     ['Whisper processing failed (file format or audio issue)', 'WHISPER_FAILED'],

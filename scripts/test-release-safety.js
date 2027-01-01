@@ -2166,7 +2166,7 @@ function writeTestZip(dir, zipPath) {
 async function runPartialUpdateTests() {
   const http = require('http');
   const { buildManifest, BLOCK } = require('./update-manifest');
-  const { deltaUpdate } = require('../src/main/services/update-delta');
+  const { deltaUpdate, restoreMissing } = require('../src/main/services/update-delta');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-delta-'));
   const oldApp = path.join(dir, 'old');
   const newApp = path.join(dir, 'new');
@@ -2254,6 +2254,23 @@ async function runPartialUpdateTests() {
     escape.files[0].path = '../outside.txt';
     await assert.rejects(deltaUpdate(args(path.join(dir, 'esc'), { manifest: escape })), /Bad entry/);
     assert.ok(!fs.existsSync(path.join(dir, 'outside.txt')));
+    // Files gone from the folder of the running version come back; the others are not touched, and a wrong file never lands.
+    const broken = path.join(dir, 'broken');
+    fs.cpSync(newApp, broken, { recursive: true });
+    const gone = ['resources/whisper-cpp/big.dll', 'resources/empty.txt'];
+    for (const file of gone) fs.rmSync(path.join(broken, file));
+    fs.writeFileSync(path.join(broken, 'resources/app.asar'), 'changed by the user');
+    const steps = [];
+    const repair = (extra) => restoreMissing(args('', { appDir: broken, onProgress: (p) => steps.push(p), ...extra }));
+    bad.files.find((f) => f.path === gone[0]).sha256 = 'a'.repeat(64);
+    await assert.rejects(repair({ manifest: bad }), /does not match/);
+    assert.deepStrictEqual(fs.readdirSync(path.join(broken, 'resources/whisper-cpp')), [], 'nothing unchecked is left');
+    assert.deepStrictEqual(await repair(), [gone[0]], 'the empty file came back in the first try');
+    for (const file of gone)
+      assert.ok(fs.readFileSync(path.join(broken, file)).equals(fs.readFileSync(path.join(newApp, file))), file);
+    assert.strictEqual(fs.readFileSync(path.join(broken, 'resources/app.asar'), 'utf8'), 'changed by the user');
+    assert.ok(steps.length && steps.every((p) => p >= 0 && p < 100));
+    assert.deepStrictEqual(await repair(), [], 'nothing missing: nothing downloaded');
     // Too much changed: the whole zip is the better download.
     await assert.rejects(deltaUpdate(args(path.join(dir, 'big'), { zipSize: 10 })), /bytes changed/);
   } finally {

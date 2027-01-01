@@ -5012,6 +5012,26 @@ async function runCohereProgressKeepsMoving() {
       });
       return { model: await run().catch((e) => e.message), asked, shown };
     };
+    // Programs of the app that are gone are downloaded before the job needs them: shown on the bar, ended when it is
+    // over, and a failure lets the job go on to the error that names the program. Nothing missing: nothing happens.
+    const programs = async (there, restore, packaged = true) => {
+      const shown = [];
+      const { run } = sandboxMainFunction('restoreAppPrograms', {
+        app: { isPackaged: packaged },
+        process: { platform: 'win32' },
+        AbortController,
+        fs: { existsSync: (file) => there.includes(file) },
+        sendToRenderer: (channel, data) => channel === 'progress-update' && shown.push(data.percent),
+        awaitJobDownload: (_key, _shared, start) => start(),
+        restoreAppFiles: async (show) => (show(40), restore()),
+      });
+      await run(['ffmpeg', 'whisper']);
+      return shown;
+    };
+    assert.deepStrictEqual(await programs(['ffmpeg', 'whisper'], assert.fail), []);
+    assert.deepStrictEqual(await programs([], assert.fail, false), []);
+    assert.deepStrictEqual(await programs(['whisper'], () => ['ffmpeg']), [0, 40, null]);
+    assert.deepStrictEqual(await programs(['whisper'], () => Promise.reject(new Error('offline'))), [0, 40, null]);
     assert.deepStrictEqual(await picks(['second'], null), { model: 'second', asked: [], shown: [] });
     assert.deepStrictEqual(await picks([], { success: true }), {
       model: 'first',
@@ -5539,6 +5559,8 @@ async function runSegmentedStopAndLanguage() {
       let standardPath = false;
       let sandbox = null;
       sandbox = sandboxMainFunction('extractSingleFileOnce', {
+        restoreAppPrograms: async () => {},
+        getFfmpegPath: () => 'ffmpeg',
         app: { isPackaged: false, getPath: () => root },
         cohereSpeed: require('../src/main/services/cohere-speed'),
         extractionTimeLeft: null,

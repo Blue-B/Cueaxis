@@ -525,6 +525,8 @@ const I18N = {
     allProcessedHint: '모두 처리했어요',
     retryHint: '파일의 다시 시도를 누르면 다시 처리할 수 있어요',
     errorAudioConvert: '오디오를 변환하지 못했어요. 파일이 손상됐거나 지원하지 않는 형식일 수 있어요.',
+    errorFfmpegMissing:
+      '앱에 들어 있는 ffmpeg 파일이 없거나 막혀 있어요. 영상 파일 문제가 아니에요. 백신의 격리 목록에서 되돌리거나, 앱을 다시 받아 압축을 모두 풀어 주세요.',
     errorFileMissing:
       '파일을 찾을 수 없어요. 파일을 옮기거나 지웠는지, 이름을 바꿨는지, 드라이브 연결이 끊겼는지 확인해 주세요.',
     errorModelLoad: '모델을 불러오지 못했어요. 모델을 다시 받으면 해결되는 경우가 많아요.',
@@ -947,6 +949,7 @@ const I18N = {
     dlSpeechModel: (percent, size) => `음성 인식 모델 받는 중 ${percent}%${size ? `, ${size}` : ''}`,
     dlTranslationModel: (percent, size) => `번역 모델 받는 중 ${percent}%${size ? `, ${size}` : ''}`,
     dlLanguageModel: (percent, size) => `언어를 확인할 작은 모델 받는 중 ${percent}%, ${size}`,
+    dlAppFiles: (percent) => `빠진 앱 파일을 다시 받는 중 ${percent}%`,
     filesCount: (n) => `파일 ${n}개`,
     frTotal: (size) => `총 ${size}, 다음 단계에서 한 번에 받아요`,
     gpuSbNoSpace: (gb) => `${gb}GB 공간 필요`,
@@ -1508,6 +1511,8 @@ const I18N = {
     allProcessedHint: 'All files processed',
     retryHint: 'Press Retry on a file to run it again',
     errorAudioConvert: "The audio couldn't be converted. The file may be damaged or in an unsupported format.",
+    errorFfmpegMissing:
+      'The ffmpeg file of the app is missing or blocked. Your video is fine. Restore the file from antivirus quarantine, or download the app again and extract all of it.',
     errorFileMissing:
       "The file couldn't be found. Check whether it was moved, renamed or deleted, or its drive was disconnected.",
     errorModelLoad: "The model couldn't be loaded. Downloading it again often fixes this.",
@@ -1942,6 +1947,7 @@ const I18N = {
     dlSpeechModel: (percent, size) => `Downloading speech model ${percent}%${size ? `, ${size}` : ''}`,
     dlTranslationModel: (percent, size) => `Downloading translation model ${percent}%${size ? `, ${size}` : ''}`,
     dlLanguageModel: (percent, size) => `Downloading a small model to check the language ${percent}%, ${size}`,
+    dlAppFiles: (percent) => `Getting missing app files again ${percent}%`,
     filesCount: (n) => (n === 1 ? '1 file' : `${n} files`),
     frTotal: (size) => `Total ${size}, downloaded together in the next step`,
     gpuSbNoSpace: (gb) => `needs ${gb} GB`,
@@ -2502,6 +2508,8 @@ const I18N = {
     allProcessedHint: 'すべて処理しました',
     retryHint: 'ファイルの「再試行」を押すと、もう一度処理できます',
     errorAudioConvert: '音声を変換できませんでした。ファイルが壊れているか、対応していない形式の可能性があります。',
+    errorFfmpegMissing:
+      'アプリに入っている ffmpeg ファイルがないか、ブロックされています。動画ファイルの問題ではありません。ウイルス対策の隔離から復元するか、アプリをもう一度ダウンロードしてすべて展開してください。',
     errorFileMissing:
       'ファイルが見つかりません。移動、名前の変更、削除をしていないか、ドライブの接続が切れていないか確認してください。',
     errorModelLoad: 'モデルを読み込めませんでした。モデルをもう一度ダウンロードすると直ることが多いです。',
@@ -2925,6 +2933,7 @@ const I18N = {
     dlSpeechModel: (percent, size) => `音声認識モデルをダウンロード中 ${percent}%${size ? `, ${size}` : ''}`,
     dlTranslationModel: (percent, size) => `翻訳モデルをダウンロード中 ${percent}%${size ? `, ${size}` : ''}`,
     dlLanguageModel: (percent, size) => `言語を確認する小さなモデルをダウンロード中 ${percent}%, ${size}`,
+    dlAppFiles: (percent) => `足りないアプリのファイルをダウンロード中 ${percent}%`,
     filesCount: (n) => `${n}件のファイル`,
     frTotal: (size) => `合計 ${size}, 次のステップでまとめてダウンロードします`,
     gpuSbNoSpace: (gb) => `${gb}GB 必要`,
@@ -3464,6 +3473,8 @@ const I18N = {
     allProcessedHint: '全部处理完毕',
     retryHint: '点击文件的“重试”即可重新处理',
     errorAudioConvert: '无法转换音频。文件可能已损坏，或格式不受支持。',
+    errorFfmpegMissing:
+      '应用自带的 ffmpeg 文件缺失或被阻止，并不是视频文件的问题。请从杀毒软件隔离区恢复，或重新下载应用并全部解压。',
     errorFileMissing: '找不到文件。请检查它是否被移动、重命名或删除，或者所在的驱动器是否已断开连接。',
     errorModelLoad: '无法加载模型。重新下载模型通常可以解决。',
     errorOutOfMemory: '内存不足。请关闭其他程序，或改用更小的模型。',
@@ -3877,6 +3888,7 @@ const I18N = {
     dlSpeechModel: (percent, size) => `正在下载语音识别模型 ${percent}%${size ? `, ${size}` : ''}`,
     dlTranslationModel: (percent, size) => `正在下载翻译模型 ${percent}%${size ? `, ${size}` : ''}`,
     dlLanguageModel: (percent, size) => `正在下载用于确认语言的小模型 ${percent}%, ${size}`,
+    dlAppFiles: (percent) => `正在重新下载缺失的应用文件 ${percent}%`,
     filesCount: (n) => `${n} 个文件`,
     frTotal: (size) => `共 ${size}, 将在下一步一起下载`,
     gpuSbNoSpace: (gb) => `需要 ${gb}GB`,
@@ -4442,6 +4454,8 @@ const I18N = {
     retryHint: 'Naciśnij Ponów przy pliku, aby przetworzyć go jeszcze raz',
     errorAudioConvert:
       'Nie udało się przekonwertować dźwięku. Plik może być uszkodzony lub w nieobsługiwanym formacie.',
+    errorFfmpegMissing:
+      'Brakuje pliku ffmpeg aplikacji albo jest zablokowany. To nie problem z twoim filmem. Przywróć plik z kwarantanny antywirusa albo pobierz aplikację ponownie i rozpakuj całość.',
     errorFileMissing:
       'Nie znaleziono pliku. Sprawdź, czy nie został przeniesiony, usunięty lub przemianowany i czy jego dysk jest podłączony.',
     errorModelLoad: 'Nie udało się wczytać modelu. Ponowne pobranie modelu często pomaga.',
@@ -4876,6 +4890,7 @@ const I18N = {
     dlSpeechModel: (percent, size) => `Pobieranie modelu mowy ${percent}%${size ? `, ${size}` : ''}`,
     dlTranslationModel: (percent, size) => `Pobieranie modelu tłumaczenia ${percent}%${size ? `, ${size}` : ''}`,
     dlLanguageModel: (percent, size) => `Pobieranie małego modelu do sprawdzenia języka ${percent}%, ${size}`,
+    dlAppFiles: (percent) => `Ponowne pobieranie brakujących plików aplikacji ${percent}%`,
     filesCount: (n) =>
       `${n} ${n === 1 ? 'plik' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'pliki' : 'plików'}`,
     frTotal: (size) => `Razem ${size}, wszystko pobierze się w następnym kroku`,
