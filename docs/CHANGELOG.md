@@ -2,7 +2,9 @@
 
 All notable changes to Cueaxis (called WhisperSubTranslate until 2.6.0) are documented here.
 
-## [Unreleased]
+## [2.6.8] - 2027-01-01
+
+Files missing from the app folder no longer make every job fail: the app gets them again by itself.
 
 ### Changed
 
