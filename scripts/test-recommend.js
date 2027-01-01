@@ -64,9 +64,9 @@ function run() {
   assert.strictEqual(pick(15, 32)[1], 'hy-mt-mt3-30b-iq2'); // 14 >= 14
   assert.strictEqual(pick(12, 32)[1], 'hy-mt-mt3-7b-q8'); // 11 >= 10
   assert.strictEqual(pick(11, 32)[1], 'hy-mt-mt3-7b-q8'); // 10 >= 10
-  assert.strictEqual(pick(10, 32)[1], 'hy-mt-mt3-7b-q6'); // 9 >= 7
-  assert.strictEqual(pick(7.996, 32)[1], 'hy-mt-mt3-7b-q6'); // an 8 GB card reports 8188 MiB
-  assert.strictEqual(pick(8, 32)[1], 'hy-mt-mt3-7b-q6'); // 7 >= 7
+  assert.strictEqual(pick(10, 32)[1], 'hy-mt-mt3-7b-q6'); // 9 >= 7.5
+  assert.strictEqual(pick(7.996, 32)[1], 'hy-mt-mt3-7b-q4'); // an 8 GB card reports 8188 MiB; Q6 fits only one group
+  assert.strictEqual(pick(8, 32)[1], 'hy-mt-mt3-7b-q4'); // 7 < 7.5
   assert.strictEqual(pick(7, 32)[1], 'hy-mt-mt3-7b-q4'); // 6 >= 5.5
   assert.strictEqual(pick(6.5, 32)[1], 'hy-mt-mt3-7b-q4'); // 5.5 >= 5.5
   assert.strictEqual(pick(6, 32)[1], 'hy-mt-mt3-1.8b', 'a 6 GB card with the desktop in use stays on 1.8B Q4');

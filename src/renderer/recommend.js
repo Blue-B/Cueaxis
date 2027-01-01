@@ -9,6 +9,8 @@
 // Translation thresholds sit just under each Hy-MT3 model's recommended VRAM in local-translator.js (30B Q4 24 GB,
 // 30B IQ2 16 GB, 7B Q8 12 GB, 7B Q6 8 GB, 7B Q4 6 GB) once the desktop's 1 GB is subtracted. A 6 GB card has about
 // 5 GB usable, so it stays on 1.8B Q4: 7B Q4 plus the desktop is what stalled a 6 GB card in testing.
+// 7B Q6 starts at 7.5 GB, where 4 groups of subtitles fit at once (local-translator.js). On an 8 GB card it runs one at
+// a time; 7B Q4 fits 4 there, and its publisher measured the same translation quality (chrF++ 43.73 and 43.70).
 // Speech: large-v3-turbo wants about 2 GB of video memory, Cohere Transcribe 2 about 3 GB.
 const DESKTOP_HEADROOM_GB = 1;
 
@@ -34,7 +36,7 @@ const TRANSLATION_TIERS = [
   { minUsable: 22, id: 'hy-mt-mt3-30b-q4' },
   { minUsable: 14, id: 'hy-mt-mt3-30b-iq2' },
   { minUsable: 10, id: 'hy-mt-mt3-7b-q8' },
-  { minUsable: 7, id: 'hy-mt-mt3-7b-q6' },
+  { minUsable: 7.5, id: 'hy-mt-mt3-7b-q6' },
   { minUsable: 5.5, id: 'hy-mt-mt3-7b-q4' },
 ];
 
